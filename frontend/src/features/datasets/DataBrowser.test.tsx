@@ -1,0 +1,164 @@
+import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { delay, http, HttpResponse } from 'msw';
+import { setupServer } from 'msw/node';
+import { DataBrowser } from './DataBrowser';
+import { renderApp } from '../../test/render';
+import { clearCsrf } from '../../api/client';
+const server = setupServer(
+  http.get('http://localhost:3000/api/auth/csrf', () =>
+    HttpResponse.json({ token: 'test', headerName: 'X-CSRF-TOKEN' }),
+  ),
+  http.get('http://localhost:3000/api/views', () =>
+    HttpResponse.json({ items: [], total: 0, page: 1, pageSize: 50 }),
+  ),
+);
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+afterEach(() => {
+  server.resetHandlers();
+  clearCsrf();
+});
+afterAll(() => server.close());
+it('waits for Query, keeps the latest server result, and opens actual row lineage', async () => {
+  server.use(
+    http.post('http://localhost:3000/api/datasets/expense/query', async ({ request }) => {
+      const body = (await request.json()) as { filters: { value: string }[] };
+      const term = body.filters[0]?.value || '原始';
+      if (term === '旧请求') await delay(250);
+      return HttpResponse.json({
+        items: [
+          {
+            id: term,
+            batchId: 'batch-test',
+            sheet: '费用',
+            row: 2,
+            values: { accountName: term, amount: '9007199254740993.01' },
+          },
+        ],
+        total: 1,
+        page: 1,
+        pageSize: 50,
+        columns: [
+          { key: 'accountName', label: '科目名称', type: 'string' },
+          { key: 'amount', label: '金额', type: 'decimal' },
+        ],
+        totals: { amount: '9007199254740993.01' },
+        version: 'v1',
+        readiness: { status: 'READY' },
+      });
+    }),
+    http.get('http://localhost:3000/api/datasets/expense/rows/%E6%96%B0%E8%AF%B7%E6%B1%82/lineage', () =>
+      HttpResponse.json({
+        batchId: 'batch-test',
+        filename: 'synthetic.xlsx',
+        sheet: '费用',
+        row: 2,
+        originalValues: { amount: '0001.20' },
+        normalizedValues: { amount: '1.20' },
+        rules: ['rule-v1'],
+        cellEvidence: { D2: { type: 'FORMULA', formula: 'SUM(B2:C2)', cachedValue: '1.20', column: 4 } },
+      }),
+    ),
+  );
+  renderApp(
+    <DataBrowser
+      datasetId="expense"
+      title="费用明细"
+      fields={[
+        { key: 'accountName', label: '科目名称', type: 'string' },
+        { key: 'amount', label: '金额', type: 'decimal' },
+      ]}
+    />,
+  );
+  const user = userEvent.setup();
+  expect(await screen.findByText('原始')).toBeInTheDocument();
+  await user.type(screen.getByLabelText('关键词'), '旧请求');
+  expect(screen.getByText('原始')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: '查询' }));
+  await user.clear(screen.getByLabelText('关键词'));
+  await user.type(screen.getByLabelText('关键词'), '新请求');
+  await user.click(screen.getByRole('button', { name: '查询' }));
+  expect(await screen.findByText('新请求', { selector: 'td' })).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByText('旧请求', { selector: 'td' })).not.toBeInTheDocument());
+  expect(screen.getAllByText('9,007,199,254,740,993.01').length).toBeGreaterThan(0);
+  await user.click(screen.getByRole('button', { name: '查看来源' }));
+  expect(await screen.findByText('synthetic.xlsx')).toBeInTheDocument();
+  expect(screen.getByText('0001.20')).toBeInTheDocument();
+  expect(screen.getByText('1.20')).toBeInTheDocument();
+  expect(screen.getByText(/SUM\(B2:C2\)/)).toBeInTheDocument();
+});
+it('keeps reporting and original currencies in distinct server total groups', async () => {
+  server.use(
+    http.post('http://localhost:3000/api/datasets/expense/query', () =>
+      HttpResponse.json({
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 50,
+        columns: [{ key: 'amount', label: '报表金额', type: 'decimal' }],
+        totals: { amount: null },
+        totalsByCurrency: [
+          { currency: 'CNY', unit: '元', kind: 'REPORTING', totals: { amount: '100.10' } },
+          { currency: 'USD', unit: '元', kind: 'REPORTING', totals: { amount: '200.20' } },
+          { currency: 'HKD', unit: '元', kind: 'ORIGINAL', totals: { originalAmount: '300.30' } },
+        ],
+        version: 'v1',
+        readiness: { status: 'MIXED_CURRENCY', message: '不同报表币种分别展示' },
+      }),
+    ),
+  );
+  renderApp(
+    <DataBrowser datasetId="expense" fields={[{ key: 'amount', label: '报表金额', type: 'decimal' }]} />,
+  );
+  expect(await screen.findByText('CNY · 元 · 报表金额')).toBeInTheDocument();
+  expect(screen.getByText('USD · 元 · 报表金额')).toBeInTheDocument();
+  expect(screen.getByText('HKD · 元 · 原币金额')).toBeInTheDocument();
+  expect(screen.getByText('100.10')).toBeInTheDocument();
+  expect(screen.getByText('200.20')).toBeInTheDocument();
+  expect(screen.queryByText('300.30', { selector: '.metric-value' })).not.toBeInTheDocument();
+});
+it('offers a deliberate reload after token recovery without reporting a company permission denial', async () => {
+  let rotated = false;
+  server.use(
+    http.get('http://localhost:3000/api/auth/csrf', () =>
+      HttpResponse.json({ token: rotated ? 'fresh-token' : 'old-token', headerName: 'X-CSRF-TOKEN' }),
+    ),
+    http.get('http://localhost:3000/api/auth/me', () => HttpResponse.json({ id: 'user-test' })),
+    http.post('http://localhost:3000/api/datasets/expense/query', ({ request }) => {
+      if (rotated && request.headers.get('X-CSRF-TOKEN') !== 'fresh-token')
+        return HttpResponse.json(
+          { status: 403, code: 'CSRF_INVALID', title: '安全令牌已过期' },
+          { status: 403 },
+        );
+      return HttpResponse.json({
+        items: [
+          {
+            id: 'row-test',
+            batchId: 'batch-test',
+            sheet: '数据',
+            row: 2,
+            values: { accountName: rotated ? '令牌恢复后的记录' : '原令牌记录' },
+          },
+        ],
+        total: 1,
+        page: 1,
+        pageSize: 50,
+        columns: [{ key: 'accountName', label: '科目名称', type: 'string' }],
+        totals: {},
+        version: 'v1',
+        readiness: { status: 'READY' },
+      });
+    }),
+  );
+  renderApp(
+    <DataBrowser datasetId="expense" fields={[{ key: 'accountName', label: '科目名称', type: 'string' }]} />,
+  );
+  await screen.findByText('原令牌记录');
+  rotated = true;
+  await userEvent.click(screen.getByRole('button', { name: /刷新数据/ }));
+  await screen.findByText('安全令牌已过期');
+  expect(screen.queryByText('当前账号无权访问此范围')).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: '重新加载' }));
+  expect(await screen.findByText('令牌恢复后的记录')).toBeInTheDocument();
+});

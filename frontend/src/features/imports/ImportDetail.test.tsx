@@ -1,0 +1,211 @@
+import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+import { setupServer } from 'msw/node';
+import { ImportDetail } from './ImportDetail';
+import { renderApp, testUser } from '../../test/render';
+import { clearCsrf } from '../../api/client';
+const base = {
+  id: 'batch-test',
+  filename: 'synthetic.xlsx',
+  templateId: 'expense-v1',
+  templateVersion: '1',
+  module: 'expense',
+  dataset: 'expense',
+  stage: 'VALIDATED',
+  progress: 100,
+  totalRows: 2,
+  validRows: 1,
+  errorRows: 1,
+  warningRows: 0,
+  createdAt: '2026-01-01T00:00:00Z',
+  partitions: [{ companyId: 'C001', period: '2025-12' }],
+  revisionOf: 'batch-old',
+  expectedRevision: 'opaque-test',
+  blockingReason: '含阻断错误，整个批次不能生效',
+};
+const server = setupServer(
+  http.get('http://localhost:3000/api/auth/csrf', () =>
+    HttpResponse.json({ token: 'test', headerName: 'X-CSRF-TOKEN' }),
+  ),
+  http.get('http://localhost:3000/api/imports/batch-test/preview', () =>
+    HttpResponse.json({ items: [], total: 0, page: 1, pageSize: 50 }),
+  ),
+  http.get('http://localhost:3000/api/imports/batch-test/issues', () =>
+    HttpResponse.json({
+      items: [
+        {
+          id: 'issue-test',
+          severity: 'ERROR',
+          code: 'ACCOUNT_CONFLICT',
+          sheet: '费用',
+          row: 3,
+          column: 'D',
+          field: 'accountCode',
+          label: '科目编码',
+          sourceValue: '001',
+          message: '科目编码与路径冲突',
+          suggestion: '核对原始科目编码后重新上传',
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 50,
+    }),
+  ),
+);
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+afterEach(() => {
+  server.resetHandlers();
+  clearCsrf();
+});
+afterAll(() => server.close());
+it('blocks activation for an invalid batch and gives correction and feedback paths', async () => {
+  server.use(
+    http.get('http://localhost:3000/api/imports/batch-test', () =>
+      HttpResponse.json({ ...base, status: 'INVALID', canApply: false }),
+    ),
+  );
+  renderApp(<ImportDetail batchId="batch-test" />);
+  expect(await screen.findByText('科目编码与路径冲突')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '确认生效' })).toBeDisabled();
+  expect(screen.getByRole('link', { name: '下载纠错报告' })).toHaveAttribute(
+    'href',
+    '/api/imports/batch-test/feedback',
+  );
+  expect(screen.getByRole('link', { name: '上传修订版本' })).toHaveAttribute(
+    'href',
+    '/imports/new?revisionOf=batch-test&templateId=expense-v1',
+  );
+});
+it('requires an explicit apply and sends the concurrency token before showing activated state', async () => {
+  let applied = false;
+  server.use(
+    http.get('http://localhost:3000/api/imports/batch-test', () =>
+      HttpResponse.json({
+        ...base,
+        errorRows: 0,
+        status: applied ? 'APPLIED' : 'READY',
+        canApply: !applied,
+        blockingReason: null,
+      }),
+    ),
+    http.post('http://localhost:3000/api/imports/batch-test/apply', async ({ request }) => {
+      if (((await request.json()) as { expectedRevision: string }).expectedRevision !== 'opaque-test')
+        return HttpResponse.json({ status: 409, code: 'STALE', title: '版本已变化' }, { status: 409 });
+      applied = true;
+      return HttpResponse.json({ ...base, status: 'APPLIED', canApply: false });
+    }),
+  );
+  renderApp(<ImportDetail batchId="batch-test" />);
+  await userEvent.click(await screen.findByRole('button', { name: '确认生效' }));
+  await userEvent.click(await screen.findByRole('button', { name: '生效此批次' }));
+  expect(await screen.findByText('已生效')).toBeInTheDocument();
+});
+it('does not offer mutation actions to a viewer even when the batch is ready', async () => {
+  server.use(
+    http.get('http://localhost:3000/api/imports/batch-test', () =>
+      HttpResponse.json({ ...base, status: 'READY', canApply: true }),
+    ),
+  );
+  renderApp(<ImportDetail batchId="batch-test" />, { ...testUser, roles: ['VIEWER'] });
+  expect(await screen.findByRole('button', { name: '确认生效' })).toBeDisabled();
+});
+it('drills from an issue to the exact source sheet and row', async () => {
+  server.use(
+    http.get('http://localhost:3000/api/imports/batch-test', () =>
+      HttpResponse.json({ ...base, status: 'INVALID', canApply: false }),
+    ),
+    http.get('http://localhost:3000/api/imports/batch-test/preview', ({ request }) => {
+      const url = new URL(request.url);
+      if (url.searchParams.get('sheet') !== '费用' || url.searchParams.get('row') !== '3')
+        return HttpResponse.json({ status: 422, code: 'ROW_REQUIRED', title: '需指定源行' }, { status: 422 });
+      return HttpResponse.json({
+        items: [
+          {
+            id: 'source-3',
+            sheet: '费用',
+            row: 3,
+            sourceValues: { accountName: '测试来源科目' },
+            normalizedValues: { accountName: null },
+            hasErrors: true,
+            hasWarnings: false,
+          },
+        ],
+        total: 1,
+        page: 1,
+        pageSize: 1,
+      });
+    }),
+  );
+  renderApp(<ImportDetail batchId="batch-test" />);
+  await userEvent.click(await screen.findByRole('button', { name: '查看 费用 第 3 行' }));
+  expect(await screen.findByText('测试来源科目')).toBeInTheDocument();
+});
+it.each(['issues', 'preview'])('refreshes %s after validation reaches its final state', async (tab) => {
+  let batchReads = 0;
+  server.use(
+    http.get('http://localhost:3000/api/imports/batch-test', () => {
+      batchReads += 1;
+      return HttpResponse.json({
+        ...base,
+        status: batchReads === 1 ? 'VALIDATING' : 'INVALID',
+        canApply: false,
+        errorRows: batchReads === 1 ? 0 : 1,
+      });
+    }),
+    http.get('http://localhost:3000/api/imports/batch-test/issues', () =>
+      HttpResponse.json({
+        items:
+          batchReads === 1
+            ? []
+            : [
+                {
+                  id: 'final-issue',
+                  severity: 'ERROR',
+                  code: 'BAD',
+                  sheet: '费用',
+                  row: 3,
+                  column: 'D',
+                  field: 'accountCode',
+                  label: '科目编码',
+                  sourceValue: '001',
+                  message: '终态校验错误',
+                  suggestion: '修订源文件',
+                },
+              ],
+        total: batchReads === 1 ? 0 : 1,
+        page: 1,
+        pageSize: 50,
+      }),
+    ),
+    http.get('http://localhost:3000/api/imports/batch-test/preview', () =>
+      HttpResponse.json({
+        items:
+          batchReads === 1
+            ? []
+            : [
+                {
+                  id: 'final-source',
+                  sheet: '费用',
+                  row: 3,
+                  sourceValues: { accountName: '终态来源科目' },
+                  normalizedValues: { accountName: '终态来源科目' },
+                  hasErrors: true,
+                  hasWarnings: false,
+                },
+              ],
+        total: batchReads === 1 ? 0 : 1,
+        page: 1,
+        pageSize: 50,
+      }),
+    ),
+  );
+  renderApp(<ImportDetail batchId="batch-test" />);
+  await screen.findByText('校验中');
+  if (tab === 'preview') await userEvent.click(screen.getByRole('tab', { name: '源行预览' }));
+  expect(screen.queryByText(tab === 'issues' ? '终态校验错误' : '终态来源科目')).not.toBeInTheDocument();
+  await screen.findByText('校验未通过', {}, { timeout: 3000 });
+  expect(await screen.findByText(tab === 'issues' ? '终态校验错误' : '终态来源科目')).toBeInTheDocument();
+});

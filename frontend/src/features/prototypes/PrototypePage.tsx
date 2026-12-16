@@ -1,0 +1,121 @@
+import { Button, Select, Tabs, Tag } from 'antd';
+import { FileSearchOutlined, InfoCircleOutlined } from '@ant-design/icons';
+import { useState } from 'react';
+import { PageHeader } from '../../components/States';
+import { useUser } from '../auth/session';
+const definitions: Record<string, { title: string; description: string; inputs: string[] }> = {
+  consolidation: {
+    title: '合并经营',
+    description: '合并范围、关联交易与抵销依据尚未确认，当前不计算合并结果。',
+    inputs: ['合并范围与股权关系', '主体报表与关联交易明细', '抵销规则与调整凭据'],
+  },
+  entities: {
+    title: '主体经营',
+    description: '主体财务报表模板待提供，当前不生成主体经营指标。',
+    inputs: ['主体资产负债表与利润表', '报表科目映射与期间口径', '公司范围与核准汇率政策'],
+  },
+  impairment: {
+    title: '减值测算',
+    description: '资产底表、估值依据与测算政策待确认，当前不生成减值金额。',
+    inputs: ['资产与计价单元明细', '估值依据与可回收金额口径', '审批后的测算规则'],
+  },
+  tax: {
+    title: '税务管理',
+    description: '税务申报模板与税会差异规则待确认，当前不形成申报结果。',
+    inputs: ['纳税主体与税种登记', '申报表及纳税调整明细', '税会差异与适用政策'],
+  },
+  risk: {
+    title: 'AI 风险预警',
+    description: '当前仅保留功能入口。尚未配置风险规则、阈值与数据授权，不输出风险结论。',
+    inputs: ['经确认的风险指标与阈值', '数据使用与模型服务配置', '人工复核与处理流程'],
+  },
+};
+export function PrototypePage({ module }: { module: string }) {
+  const user = useUser();
+  const [company, setCompany] = useState<string>();
+  const [period, setPeriod] = useState('');
+  const definition = definitions[module];
+  return (
+    <>
+      <PageHeader
+        eyebrow="SUBJECT WORKSPACE"
+        title={definition.title}
+        description={definition.description}
+        extra={<Tag color="gold">{module === 'risk' ? '功能入口' : '交互原型'}</Tag>}
+      />
+      <div className="prototype-banner">
+        <InfoCircleOutlined style={{ marginTop: 4 }} />
+        <div>
+          <strong>当前状态：待业务模板与规则确认</strong>
+          <div>本页展示交互结构，不包含财务结果或模拟金额。</div>
+        </div>
+      </div>
+      {module !== 'risk' && (
+        <>
+          <section className="surface" style={{ marginTop: 20 }}>
+            <div className="filter-grid">
+              <label className="filter-field">
+                公司范围
+                <Select
+                  aria-label="原型公司范围"
+                  allowClear
+                  value={company}
+                  placeholder="选择公司"
+                  onChange={setCompany}
+                  options={user.companyIds.map((value) => ({ value, label: value }))}
+                />
+              </label>
+              <label className="filter-field">
+                报告期间
+                <input type="month" value={period} onChange={(event) => setPeriod(event.target.value)} />
+              </label>
+              <Button disabled>待数据接入</Button>
+            </div>
+          </section>
+          <Tabs
+            style={{ marginTop: 18 }}
+            items={[
+              {
+                key: 'overview',
+                label: '分析概览',
+                children: (
+                  <section className="surface prototype-content">
+                    <FileSearchOutlined />
+                    <h2>尚未形成可用的分析数据</h2>
+                    <p>{definition.description}</p>
+                  </section>
+                ),
+              },
+              {
+                key: 'data',
+                label: '明细数据',
+                children: (
+                  <section className="surface prototype-content">
+                    <FileSearchOutlined />
+                    <h2>明细模板待提供</h2>
+                    <p>确认字段、分区与来源后，通过固定版本模板接入。</p>
+                  </section>
+                ),
+              },
+            ]}
+          />
+        </>
+      )}
+      <section className="surface" style={{ marginTop: 18 }}>
+        <div className="surface-heading">
+          <h2>待确认输入</h2>
+          <span className="section-note">不自动推断业务规则</span>
+        </div>
+        <div className="surface-body">
+          {definition.inputs.map((input, index) => (
+            <div className="manifest-row" key={input}>
+              <span className="inline-code">0{index + 1}</span>
+              <span>{input}</span>
+              <Tag style={{ marginLeft: 'auto' }}>待确认</Tag>
+            </div>
+          ))}
+        </div>
+      </section>
+    </>
+  );
+}

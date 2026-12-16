@@ -1,0 +1,129 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { DataQuery, Field, Sort } from '../../api/types';
+export interface FilterDraft {
+  companyIds: string[];
+  periodFrom: string;
+  periodTo: string;
+  currency: string;
+  search: string;
+  searchField: string;
+}
+export interface BrowserState {
+  draft: FilterDraft;
+  applied: FilterDraft;
+  page: number;
+  pageSize: number;
+  sort: Sort[];
+  columns: string[];
+  searchNotice?: string;
+}
+export const emptyFilters: FilterDraft = {
+  companyIds: [],
+  periodFrom: '',
+  periodTo: '',
+  currency: '',
+  search: '',
+  searchField: '',
+};
+export function buildQuery(state: BrowserState): DataQuery {
+  const applied = state.applied;
+  return {
+    companyIds: applied.companyIds,
+    ...(applied.periodFrom && { periodFrom: applied.periodFrom }),
+    ...(applied.periodTo && { periodTo: applied.periodTo }),
+    ...(applied.currency && { currency: applied.currency }),
+    filters:
+      applied.search && applied.searchField
+        ? [{ field: applied.searchField, operator: 'contains', value: applied.search }]
+        : [],
+    sort: state.sort,
+    page: state.page,
+    pageSize: state.pageSize,
+  };
+}
+type BrowserAction =
+  | { type: 'draft'; value: FilterDraft }
+  | { type: 'apply' | 'reset' }
+  | { type: 'page'; value: { page: number; pageSize: number } }
+  | { type: 'sort'; value: Sort[] }
+  | { type: 'columns'; value: string[] }
+  | { type: 'restore'; value: BrowserState };
+const initialState = (): BrowserState => ({
+  draft: { ...emptyFilters },
+  applied: { ...emptyFilters },
+  page: 1,
+  pageSize: 50,
+  sort: [],
+  columns: [],
+});
+function reconcileSearch(state: BrowserState, fields: Field[]): BrowserState {
+  const textFields = fields.filter((field) => field.type === 'string');
+  const defaultField =
+    textFields.find((field) => field.key.endsWith('Name'))?.key || textFields[0]?.key || '';
+  const valid = (field: string) => textFields.some((candidate) => candidate.key === field);
+  const discarded = [state.draft, state.applied].some(
+    (filter) => filter.search && !valid(filter.searchField),
+  );
+  const reconcile = (filter: FilterDraft): FilterDraft =>
+    valid(filter.searchField) ? filter : { ...filter, searchField: defaultField, search: '' };
+  return {
+    ...state,
+    draft: reconcile(state.draft),
+    applied: reconcile(state.applied),
+    searchNotice: discarded
+      ? '数据集字段已变化，已清除不再适用的关键词，请重新选择检索条件。'
+      : state.searchNotice,
+  };
+}
+export function useBrowserState(
+  dataset: string,
+  fields: Field[],
+): [BrowserState, (action: BrowserAction) => void] {
+  const key = `fts:rows:${dataset}`;
+  const [storedState, setState] = useState<BrowserState>(() => {
+    try {
+      const stored = JSON.parse(sessionStorage.getItem(key) || 'null') as BrowserState | null;
+      if (
+        stored &&
+        Array.isArray(stored.applied.companyIds) &&
+        Array.isArray(stored.sort) &&
+        Array.isArray(stored.columns)
+      )
+        return { ...initialState(), ...stored };
+    } catch {
+      /* A stale preference never blocks the workbench. */
+    }
+    return initialState();
+  });
+  const state = useMemo(() => reconcileSearch(storedState, fields), [storedState, fields]);
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(key, JSON.stringify(state));
+    } catch {
+      /* Storage may be disabled; query state still works in memory. */
+    }
+  }, [key, state]);
+  return [
+    state,
+    (action) =>
+      setState((previous) => {
+        const current = reconcileSearch(previous, fields);
+        switch (action.type) {
+          case 'draft':
+            return { ...current, draft: action.value };
+          case 'apply':
+            return { ...current, applied: { ...current.draft }, page: 1, searchNotice: undefined };
+          case 'reset':
+            return { ...initialState(), columns: current.columns };
+          case 'page':
+            return { ...current, ...action.value };
+          case 'sort':
+            return { ...current, sort: action.value, page: 1 };
+          case 'columns':
+            return { ...current, columns: action.value };
+          case 'restore':
+            return { ...initialState(), ...action.value, page: 1 };
+        }
+      }),
+  ];
+}
