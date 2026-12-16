@@ -1,0 +1,103 @@
+package com.youzu.fts.datasets;
+
+import com.youzu.fts.common.ApiException;
+import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.*;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Service;
+
+/** Complete SQL totals are independent of the bounded chart result. */
+@Service
+public class AggregateReader {
+    public record Group(String dimension,String currency,String unit,BigDecimal value,long count,long missing) {}
+    public record Result(QueryScope.Selection scope,List<Group> totals,List<Group> dimensions,List<Group> trend,boolean truncated) {}
+    /** Internal exact classifications; never supplied as SQL by a client. */
+    public record CompanyClassification(String company,String field,List<String> values,int sign) {}
+    private final NamedParameterJdbcTemplate jdbc;
+    private final DatasetCatalog catalog;
+    private final QueryScope scopes;
+    public AggregateReader(NamedParameterJdbcTemplate jdbc,DatasetCatalog catalog,QueryScope scopes) {
+        this.jdbc=jdbc;this.catalog=catalog;this.scopes=scopes;
+    }
+    public QueryScope.Selection validate(UUID owner,String dataset,DataQuery query) {
+        var scope=scopes.resolveAs(owner,dataset,query,null);
+        QuerySql.compile(catalog.dataset(dataset),query,scope.companyIds(),scope.versionIds());
+        return scope;
+    }
+    public DataQuery snapshot(UUID owner,String dataset,DataQuery query,java.time.LocalDate cutoff) {
+        var withoutPeriod=new DataQuery(query.companyIds(),null,null,query.currency(),query.releaseId(),query.filters(),query.sort(),query.page(),query.pageSize(),query.versionIds());
+        var scope=scopes.resolveAs(owner,dataset,withoutPeriod,null);
+        record Owner(String company,String ledger,String fund) {}
+        record Snapshot(java.time.LocalDate date,List<UUID> versions) {}
+        var latest=new LinkedHashMap<Owner,Snapshot>();
+        if(!scope.versionIds().isEmpty()) {
+            var partitions=jdbc.queryForList("SELECT v.id,p.company_id,p.ledger,p.fund_id,p.as_of_date FROM fts_partition_version v JOIN fts_data_partition p ON p.id=v.partition_id WHERE v.id IN (:versions) AND p.as_of_date<=:cutoff",Map.of("versions",scope.versionIds(),"cutoff",java.sql.Date.valueOf(cutoff)));
+            for(var p:partitions) {
+                var key=new Owner((String)p.get("company_id"),(String)p.get("ledger"),(String)p.get("fund_id"));
+                var date=((java.sql.Date)p.get("as_of_date")).toLocalDate();var prior=latest.get(key);
+                if(prior==null || date.isAfter(prior.date())) latest.put(key,new Snapshot(date,new ArrayList<>(List.of((UUID)p.get("id")))));
+                else if(date.equals(prior.date())) prior.versions().add((UUID)p.get("id"));
+            }
+        }
+        return new DataQuery(scope.companyIds(),null,null,query.currency(),query.releaseId(),query.filters(),List.of(),1,50,latest.values().stream().flatMap(s->s.versions().stream()).toList());
+    }
+    public Result read(UUID owner,String dataset,DataQuery query,String field,String dimension) {
+        return readClassified(owner,dataset,query,field,dimension,null);
+    }
+    public Result readClassified(UUID owner,String dataset,DataQuery query,String field,String dimension,List<CompanyClassification> classifications) {
+        var definition=catalog.dataset(dataset);
+        var scope=scopes.resolveAs(owner,dataset,query,null);
+        var sql=QuerySql.compile(definition,query,scope.companyIds(),scope.versionIds());
+        String amount=QuerySql.expression(definition,field);
+        if(!Set.of("decimal","integer").contains(definition.field(field).path("type").asText())) throw new ApiException(400,"INVALID_MEASURE","指标字段须为数值");
+        if(classifications!=null) {
+            var params=new LinkedHashMap<>(sql.parameters());var selectors=new ArrayList<String>();var cases=new ArrayList<String>();
+            var companies=new HashSet<String>();
+            for(int i=0;i<classifications.size();i++) {
+                var classification=classifications.get(i);
+                if(!scope.companyIds().contains(classification.company()) || !companies.add(classification.company()) || classification.values().isEmpty() || Math.abs(classification.sign())!=1)
+                    throw new IllegalArgumentException("Invalid internal company classification");
+                String predicate="(d.company_id=:ruleCompany"+i+" AND "+QuerySql.expression(definition,classification.field())+" IN (:ruleValues"+i+"))";
+                params.put("ruleCompany"+i,classification.company());params.put("ruleValues"+i,classification.values());params.put("ruleSign"+i,classification.sign());
+                selectors.add(predicate);cases.add("WHEN "+predicate+" THEN :ruleSign"+i);
+            }
+            sql=new QuerySql.Compiled(sql.where()+" AND ("+(selectors.isEmpty()?"FALSE":String.join(" OR ",selectors))+")",sql.order(),params);
+            if(!cases.isEmpty()) amount="("+amount+" * CASE "+String.join(" ",cases)+" ELSE NULL END)";
+        }
+        String dimensionSql=dimension==null?null:dimension(definition,dimension);
+        var totals=groups(sql,amount,null,false);
+        var dimensions=dimensionSql==null?List.<Group>of():groups(sql,amount,dimensionSql,true);
+        boolean snapshot=definition.manifest().path("partitionFields").toString().contains("\"asOfDate\"");
+        var trend=groups(sql,amount,snapshot?"d.as_of_date::text":"d.period",true);
+        return new Result(scope,totals,limit(dimensions),limit(trend),dimensions.size()>200 || trend.size()>200);
+    }
+    public long unclassified(UUID owner,String dataset,DataQuery query,String field,List<String> known) {
+        var definition=catalog.dataset(dataset);var scope=scopes.resolveAs(owner,dataset,query,null);
+        var sql=QuerySql.compile(definition,query,scope.companyIds(),scope.versionIds());
+        var params=new LinkedHashMap<>(sql.parameters());params.put("known",known);
+        String expression=QuerySql.expression(definition,field);
+        return jdbc.queryForObject("SELECT COUNT(*) FROM fts_data_row d WHERE "+sql.where()+" AND ("+expression+" IS NULL OR "+expression+" NOT IN (:known))",params,Long.class);
+    }
+    public List<Group> maximumGroup(UUID owner,String dataset,DataQuery query,String field,String dimension) {
+        var definition=catalog.dataset(dataset);var scope=scopes.resolveAs(owner,dataset,query,null);
+        var sql=QuerySql.compile(definition,query,scope.companyIds(),scope.versionIds());
+        String amount=QuerySql.expression(definition,field),dimensionSql=dimension(definition,dimension);
+        // Full grouping, without top-N, keeps the concentration numerator independent of chart truncation.
+        return jdbc.query("SELECT currency,unit,MAX(value) AS value,SUM(n) AS n,SUM(missing) AS missing FROM (SELECT d.currency,d.unit,SUM("+amount+") AS value,COUNT(*) AS n,COUNT(*)-COUNT("+amount+")+COUNT(*) FILTER (WHERE "+amount+"<0 OR "+dimensionSql+" IS NULL) AS missing FROM fts_data_row d WHERE "+sql.where()+" GROUP BY d.currency,d.unit,"+dimensionSql+") complete_groups GROUP BY currency,unit",sql.parameters(),(rs,n)->group(rs,false));
+    }
+    private String dimension(DatasetCatalog.Definition definition,String key) {
+        if(Set.of("decimal","integer").contains(definition.field(key).path("type").asText())) throw new ApiException(400,"INVALID_DIMENSION","分类维度不能为金额或数量");
+        return QuerySql.expression(definition,key);
+    }
+    private List<Group> groups(QuerySql.Compiled sql,String amount,String dimension,boolean bounded) {
+        String select=dimension==null?"":dimension+" AS dimension,";
+        String group=dimension==null?"":","+dimension;
+        return jdbc.query("SELECT "+select+"d.currency,d.unit,SUM("+amount+") AS value,COUNT(*) AS n,COUNT(*)-COUNT("+amount+") AS missing FROM fts_data_row d WHERE "+sql.where()+" GROUP BY d.currency,d.unit"+group+" ORDER BY value DESC NULLS LAST,d.currency,d.unit"+(bounded?" LIMIT 201":""),sql.parameters(),(rs,n)->group(rs,dimension!=null));
+    }
+    private Group group(ResultSet rs,boolean dimension) throws SQLException {
+        return new Group(dimension?rs.getString("dimension"):null,rs.getString("currency"),rs.getString("unit"),rs.getBigDecimal("value"),rs.getLong("n"),rs.getLong("missing"));
+    }
+    private static List<Group> limit(List<Group> groups) { return groups.size()>200?List.copyOf(groups.subList(0,200)):groups; }
+}

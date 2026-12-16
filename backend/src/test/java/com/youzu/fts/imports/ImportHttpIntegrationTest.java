@@ -1,0 +1,365 @@
+package com.youzu.fts.imports;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.youzu.fts.datasets.DatasetCatalog;
+import com.youzu.fts.storage.SourceStorage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.net.CookieManager;
+import java.net.CookiePolicy;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import static org.assertj.core.api.Assertions.assertThat;
+
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={"server.servlet.session.cookie.secure=false","fts.bootstrap.enabled=false","fts.worker.enabled=true","fts.worker.poll-delay-ms=100","fts.import.feedback-summary-rows=200"})
+class ImportHttpIntegrationTest {
+    @DynamicPropertySource static void database(DynamicPropertyRegistry registry) throws Exception {
+        String url=System.getenv().getOrDefault("FTS_TEST_DB_URL","jdbc:postgresql://127.0.0.1:55432/fts_test");
+        registry.add("spring.datasource.url",()->url+(url.contains("?")?"&":"?")+"currentSchema=fts_import_test");
+        registry.add("spring.datasource.username",()->System.getenv().getOrDefault("FTS_TEST_DB_USER","fts"));
+        registry.add("spring.datasource.password",()->System.getenv().getOrDefault("FTS_TEST_DB_PASSWORD",""));
+        registry.add("spring.flyway.schemas",()->"fts_import_test"); registry.add("spring.flyway.default-schema",()->"fts_import_test");
+        String storage=Files.createTempDirectory("fts-import-test-").toString(); registry.add("fts.storage-root",()->storage);
+    }
+    @LocalServerPort int port;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired ObjectMapper mapper;
+    @Autowired DatasetCatalog catalog;
+    @Autowired SourceStorage storage;
+    HttpClient client;
+    String csrf;
+    UUID owner;
+    @BeforeEach void fixture() throws Exception {
+        jdbc.execute("TRUNCATE fts_user,fts_company CASCADE");
+        owner=UUID.randomUUID();
+        jdbc.update("INSERT INTO fts_company(id,name) VALUES ('A','合成甲'),('B','合成乙')");
+        jdbc.update("INSERT INTO fts_user(id,username,display_name,password_hash) VALUES (?,'importer','合成导入员',?)",owner,new BCryptPasswordEncoder(4).encode("Synthetic-import-2026!"));
+        jdbc.update("INSERT INTO fts_user_role VALUES (?,'MAINTAINER')",owner);
+        jdbc.update("INSERT INTO fts_user_company VALUES (?,'A'),(?,'B')",owner,owner);
+        for(String module:List.of("imports","expense","master","investment")) jdbc.update("INSERT INTO fts_user_module VALUES (?,?)",owner,module);
+        for(String company:List.of("A","B")) jdbc.update("INSERT INTO fts_master_record(id,type,record_id,company_id,version,name,data,reason,created_by) VALUES (?,'accounts','660201',?,1,'合成科目','{}','synthetic fixture',?)",UUID.randomUUID(),company,owner);
+        client=HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
+        csrf=json(request("GET","/auth/csrf",null)).path("token").asText();
+        assertThat(request("POST","/auth/login",Map.of("username","importer","password","Synthetic-import-2026!")).statusCode()).isEqualTo(200);
+        csrf=json(request("GET","/auth/csrf",null)).path("token").asText();
+    }
+    @Test void invalidAccountBlocksWholeBatchAndFeedbackRetainsOriginalCells() throws Exception {
+        byte[] source=workbook("expense-v1",List.of(expense("A","660201","1.10"),expense("A","UNKNOWN","2.20"),expense("A","660201","-0.05")));
+        var uploaded=upload(source,"expense-v1",UUID.randomUUID().toString());
+        assertThat(uploaded.statusCode()).as(new String(uploaded.body(),StandardCharsets.UTF_8)).isEqualTo(202);
+        String id=json(uploaded).path("id").asText(); JsonNode batch=awaitFinished(id);
+        assertThat(batch.path("status").asText()).isEqualTo("INVALID");
+        assertThat(batch.path("totalRows").asInt()).isEqualTo(3);
+        assertThat(batch.path("errorRows").asInt()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_data_row r JOIN fts_data_partition p ON p.active_version_id=r.partition_version_id",Long.class)).isZero();
+        var issues=json(request("GET","/imports/"+id+"/issues",null));
+        assertThat(issues.path("items").toString()).contains("UNKNOWN_ACCOUNT","UNKNOWN");
+        var feedback=request("GET","/imports/"+id+"/feedback",null);
+        assertThat(feedback.statusCode()).isEqualTo(200);
+        try(var book=new XSSFWorkbook(new ByteArrayInputStream(feedback.body()))) {
+            var data=book.getSheet("数据");
+            assertThat(data.getRow(2).getCell(3).getStringCellValue()).isEqualTo("UNKNOWN");
+            assertThat(data.getRow(2).getCell(3).getCellComment().getString().getString()).contains("UNKNOWN_ACCOUNT");
+            int amount=index("expense-v1","amount");
+            assertThat(data.getRow(1).getCell(amount).getStringCellValue()).isEqualTo("1.10");
+            assertThat(data.getRow(2).getCell(amount).getStringCellValue()).isEqualTo("2.20");
+            assertThat(data.getRow(3).getCell(amount).getStringCellValue()).isEqualTo("-0.05");
+        }
+        assertThat(request("GET","/imports/"+id+"/source",null).body()).isEqualTo(source);
+    }
+    @Test void replacementPreservesOldActiveUntilAtomicApplyAndRepeatApplyIsIdempotent() throws Exception {
+        JsonNode first=ready(List.of(expense("A","660201","10.10"),expense("B","660201","20.20")));
+        assertThat(apply(first).statusCode()).isEqualTo(200);
+        List<UUID> originalVersions=jdbc.queryForList("SELECT active_version_id FROM fts_data_partition ORDER BY company_id",UUID.class);
+        JsonNode replacement=ready(List.of(expense("A","660201","1.10"),expense("B","660201","2.20")));
+        assertThat(jdbc.queryForList("SELECT active_version_id FROM fts_data_partition ORDER BY company_id",UUID.class)).isEqualTo(originalVersions);
+        assertThat(apply(replacement).statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT sum(r.amount) FROM fts_data_row r JOIN fts_data_partition p ON p.active_version_id=r.partition_version_id",java.math.BigDecimal.class)).isEqualByComparingTo("3.30");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_data_row",Long.class)).isEqualTo(4);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_partition_version",Long.class)).isEqualTo(4);
+        assertThat(apply(replacement).statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_partition_version",Long.class)).isEqualTo(4);
+    }
+    @Test void invalidPartitionCannotReplaceAnyPreviouslyActivePartition() throws Exception {
+        JsonNode first=ready(List.of(expense("A","660201","10.10"),expense("B","660201","20.20")));
+        assertThat(apply(first).statusCode()).isEqualTo(200);
+        var before=jdbc.queryForList("SELECT active_version_id FROM fts_data_partition ORDER BY company_id",UUID.class);
+        var upload=upload(workbook("expense-v1",List.of(expense("A","660201","1.10"),expense("B","MISSING","2.20"))),"expense-v1",UUID.randomUUID().toString());
+        JsonNode invalid=awaitFinished(json(upload).path("id").asText());assertThat(invalid.path("status").asText()).isEqualTo("INVALID");
+        assertThat(apply(invalid).statusCode()).isEqualTo(409);
+        assertThat(jdbc.queryForList("SELECT active_version_id FROM fts_data_partition ORDER BY company_id",UUID.class)).isEqualTo(before);
+    }
+    @Test void competingPreparedBatchesCannotApplyWithStaleRevisionToken() throws Exception {
+        JsonNode first=ready(List.of(expense("A","660201","1.10"))),second=ready(List.of(expense("A","660201","2.20")));
+        assertThat(apply(first).statusCode()).isEqualTo(200);
+        var stale=apply(second);assertThat(stale.statusCode()).isEqualTo(409);assertThat(json(stale).path("code").asText()).isEqualTo("STALE_REVISION");
+        assertThat(request("POST","/imports/"+second.path("id").asText()+"/apply",Map.of("expectedRevision","")).statusCode()).isEqualTo(409);
+        assertThat(jdbc.queryForObject("SELECT sum(r.amount) FROM fts_data_row r JOIN fts_data_partition p ON p.active_version_id=r.partition_version_id",java.math.BigDecimal.class)).isEqualByComparingTo("1.10");
+    }
+    @Test void monthLockedAfterPreviewBlocksApply() throws Exception {
+        JsonNode batch=ready(List.of(expense("A","660201","1.10")));
+        jdbc.update("INSERT INTO fts_month_state(company_id,period,status) VALUES ('A','2025-12','LOCKED')");
+        var blocked=apply(batch);assertThat(blocked.statusCode()).isEqualTo(409);assertThat(json(blocked).path("code").asText()).isEqualTo("MONTH_LOCKED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_data_row",Long.class)).isZero();
+    }
+    @Test void currentCompanyAndModuleGrantsProtectApplyAndEveryFileOrRowPath() throws Exception {
+        JsonNode batch=ready(List.of(expense("A","660201","1.10"),expense("B","660201","2.20")));String id=batch.path("id").asText();
+        jdbc.update("DELETE FROM fts_user_company WHERE user_id=? AND company_id='B'",owner);
+        assertThat(apply(batch).statusCode()).isEqualTo(403);
+        for(String suffix:List.of("","/source","/feedback","/preview","/issues"))assertThat(request("GET","/imports/"+id+suffix,null).statusCode()).isEqualTo(403);
+        jdbc.update("INSERT INTO fts_user_company VALUES (?,'B')",owner);jdbc.update("DELETE FROM fts_user_module WHERE user_id=? AND module='expense'",owner);
+        assertThat(apply(batch).statusCode()).isEqualTo(403);assertThat(request("GET","/imports/"+id+"/source",null).statusCode()).isEqualTo(403);
+    }
+    @Test void idempotencyReplaysIdenticalRequestAndRejectsConflictingSource() throws Exception {
+        byte[] source=workbook("expense-v1",List.of(expense("A","660201","1.10")));String key=UUID.randomUUID().toString();var first=upload(source,"expense-v1",key);assertThat(first.statusCode()).isEqualTo(202);
+        var repeat=upload(source,"expense-v1",key);assertThat(repeat.statusCode()).isEqualTo(202);assertThat(json(repeat).path("id")).isEqualTo(json(first).path("id"));
+        assertThat(upload(workbook("expense-v1",List.of(expense("A","660201","2.20"))),"expense-v1",key).statusCode()).isEqualTo(409);
+        awaitFinished(json(first).path("id").asText());assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_job",Long.class)).isEqualTo(1);assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_import_row",Long.class)).isEqualTo(1);
+    }
+    @Test void appliedFiveLevelAccountChartProvidesExactReferenceForLaterFinancialImport() throws Exception {
+        List<Map<String,String>> accounts=new ArrayList<>();for(String code:List.of("0100","010001","01000101","0100010101","010001010101"))accounts.add(Map.of("accountCode",code,"accountName","合成科目 "+code,"reportingCompanyId","A","referenceSetId","SYNTHETIC-CHART"));
+        var uploaded=upload(workbook("account_chart-v1",accounts),"account_chart-v1",UUID.randomUUID().toString());assertThat(uploaded.statusCode()).isEqualTo(202);JsonNode chart=awaitFinished(json(uploaded).path("id").asText());assertThat(chart.path("status").asText()).isEqualTo("READY");assertThat(apply(chart).statusCode()).isEqualTo(200);
+        JsonNode expense=ready(List.of(expense("A","0100","1.10"),expense("A","010001010101","2.20")));assertThat(apply(expense).statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_master_record WHERE type='accounts' AND record_id LIKE '0100%'",Long.class)).isEqualTo(5);
+    }
+    @Test void approvedExactMappingNormalizesTargetAndRetainsSourceAndVersion() throws Exception {
+        UUID mapping=mapping("M1","ALIAS","660201","accounts");
+        JsonNode batch=ready(List.of(expense("A","ALIAS","1.10")));String id=batch.path("id").asText();var preview=json(request("GET","/imports/"+id+"/preview",null)).path("items").get(0);
+        assertThat(preview.path("sourceValues").path("accountCode").asText()).isEqualTo("ALIAS");assertThat(preview.path("normalizedValues").path("accountCode").asText()).isEqualTo("660201");
+        assertThat(jdbc.queryForObject("SELECT payload::text FROM fts_import_reference_snapshot WHERE batch_id=?",String.class,UUID.fromString(id))).contains(mapping.toString());
+    }
+    @Test void conflictingApprovedMappingsBlockWithoutChoosingOneTarget() throws Exception {
+        jdbc.update("INSERT INTO fts_master_record(id,type,record_id,company_id,version,name,data,reason,created_by) VALUES (?,'accounts','660202','A',1,'合成另一科目','{}','synthetic',?)",UUID.randomUUID(),owner);
+        mapping("M1","ALIAS","660201","accounts");mapping("M2","ALIAS","660202","accounts");var uploaded=upload(workbook("expense-v1",List.of(expense("A","ALIAS","1.10"))),"expense-v1",UUID.randomUUID().toString());JsonNode batch=awaitFinished(json(uploaded).path("id").asText());
+        assertThat(batch.path("status").asText()).isEqualTo("INVALID");assertThat(json(request("GET","/imports/"+batch.path("id").asText()+"/issues",null)).path("items").toString()).contains("MAPPING_CONFLICT");
+    }
+    @Test void referenceSetReplacementRetiresRemovedImportedAccounts() throws Exception {
+        List<Map<String,String>> initial=List.of(chart("0100"),chart("010001"));var first=upload(workbook("account_chart-v1",initial),"account_chart-v1",UUID.randomUUID().toString());assertThat(apply(awaitFinished(json(first).path("id").asText())).statusCode()).isEqualTo(200);
+        var replacement=upload(workbook("account_chart-v1",List.of(chart("0100"))),"account_chart-v1",UUID.randomUUID().toString());assertThat(apply(awaitFinished(json(replacement).path("id").asText())).statusCode()).isEqualTo(200);
+        var removed=upload(workbook("expense-v1",List.of(expense("A","010001","1.10"))),"expense-v1",UUID.randomUUID().toString());assertThat(awaitFinished(json(removed).path("id").asText()).path("status").asText()).isEqualTo("INVALID");
+        assertThat(jdbc.queryForObject("SELECT data->>'active' FROM fts_master_record WHERE record_id='010001' ORDER BY version DESC LIMIT 1",String.class)).isEqualTo("false");
+    }
+    @Test void duplicateReferenceCodeWithDifferentNamesCannotActivate() throws Exception {
+        var alternate=new LinkedHashMap<>(chart("0100"));alternate.put("accountName","矛盾的合成名称");var uploaded=upload(workbook("account_chart-v1",List.of(chart("0100"),alternate)),"account_chart-v1",UUID.randomUUID().toString());var batch=awaitFinished(json(uploaded).path("id").asText());
+        assertThat(batch.path("status").asText()).isEqualTo("INVALID");assertThat(json(request("GET","/imports/"+batch.path("id").asText()+"/issues",null)).path("items").toString()).contains("DUPLICATE_REFERENCE");
+    }
+    @Test void legacyEvidenceWithoutTrustFlagBlocksWholeFilesEvenForUploader() throws Exception {
+        byte[] source=workbook("expense-v1",List.of(expense("A","660201","1.10")));
+        try(var book=new XSSFWorkbook(new ByteArrayInputStream(source));var output=new ByteArrayOutputStream()){var evidence=book.createSheet("_fts_evidence");evidence.createRow(0).createCell(0).setCellValue("SYNTHETIC-WIDER-SCOPE");book.setSheetHidden(book.getSheetIndex(evidence),true);book.write(output);source=output.toByteArray();}
+        var uploaded=upload(source,"expense-v1",UUID.randomUUID().toString());String id=json(uploaded).path("id").asText();var batch=awaitFinished(id);assertClosedFileScope(batch,source);loginSecond();
+        assertThat(request("GET","/imports/"+id+"/source",null).statusCode()).isEqualTo(403);assertThat(request("GET","/imports/"+id+"/feedback",null).statusCode()).isEqualTo(403);
+    }
+    @Test void oversizedTypedDimensionIsRowErrorBeforeApply() throws Exception {
+        var value=expense("A","660201","1.10");value.put("ledger","L".repeat(101));var uploaded=upload(workbook("expense-v1",List.of(value)),"expense-v1",UUID.randomUUID().toString());var batch=awaitFinished(json(uploaded).path("id").asText());
+        assertThat(batch.path("status").asText()).isEqualTo("INVALID");assertThat(json(request("GET","/imports/"+batch.path("id").asText()+"/issues",null)).path("items").toString()).contains("VALUE_TOO_LONG");
+    }
+    @Test void explicitUploadCompanyCannotContradictSourceCompany() throws Exception {
+        var uploaded=upload(workbook("expense-v1",List.of(expense("B","660201","1.10"))),"expense-v1",UUID.randomUUID().toString(),Map.of("companyId","A"));var batch=awaitFinished(json(uploaded).path("id").asText());
+        assertThat(batch.path("status").asText()).isEqualTo("INVALID");var preview=json(request("GET","/imports/"+batch.path("id").asText()+"/preview",null)).path("items").get(0);assertThat(preview.path("sourceValues").path("companyId").asText()).isEqualTo("B");assertThat(preview.path("normalizedValues").path("companyId").asText()).isEqualTo("B");
+    }
+    @Test void formulasUseStoredCacheWithoutEvaluationAndMissingCacheBlocks() throws Exception {
+        byte[] source=mutate(workbook("expense-v1",List.of(expense("A","660201","1.10"))),book->{
+            var cell=book.getSheet("数据").getRow(1).getCell(index("expense-v1","amount"));cell.setCellValue(0d);cell.setCellFormula("1+999");cell.getCTCell().setV("3");
+        });
+        JsonNode batch=finished(source,"expense-v1");assertThat(batch.path("status").asText()).isEqualTo("READY");
+        String raw=jdbc.queryForObject("SELECT raw_values::text FROM fts_import_row WHERE batch_id=?",String.class,UUID.fromString(batch.path("id").asText()));
+        assertThat(raw).contains("=1+999","\"cachedValue\": \"3\"");
+        assertThat(apply(batch).statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT amount FROM fts_data_row",java.math.BigDecimal.class)).isEqualByComparingTo("3");
+        byte[] missing=mutate(source,book->book.getSheet("数据").getRow(1).getCell(index("expense-v1","amount")).getCTCell().unsetV());
+        assertIssue(finished(missing,"expense-v1"),"FORMULA_CACHE_MISSING");
+    }
+    @Test void additionalFormulaWithoutCacheIsNotSilentlyDiscarded() throws Exception {
+        byte[] source=mutate(workbook("expense-v1",List.of(expense("A","660201","1.10"))),book->{
+            var cell=book.getSheet("数据").getRow(1).createCell(catalog.template("expense-v1").fields().size());cell.setCellFormula("1+999");if(cell.getCTCell().isSetV())cell.getCTCell().unsetV();
+        });
+        assertIssue(finished(source,"expense-v1"),"UNMAPPED_COLUMN");
+    }
+    @Test void metadataMustUseUniqueKeysInFirstTwoColumns() throws Exception {
+        byte[] base=workbook("expense-v1",List.of(expense("A","660201","1.10")));
+        byte[] duplicate=mutate(base,book->{var row=book.getSheet("_fts_metadata").createRow(2);row.createCell(0).setCellValue("templateId");row.createCell(1).setCellValue("expense-v1");});
+        assertIssue(finished(duplicate,"expense-v1"),"TEMPLATE_METADATA");
+        byte[] shifted=mutate(base,book->{var row=book.getSheet("_fts_metadata").getRow(0);row.removeCell(row.getCell(0));row.getCell(1).setCellValue("templateId");row.createCell(2).setCellValue("expense-v1");});
+        assertIssue(finished(shifted,"expense-v1"),"TEMPLATE_METADATA");
+    }
+    @Test void decimalBoundsRejectRatherThanRoundAndRetainOriginalText() throws Exception {
+        JsonNode valid=ready(List.of(expense("A","660201","99999999999999999999.123456789012345678"),expense("A","660201","1E+37")));
+        assertThat(apply(valid).statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT amount FROM fts_data_row WHERE row_number=2",java.math.BigDecimal.class)).isEqualByComparingTo("99999999999999999999.123456789012345678");
+        for(String value:List.of("999999999999999999999999999999999999999","0.1234567890123456789","1E+2147483647")) {
+            JsonNode invalid=finished(workbook("expense-v1",List.of(expense("A","660201",value))),"expense-v1");assertIssue(invalid,"DECIMAL_LIMIT");
+            assertThat(json(request("GET","/imports/"+invalid.path("id").asText()+"/preview",null)).path("items").get(0).path("sourceValues").path("amount").asText()).isEqualTo(value);
+        }
+    }
+    @Test void perMetricCurrenciesDoNotInheritAndSourceConstantsRejectConflict() throws Exception {
+        counterparty();var values=new LinkedHashMap<String,String>(Map.of("companyId","A","ledger","L","investeeId","I","period","2025-12","periodGroup","1","unit","元","cash","0","netAssets","0"));
+        JsonNode missing=finished(workbook("investee_financial-v1",List.of(values)),"investee_financial-v1");assertIssue(missing,"REQUIRED_FIELD");
+        values.put("netAssetsCurrency","USD");JsonNode valid=finished(workbook("investee_financial-v1",List.of(values)),"investee_financial-v1");assertThat(valid.path("status").asText()).isEqualTo("READY");
+        JsonNode normalized=json(request("GET","/imports/"+valid.path("id").asText()+"/preview",null)).path("items").get(0).path("normalizedValues");assertThat(normalized.path("cashCurrency").asText()).isEqualTo("CNY");assertThat(normalized.path("netAssetsCurrency").asText()).isEqualTo("USD");
+        values.put("cashCurrency","USD");assertIssue(finished(workbook("investee_financial-v1",List.of(values)),"investee_financial-v1"),"SOURCE_CONSTANT_CONFLICT");
+    }
+    @Test void emptyDataAndWrongHeadersBlockWholeBatch() throws Exception {
+        assertIssue(finished(workbook("expense-v1",List.of()),"expense-v1"),"EMPTY_DATA");
+        byte[] wrong=mutate(workbook("expense-v1",List.of(expense("A","660201","1.10"))),book->book.getSheet("数据").getRow(0).getCell(0).setCellValue("wrongHeader"));
+        assertIssue(finished(wrong,"expense-v1"),"HEADER_MISMATCH");
+    }
+    @Test void unknownCompanyCannotBypassKnownUnauthorizedCompanyOnAnyReadPath() throws Exception {
+        jdbc.update("DELETE FROM fts_user_company WHERE user_id=? AND company_id='B'",owner);
+        var response=upload(workbook("expense-v1",List.of(expense("UNKNOWN","660201","1.10"),expense("B","660201","2.20"))),"expense-v1",UUID.randomUUID().toString());assertThat(response.statusCode()).isEqualTo(202);String id=json(response).path("id").asText();
+        long end=System.nanoTime()+Duration.ofSeconds(20).toNanos();while(System.nanoTime()<end&&!List.of("INVALID","FAILED").contains(jdbc.queryForObject("SELECT status FROM fts_import_batch WHERE id=?",String.class,UUID.fromString(id))))Thread.sleep(50);
+        assertThat(jdbc.queryForObject("SELECT status FROM fts_import_batch WHERE id=?",String.class,UUID.fromString(id))).isEqualTo("INVALID");
+        for(String suffix:List.of("","/source","/feedback","/preview","/issues"))assertThat(request("GET","/imports/"+id+suffix,null).statusCode()).isEqualTo(403);
+        assertThat(json(request("GET","/imports",null)).path("total").asInt()).isZero();
+    }
+    @Test void concurrentAppliesSwitchExactlyOnePreparedVersion() throws Exception {
+        JsonNode first=ready(List.of(expense("A","660201","1.10"))),second=ready(List.of(expense("A","660201","2.20")));
+        var a=CompletableFuture.supplyAsync(()->uncheckedApply(first));var b=CompletableFuture.supplyAsync(()->uncheckedApply(second));
+        assertThat(List.of(a.join().statusCode(),b.join().statusCode())).containsExactlyInAnyOrder(200,409);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_partition_version",Long.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT revision FROM fts_data_partition",Long.class)).isEqualTo(1);
+    }
+    @Test void snapshotCannotChangeLaterLockedMonth() throws Exception {
+        counterparty();var values=Map.of("companyId","A","ledger","L","asOfDate","2025-11-30","currency","CNY","unit","元","investeeId","I","carryingValue","12.30");
+        JsonNode batch=finished(workbook("investment_position-v1",List.of(values)),"investment_position-v1");assertThat(batch.path("status").asText()).isEqualTo("READY");jdbc.update("INSERT INTO fts_month_state(company_id,period,status) VALUES ('A','2025-12','LOCKED')");
+        var response=apply(batch);assertThat(response.statusCode()).isEqualTo(409);assertThat(json(response).path("code").asText()).isEqualTo("MONTH_LOCKED");assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_data_row",Long.class)).isZero();
+    }
+    @Test void templateDownloadAndIssueNavigationRespectCurrentScopeAndFilters() throws Exception {
+        assertThat(json(request("GET","/templates",null)).toString()).contains("expense-v1");var template=request("GET","/templates/expense-v1/download",null);assertThat(template.statusCode()).isEqualTo(200);
+        try(var book=new XSSFWorkbook(new ByteArrayInputStream(template.body()))){assertThat(book.getSheet("数据").getRow(0).getCell(0).getStringCellValue()).isEqualTo(catalog.template("expense-v1").fields().get(0).path("key").asText());assertThat(book.isSheetHidden(book.getSheetIndex("_fts_metadata"))).isTrue();}
+        JsonNode batch=finished(workbook("expense-v1",List.of(expense("A","MISSING","1.10"),expense("A","660201","2.20"))),"expense-v1");String id=batch.path("id").asText();
+        JsonNode issue=json(request("GET","/imports/"+id+"/issues?row=2&code=UNKNOWN_ACCOUNT",null));assertThat(issue.path("total").asInt()).isEqualTo(1);assertThat(issue.path("items").get(0).path("row").asInt()).isEqualTo(2);
+        assertThat(json(request("GET","/imports/"+id+"/preview?row=3",null)).path("items").get(0).path("sourceValues").path("amount").asText()).isEqualTo("2.20");
+        assertThat(json(request("GET","/imports?status=INVALID&companyId=A&period=2025-12",null)).path("total").asInt()).isEqualTo(1);
+        jdbc.update("DELETE FROM fts_user_module WHERE user_id=? AND module='expense'",owner);assertThat(request("GET","/templates/expense-v1/download",null).statusCode()).isEqualTo(403);
+    }
+    @Test void feedbackAnnotationsAndSummaryRetainCoordinatesAcrossPagingBoundaries() throws Exception {
+        List<Map<String,String>> data=new ArrayList<>();for(int i=0;i<501;i++){var row=expense("A","UNKNOWN-"+i,"1.10");data.add(row);}
+        JsonNode batch=finished(workbook("expense-v1",data),"expense-v1");assertThat(batch.path("status").asText()).isEqualTo("INVALID");
+        var response=request("GET","/imports/"+batch.path("id").asText()+"/feedback",null);assertThat(response.statusCode()).isEqualTo(200);
+        try(var book=new XSSFWorkbook(new ByteArrayInputStream(response.body()))){var sheet=book.getSheet("数据");for(int sourceRow:List.of(2,250,251,252,500,501,502)){var cell=sheet.getRow(sourceRow-1).getCell(index("expense-v1","accountCode"));assertThat(cell.getStringCellValue()).isEqualTo("UNKNOWN-"+(sourceRow-2));assertThat(cell.getCellComment().getString().getString()).contains("UNKNOWN_ACCOUNT");}assertThat(book.getSheet("FTS校验问题").getLastRowNum()).isEqualTo(199);assertThat(book.getSheet("FTS校验问题_2").getLastRowNum()).isEqualTo(199);assertThat(book.getSheet("FTS校验问题_3").getLastRowNum()).isEqualTo(103);assertThat(book.getSheet("FTS校验问题_3").getRow(103).getCell(1).getStringCellValue()).isEqualTo("502");}
+    }
+    @Test void editedInstructionsCannotDeclareAuxiliaryCompanyEvidenceVerified() throws Exception {
+        byte[] source=mutate(workbook("expense-v1",List.of(expense("A","660201","1.10"))),book->{var sheet=book.createSheet("说明");sheet.createRow(0).createCell(0).setCellValue("companyId/privateAmount");sheet.createRow(1).createCell(0).setCellValue("B/SYNTHETIC-B-17.19");});
+        assertUnverifiedAuxiliary(source);
+    }
+    @Test void editedExamplesCannotDeclareAuxiliaryCompanyEvidenceVerified() throws Exception {
+        byte[] source=mutate(workbook("expense-v1",List.of(expense("A","660201","1.10"))),book->{var sheet=book.createSheet("示例");sheet.createRow(0).createCell(0).setCellValue("B/SYNTHETIC-B-17.19");});
+        assertUnverifiedAuxiliary(source);
+    }
+    @Test void unknownMetadataAndExtraMetadataCellsCannotLeakWholeFile() throws Exception {
+        byte[] source=mutate(workbook("expense-v1",List.of(expense("A","660201","1.10"))),book->{var row=book.getSheet("_fts_metadata").createRow(2);row.createCell(0).setCellValue("privateAmount");row.createCell(1).setCellValue("B/SYNTHETIC-B-17.19");});
+        assertUnverifiedAuxiliary(source);
+    }
+    @Test void extraMetadataCellCannotLeakWholeFileEvenWhenMetadataErrorAlreadyBlocksApply() throws Exception {
+        byte[] source=mutate(workbook("expense-v1",List.of(expense("A","660201","1.10"))),book->book.getSheet("_fts_metadata").getRow(0).createCell(2).setCellValue("B/SYNTHETIC-B-17.19"));
+        JsonNode batch=finished(source,"expense-v1");assertThat(batch.path("status").asText()).isEqualTo("INVALID");assertClosedFileScope(batch,source);
+    }
+    @Test void unchangedDownloadedTemplateHelpersRemainShareableWithinDataCompanyScope() throws Exception {
+        var download=request("GET","/templates/expense-v1/download",null);assertThat(download.statusCode()).isEqualTo(200);
+        byte[] source=mutate(download.body(),book->{var row=book.getSheet("数据").createRow(1);var values=expense("A","660201","1.10");int column=0;for(var field:catalog.template("expense-v1").fields()){String value=values.get(field.path("key").asText());if(value!=null)row.createCell(column).setCellValue(value);column++;}});
+        JsonNode batch=finished(source,"expense-v1");assertThat(batch.path("status").asText()).isEqualTo("READY");assertThat(batch.path("canDownloadSource").asBoolean()).isTrue();assertThat(batch.path("canDownloadFeedback").asBoolean()).isTrue();assertThat(batch.path("downloadBlockingReason").isNull()).isTrue();loginSecond();jdbc.update("DELETE FROM fts_user_company WHERE user_id=(SELECT id FROM fts_user WHERE username='other') AND company_id='B'");String id=batch.path("id").asText();assertThat(request("GET","/imports/"+id+"/source",null).statusCode()).isEqualTo(200);assertThat(request("GET","/imports/"+id+"/feedback",null).statusCode()).isEqualTo(200);
+    }
+    @Test void helperCommentsAreUnverifiedEvidenceEvenWhenVisibleTemplateCellsAreUnchanged() throws Exception {
+        var download=request("GET","/templates/expense-v1/download",null);byte[] source=mutate(download.body(),book->{var row=book.getSheet("数据").createRow(1);var values=expense("A","660201","1.10");int column=0;for(var field:catalog.template("expense-v1").fields()){String value=values.get(field.path("key").asText());if(value!=null)row.createCell(column).setCellValue(value);column++;}var sheet=book.getSheet("说明");var comment=sheet.createDrawingPatriarch().createCellComment(book.getCreationHelper().createClientAnchor());comment.setString(book.getCreationHelper().createRichTextString("B/SYNTHETIC-B-17.19"));sheet.getRow(0).getCell(0).setCellComment(comment);});
+        assertUnverifiedAuxiliary(source);
+    }
+    @Test void chartParentCannotBeBorrowedFromAnotherCompanyAndNoPartitionIsReplaced() throws Exception {
+        JsonNode original=finished(workbook("account_chart-v1",List.of(chartAt("A","SET-A","0100"),chartAt("B","SET-B","0100"))),"account_chart-v1");assertThat(apply(original).statusCode()).isEqualTo(200);var before=jdbc.queryForList("SELECT active_version_id FROM fts_data_partition ORDER BY company_id",UUID.class);
+        JsonNode invalid=finished(workbook("account_chart-v1",List.of(chartAt("A","SET-A","0100"),chartAt("B","SET-B","010001"))),"account_chart-v1");assertIssue(invalid,"MISSING_ACCOUNT_PARENT");assertThat(apply(invalid).statusCode()).isEqualTo(409);assertThat(jdbc.queryForList("SELECT active_version_id FROM fts_data_partition ORDER BY company_id",UUID.class)).isEqualTo(before);assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_master_record WHERE company_id='B' AND record_id='010001'",Long.class)).isZero();
+    }
+    @Test void chartParentCannotBeBorrowedFromAnotherReferenceSet() throws Exception {
+        JsonNode invalid=finished(workbook("account_chart-v1",List.of(chartAt("A","SET-1","0100"),chartAt("A","SET-2","010001"))),"account_chart-v1");assertIssue(invalid,"MISSING_ACCOUNT_PARENT");assertThat(apply(invalid).statusCode()).isEqualTo(409);assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_partition_version",Long.class)).isZero();
+    }
+    @Test void fiveLevelChartsForMultipleCompaniesAndExplicitContextKeepTheirOwnParents() throws Exception {
+        List<Map<String,String>> data=new ArrayList<>();for(String company:List.of("A","B"))for(String code:List.of("0100","010001","01000101","0100010101","010001010101"))data.add(chartAt(company,"SET-"+company,code));
+        JsonNode valid=finished(workbook("account_chart-v1",data),"account_chart-v1");assertThat(valid.path("status").asText()).isEqualTo("READY");assertThat(apply(valid).statusCode()).isEqualTo(200);assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_master_record WHERE record_id='010001010101' AND data->>'parentId'='0100010101'",Long.class)).isEqualTo(2);
+        var parent=new LinkedHashMap<>(chartAt("A","EXPLICIT","0200"));var child=new LinkedHashMap<>(chartAt("A","EXPLICIT","020001"));parent.remove("reportingCompanyId");child.remove("reportingCompanyId");var upload=upload(workbook("account_chart-v1",List.of(parent,child)),"account_chart-v1",UUID.randomUUID().toString(),Map.of("companyId","A"));JsonNode explicit=awaitFinished(json(upload).path("id").asText());assertThat(explicit.path("status").asText()).isEqualTo("READY");assertThat(apply(explicit).statusCode()).isEqualTo(200);
+    }
+    @Test void extraHeaderFormulaWithoutCacheBlocksFixedTemplateStructure() throws Exception {
+        byte[] source=mutate(workbook("expense-v1",List.of(expense("A","660201","1.10"))),book->{var cell=book.getSheet("数据").getRow(0).createCell(catalog.template("expense-v1").fields().size());cell.setCellFormula("123+456");if(cell.getCTCell().isSetV())cell.getCTCell().unsetV();});
+        JsonNode batch=finished(source,"expense-v1");assertIssue(batch,"HEADER_MISMATCH");assertThat(Files.readAllBytes(storage.load(jdbc.queryForObject("SELECT source_path FROM fts_import_batch WHERE id=?",String.class,UUID.fromString(batch.path("id").asText()))))).isEqualTo(source);
+    }
+    @Test void duplicatedAndMispositionedHeaderCoordinatesAreRejected() throws Exception {
+        byte[] base=workbook("expense-v1",List.of(expense("A","660201","1.10")));
+        byte[] duplicate=mutateXml(base,"xl/worksheets/sheet1.xml",xml->{var match=java.util.regex.Pattern.compile("<c\\b[^>]*\\br=\"A1\"[^>]*>.*?</c>").matcher(xml);assertThat(match.find()).isTrue();return xml.replaceFirst("</row>",java.util.regex.Matcher.quoteReplacement(match.group()+"</row>"));});assertIssue(finished(duplicate,"expense-v1"),"HEADER_MISMATCH");
+        byte[] wrongRow=mutateXml(base,"xl/worksheets/sheet1.xml",xml->xml.replaceFirst("r=\"A1\"","r=\"A2\""));assertIssue(finished(wrongRow,"expense-v1"),"HEADER_MISMATCH");
+    }
+    @Test void fixedLegacyNormalizationInstructionsDoNotCertifyTheEmbeddedEvidenceScope() throws Exception {
+        byte[] source=mutate(workbook("expense-v1",List.of(expense("A","660201","1.10"))),book->{var notes=book.createSheet("说明");int row=0;notes.createRow(row++).createCell(0).setCellValue(catalog.template("expense-v1").manifest().path("name").asText()+" v1");for(var note:catalog.template("expense-v1").manifest().path("instructions"))notes.createRow(row++).createCell(0).setCellValue(note.asText());for(String note:List.of("这是待校验的迁移候选数据；更正后仍需服务端验证及显式应用。","原始来源链接为未验证元数据，需原件哈希核验后才能称为已验证溯源。","超长文本的数据单元格留空并附批注，完整内容保留在来源证据中；此类问题必须更正。"))notes.createRow(row++).createCell(0).setCellValue(note);var metadata=book.getSheet("_fts_metadata");int mr=2;for(var entry:Map.of("sourceSha256","a".repeat(64),"normalizationRuleVersion","legacy-v1","lineageTrust","UNVERIFIED_IMPORT_METADATA","migrationStatus","PROVISIONAL").entrySet()){var r=metadata.createRow(mr++);r.createCell(0).setCellValue(entry.getKey());r.createCell(1).setCellValue(entry.getValue());}var evidence=book.createSheet("_fts_evidence");evidence.createRow(0).createCell(0).setCellValue("B/SYNTHETIC-B-17.19");});
+        JsonNode batch=finished(source,"expense-v1");assertThat(batch.path("status").asText()).isEqualTo("READY");assertClosedFileScope(batch,source);assertThat(request("GET","/imports/"+batch.path("id").asText()+"/issues",null).statusCode()).isEqualTo(200);
+    }
+    @Test void olderPreparedValidationCannotActivateAfterScopePolicyUpgrade() throws Exception {
+        JsonNode batch=ready(List.of(expense("A","660201","1.10")));UUID id=UUID.fromString(batch.path("id").asText());jdbc.update("UPDATE fts_import_batch SET validation_context=validation_context-'scopePolicyVersion' WHERE id=?",id);
+        assertThat(request("GET","/imports/"+id+"/source",null).statusCode()).isEqualTo(403);var response=apply(batch);assertThat(response.statusCode()).isEqualTo(409);assertThat(json(response).path("code").asText()).isEqualTo("REVALIDATION_REQUIRED");assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_partition_version",Long.class)).isZero();assertThat(json(request("GET","/imports/"+id,null)).path("canApply").asBoolean()).isFalse();
+    }
+    void assertUnverifiedAuxiliary(byte[] source) throws Exception {JsonNode batch=finished(source,"expense-v1");assertIssue(batch,"SOURCE_SCOPE_UNVERIFIED");assertClosedFileScope(batch,source);loginSecond();jdbc.update("DELETE FROM fts_user_company WHERE user_id=(SELECT id FROM fts_user WHERE username='other') AND company_id='B'");for(String suffix:List.of("/source","/feedback"))assertThat(request("GET","/imports/"+batch.path("id").asText()+suffix,null).statusCode()).isEqualTo(403);}
+    void assertClosedFileScope(JsonNode batch,byte[] source) throws Exception {String id=batch.path("id").asText();assertThat(jdbc.queryForObject("SELECT validation_context->>'sourceScopeVerified' FROM fts_import_batch WHERE id=?",String.class,UUID.fromString(id))).isEqualTo("false");assertThat(batch.path("canDownloadSource").asBoolean()).isFalse();assertThat(batch.path("canDownloadFeedback").asBoolean()).isFalse();assertThat(batch.path("downloadBlockingReason").asText()).contains("固定模板");for(String suffix:List.of("/source","/feedback")){var response=request("GET","/imports/"+id+suffix,null);assertThat(response.statusCode()).isEqualTo(403);assertThat(json(response).path("detail").asText()).contains("固定模板");}assertThat(Files.readAllBytes(storage.load(jdbc.queryForObject("SELECT source_path FROM fts_import_batch WHERE id=?",String.class,UUID.fromString(id))))).isEqualTo(source);}
+    Map<String,String> chartAt(String company,String referenceSet,String code){return Map.of("accountCode",code,"accountName","合成科目 "+code,"reportingCompanyId",company,"referenceSetId",referenceSet);}
+    void counterparty(){jdbc.update("INSERT INTO fts_master_record(id,type,record_id,company_id,version,name,data,reason,created_by) VALUES (?,'counterparties','I','A',1,'合成被投企业','{}','synthetic',?)",UUID.randomUUID(),owner);}
+    HttpResponse<byte[]> uncheckedApply(JsonNode batch){try{return apply(batch);}catch(Exception error){throw new IllegalStateException(error);}}
+    JsonNode finished(byte[] bytes,String template) throws Exception {var uploaded=upload(bytes,template,UUID.randomUUID().toString());assertThat(uploaded.statusCode()).as(new String(uploaded.body(),StandardCharsets.UTF_8)).isEqualTo(202);return awaitFinished(json(uploaded).path("id").asText());}
+    void assertIssue(JsonNode batch,String code) throws Exception {assertThat(batch.path("status").asText()).as(batch.toString()).isEqualTo("INVALID");assertThat(json(request("GET","/imports/"+batch.path("id").asText()+"/issues",null)).path("items").toString()).contains(code);}
+    byte[] mutate(byte[] source,java.util.function.Consumer<XSSFWorkbook> change) throws Exception {try(var book=new XSSFWorkbook(new ByteArrayInputStream(source));var out=new ByteArrayOutputStream()){change.accept(book);book.write(out);return out.toByteArray();}}
+    byte[] mutateXml(byte[] source,String name,java.util.function.UnaryOperator<String> change) throws Exception {try(var input=new java.util.zip.ZipInputStream(new ByteArrayInputStream(source));var bytes=new ByteArrayOutputStream();var output=new java.util.zip.ZipOutputStream(bytes)){java.util.zip.ZipEntry entry;while((entry=input.getNextEntry())!=null){byte[] content=input.readAllBytes();output.putNextEntry(new java.util.zip.ZipEntry(entry.getName()));output.write(entry.getName().equals(name)?change.apply(new String(content,StandardCharsets.UTF_8)).getBytes(StandardCharsets.UTF_8):content);output.closeEntry();}output.finish();return bytes.toByteArray();}}
+    Map<String,String> chart(String code){return Map.of("accountCode",code,"accountName","合成科目 "+code,"reportingCompanyId","A","referenceSetId","SYNTHETIC-CHART");}
+    UUID mapping(String record,String source,String target,String type) throws Exception {UUID id=UUID.randomUUID();jdbc.update("INSERT INTO fts_master_record(id,type,record_id,company_id,version,name,data,reason,created_by) VALUES (?,'mappings',?,'A',1,'合成映射',?::jsonb,'synthetic approved mapping',?)",id,record,mapper.writeValueAsString(Map.of("field","accountCode","sourceValue",source,"targetId",target,"targetType",type,"status","ACTIVE")),owner);return id;}
+    void loginSecond() throws Exception {UUID other=UUID.randomUUID();jdbc.update("INSERT INTO fts_user(id,username,display_name,password_hash) VALUES (?,'other','合成另一用户',?)",other,new BCryptPasswordEncoder(4).encode("Synthetic-other-2026!"));jdbc.update("INSERT INTO fts_user_role VALUES (?,'VIEWER')",other);jdbc.update("INSERT INTO fts_user_company VALUES (?,'A'),(?,'B')",other,other);jdbc.update("INSERT INTO fts_user_module VALUES (?,'imports'),(?,'expense')",other,other);client=HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();csrf=json(request("GET","/auth/csrf",null)).path("token").asText();assertThat(request("POST","/auth/login",Map.of("username","other","password","Synthetic-other-2026!")).statusCode()).isEqualTo(200);csrf=json(request("GET","/auth/csrf",null)).path("token").asText();}
+    JsonNode ready(List<Map<String,String>> data) throws Exception {var response=upload(workbook("expense-v1",data),"expense-v1",UUID.randomUUID().toString());assertThat(response.statusCode()).as(new String(response.body(),StandardCharsets.UTF_8)).isEqualTo(202);JsonNode batch=awaitFinished(json(response).path("id").asText());assertThat(batch.path("status").asText()).as(batch.toString()).isEqualTo("READY");return batch;}
+    HttpResponse<byte[]> apply(JsonNode batch) throws Exception {return request("POST","/imports/"+batch.path("id").asText()+"/apply",Map.of("expectedRevision",batch.path("expectedRevision").asText()));}
+    Map<String,String> expense(String company,String account,String amount) {
+        return new LinkedHashMap<>(Map.of("companyId",company,"ledger","L","period","2025-12","accountCode",account,"currency","CNY","amountCurrency","CNY","unit","元","amount",amount));
+    }
+    int index(String template,String field) { List<String> keys=new ArrayList<>();catalog.template(template).fields().forEach(f->keys.add(f.path("key").asText()));return keys.indexOf(field); }
+    byte[] workbook(String template,List<Map<String,String>> rows) throws Exception {
+        try(var book=new XSSFWorkbook();var output=new ByteArrayOutputStream()) {
+            var data=book.createSheet("数据");var header=data.createRow(0);int col=0;
+            for(var field:catalog.template(template).fields()) header.createCell(col++).setCellValue(field.path("key").asText());
+            for(int i=0;i<rows.size();i++) {var row=data.createRow(i+1);int c=0;for(var field:catalog.template(template).fields()) {String value=rows.get(i).get(field.path("key").asText());if(value!=null) row.createCell(c).setCellValue(value);c++;}}
+            var metadata=book.createSheet("_fts_metadata");metadata.createRow(0).createCell(0).setCellValue("templateId");metadata.getRow(0).createCell(1).setCellValue(template);
+            metadata.createRow(1).createCell(0).setCellValue("templateVersion");metadata.getRow(1).createCell(1).setCellValue("1");
+            book.setSheetHidden(1,true);book.write(output);return output.toByteArray();
+        }
+    }
+    HttpResponse<byte[]> upload(byte[] source,String template,String key) throws Exception {
+        return upload(source,template,key,Map.of());
+    }
+    HttpResponse<byte[]> upload(byte[] source,String template,String key,Map<String,String> extra) throws Exception {
+        String boundary="fts-"+UUID.randomUUID();var output=new ByteArrayOutputStream();
+        Map<String,String> parameters=new LinkedHashMap<>(extra);parameters.put("templateId",template);parameters.put("templateVersion","1");for(var pair:parameters.entrySet()) output.write(("--"+boundary+"\r\nContent-Disposition: form-data; name=\""+pair.getKey()+"\"\r\n\r\n"+pair.getValue()+"\r\n").getBytes(StandardCharsets.UTF_8));
+        output.write(("--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\"synthetic.xlsx\"\r\nContent-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\r\n\r\n").getBytes(StandardCharsets.UTF_8));output.write(source);output.write(("\r\n--"+boundary+"--\r\n").getBytes(StandardCharsets.UTF_8));
+        return client.send(HttpRequest.newBuilder(uri("/imports")).header("X-CSRF-TOKEN",csrf).header("Idempotency-Key",key).header("Content-Type","multipart/form-data; boundary="+boundary).POST(HttpRequest.BodyPublishers.ofByteArray(output.toByteArray())).build(),HttpResponse.BodyHandlers.ofByteArray());
+    }
+    JsonNode awaitFinished(String id) throws Exception {
+        long end=System.nanoTime()+Duration.ofSeconds(20).toNanos();JsonNode batch=null;
+        while(System.nanoTime()<end) {var response=request("GET","/imports/"+id,null);assertThat(response.statusCode()).as(new String(response.body(),StandardCharsets.UTF_8)).isEqualTo(200);batch=json(response);if(List.of("READY","INVALID","FAILED","APPLIED").contains(batch.path("status").asText())) return batch;Thread.sleep(50);}
+        throw new AssertionError("Import did not finish: "+batch);
+    }
+    URI uri(String path) {return URI.create("http://127.0.0.1:"+port+"/api"+path);}
+    HttpResponse<byte[]> request(String method,String path,Object body) throws Exception {
+        var request=HttpRequest.newBuilder(uri(path)).timeout(Duration.ofSeconds(30)).header("Content-Type","application/json");if(csrf!=null)request.header("X-CSRF-TOKEN",csrf);
+        return client.send(request.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofByteArray(mapper.writeValueAsBytes(body))).build(),HttpResponse.BodyHandlers.ofByteArray());
+    }
+    JsonNode json(HttpResponse<byte[]> response) throws Exception {return mapper.readTree(response.body());}
+}

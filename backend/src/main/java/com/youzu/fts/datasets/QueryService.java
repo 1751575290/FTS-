@@ -1,0 +1,120 @@
+package com.youzu.fts.datasets;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.youzu.fts.auth.AccessPolicy;
+import com.youzu.fts.common.ApiException;
+import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Consumer;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@Service
+public class QueryService {
+    public record Aggregate(QueryScope.Selection scope,List<Map<String,Object>> groups,Map<String,Object> totals,List<Map<String,Object>> totalsByCurrency,Map<String,Object> readiness) {}
+    private final NamedParameterJdbcTemplate named;
+    private final JdbcTemplate jdbc;
+    private final ObjectMapper mapper;
+    private final DatasetCatalog catalog;
+    private final QueryScope scopes;
+    private final AccessPolicy access;
+    private final TransactionTemplate readTransaction;
+    public QueryService(NamedParameterJdbcTemplate named,JdbcTemplate jdbc,ObjectMapper mapper,DatasetCatalog catalog,QueryScope scopes,AccessPolicy access,PlatformTransactionManager transactions) {
+        this.named=named;this.jdbc=jdbc;this.mapper=mapper;this.catalog=catalog;this.scopes=scopes;this.access=access;
+        readTransaction=new TransactionTemplate(transactions);readTransaction.setReadOnly(true);
+    }
+    public Map<String,Object> query(String dataset,DataQuery query) { return queryAs(access.currentUser().id(),dataset,query,null); }
+    public Map<String,Object> queryAs(UUID owner,String dataset,DataQuery query,List<UUID> pinnedVersions) {
+        var definition=catalog.dataset(dataset); var selection=scopes.resolveAs(owner,dataset,query,pinnedVersions);
+        var sql=QuerySql.compile(definition,query,selection.companyIds(),selection.versionIds());
+        var parameters=new LinkedHashMap<>(sql.parameters()); parameters.put("limit",query.pageSize()); parameters.put("offset",((long)query.page()-1)*query.pageSize());
+        var summary=summarize(definition,sql);
+        var rows=named.query("SELECT d.id,d.batch_id,d.sheet_name,d.row_number,d.values_json::text FROM fts_data_row d WHERE "+sql.where()+" ORDER BY "+sql.order()+" LIMIT :limit OFFSET :offset",parameters,(rs,index)->row(rs));
+        var result=new LinkedHashMap<String,Object>();
+        result.put("items",rows);result.put("total",summary.total());result.put("page",query.page());result.put("pageSize",query.pageSize());
+        result.put("columns",definition.fields());result.put("totals",summary.totals());result.put("totalsByCurrency",summary.groups());
+        result.put("version",selection.fingerprint());result.put("readiness",summary.readiness());return result;
+    }
+    public Aggregate aggregateAs(UUID owner,String dataset,DataQuery query,String dimension) {
+        var definition=catalog.dataset(dataset);var selection=scopes.resolveAs(owner,dataset,query,null);
+        var sql=QuerySql.compile(definition,query,selection.companyIds(),selection.versionIds());
+        String expression=QuerySql.expression(definition,dimension);
+        String type=definition.field(dimension).path("type").asText();
+        if(type.equals("decimal") || type.equals("integer")) throw new ApiException(400,"INVALID_DIMENSION","数值字段不能用作分类维度");
+        var groups=named.query("SELECT "+expression+" AS dimension,d.currency,d.unit,SUM(d.amount) AS amount,COUNT(*) AS row_count,COUNT(*)-COUNT(d.amount) AS missing_count FROM fts_data_row d WHERE "+sql.where()+" GROUP BY "+expression+",d.currency,d.unit ORDER BY SUM(d.amount) DESC NULLS LAST,dimension NULLS LAST LIMIT 201",sql.parameters(),(rs,index)->{
+            var item=new LinkedHashMap<String,Object>(); item.put("dimension",rs.getString("dimension"));item.put("currency",rs.getString("currency"));item.put("unit",rs.getString("unit"));item.put("amount",decimal(rs.getBigDecimal("amount")));item.put("rowCount",rs.getLong("row_count"));item.put("missingCount",rs.getLong("missing_count"));return (Map<String,Object>)item;
+        });
+        var summary=summarize(definition,sql);var readiness=new LinkedHashMap<>(summary.readiness());
+        readiness.put("groupsTruncated",groups.size()>200);
+        return new Aggregate(selection,groups.size()>200?List.copyOf(groups.subList(0,200)):groups,summary.totals(),summary.groups(),readiness);
+    }
+    /** Streaming export keeps server sort/filter and a pinned immutable version set. */
+    public long streamAs(UUID owner,String dataset,DataQuery query,List<UUID> pinnedVersions,Consumer<Map<String,Object>> consumer) {
+        var selection=scopes.resolveAs(owner,dataset,query,pinnedVersions);
+        var sql=QuerySql.compile(catalog.dataset(dataset),query,selection.companyIds(),selection.versionIds());
+        long[] count={0};
+        readTransaction.executeWithoutResult(status->named.execute("SELECT d.id,d.batch_id,d.sheet_name,d.row_number,d.values_json::text FROM fts_data_row d WHERE "+sql.where()+" ORDER BY "+sql.order(),new MapSqlParameterSource(sql.parameters()),statement->{
+            statement.setFetchSize(500);
+            try(var result=statement.executeQuery()) { while(result.next()) { consumer.accept(row(result)); count[0]++; } }
+            return null;
+        }));
+        return count[0];
+    }
+    public Map<String,Object> lineage(String dataset,UUID id) {
+        var definition=catalog.dataset(dataset);access.requireModule(definition.module());
+        var rows=jdbc.queryForList("SELECT d.*,b.filename,b.template_id,b.template_version,b.validation_context,b.company_ids,b.owner_id,b.supplied_context,r.raw_values FROM fts_data_row d JOIN fts_import_batch b ON b.id=d.batch_id LEFT JOIN fts_import_row r ON r.batch_id=d.batch_id AND r.sheet_name=d.sheet_name AND r.row_number=d.row_number WHERE d.id=? AND d.dataset=? AND b.status='APPLIED'",id,dataset);
+        if(rows.isEmpty()) throw new ApiException(404,"ROW_NOT_FOUND","数据行不存在");
+        var row=rows.getFirst();access.requireCompany(row.get("company_id").toString());
+        var result=new LinkedHashMap<String,Object>();
+        result.put("id",id);result.put("batchId",row.get("batch_id"));result.put("sheet",row.get("sheet_name"));result.put("row",row.get("row_number"));result.put("filename",row.get("filename"));
+        result.put("templateId",row.get("template_id"));result.put("templateVersion",row.get("template_version"));
+        result.put("normalizedValues",json(row.get("values_json")));result.put("originalValues",json(row.get("source_values_json")));
+        result.put("sourceValues",json(row.get("source_values_json")));result.put("rules",json(row.get("validation_context")));
+        result.put("partitionVersionId",row.get("partition_version_id"));
+        // Original uploaded row evidence is company-scoped. Additional user-supplied legacy sheets are not exposed here.
+        result.put("cellEvidence",row.get("raw_values")==null?Map.of():json(row.get("raw_values")));
+        return result;
+    }
+    private record Summary(long total,Map<String,Object> totals,List<Map<String,Object>> groups,Map<String,Object> readiness) {}
+    private Summary summarize(DatasetCatalog.Definition definition,QuerySql.Compiled sql) {
+        var counts=named.queryForMap("SELECT COUNT(*) AS total,COUNT(*)-COUNT(amount) AS missing FROM fts_data_row d WHERE "+sql.where(),sql.parameters());
+        long total=((Number)counts.get("total")).longValue(),missing=((Number)counts.get("missing")).longValue();
+        var groups=new ArrayList<Map<String,Object>>();
+        var reporting=named.query("SELECT d.currency,d.unit,SUM(d.amount) AS amount FROM fts_data_row d WHERE "+sql.where()+" AND d.amount IS NOT NULL GROUP BY d.currency,d.unit ORDER BY d.currency,d.unit",sql.parameters(),(rs,index)->group(rs,"REPORTING","amount"));
+        var original=named.query("SELECT d.original_currency AS currency,d.unit,SUM(d.original_amount) AS amount FROM fts_data_row d WHERE "+sql.where()+" AND d.original_amount IS NOT NULL GROUP BY d.original_currency,d.unit ORDER BY d.original_currency,d.unit",sql.parameters(),(rs,index)->group(rs,"ORIGINAL","originalAmount"));
+        groups.addAll(reporting);groups.addAll(original);
+        Map<String,Object> totals=new LinkedHashMap<>();
+        totals.put("amount",reporting.size()==1?((Map<?,?>)reporting.getFirst().get("totals")).get("amount"):null);
+        totals.put("originalAmount",original.size()==1?((Map<?,?>)original.getFirst().get("totals")).get("originalAmount"):null);
+        var reasons=new ArrayList<String>();String status="READY";
+        if(total==0) { status="NO_DATA";reasons.add("当前筛选范围没有已生效数据"); }
+        else if(reporting.size()>1) { status="MIXED_CURRENCY";reasons.add("报表币种或单位不同，金额分组显示，不跨组相加"); }
+        boolean amountDataset=!List.of("account_chart","fund_master","investee_financial").contains(definition.id());
+        if(missing>0 && amountDataset) { status="PARTIAL_DATA"; reasons.add("部分数据缺少可统计金额，正式指标需要补齐口径"); }
+        return new Summary(total,totals,groups,Map.of("status",status,"reasons",reasons,"missingAmounts",amountDataset?missing:0L));
+    }
+    private Map<String,Object> group(ResultSet rs,String kind,String key) throws SQLException {
+        var item=new LinkedHashMap<String,Object>();item.put("currency",rs.getString("currency"));item.put("unit",rs.getString("unit"));item.put("kind",kind);
+        var totals=new LinkedHashMap<String,Object>();totals.put(key,decimal(rs.getBigDecimal("amount")));item.put("totals",totals);return item;
+    }
+    private Map<String,Object> row(ResultSet rs) throws SQLException {
+        return Map.of("id",rs.getObject("id"),"batchId",rs.getObject("batch_id"),"sheet",rs.getString("sheet_name"),"row",rs.getInt("row_number"),"values",json(rs.getString("values_json")));
+    }
+    private Object json(Object value) {
+        if(value==null) return Map.of();
+        try { return mapper.readValue(value.toString(),new TypeReference<Map<String,Object>>(){}); }
+        catch(java.io.IOException ex) { throw new ApiException(500,"INVALID_STORED_DATA","存储的数据无法读取"); }
+    }
+    private static String decimal(BigDecimal amount) { return amount==null?null:amount.toPlainString(); }
+}
