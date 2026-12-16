@@ -11,6 +11,9 @@ target/
 test-results/
 playwright-report/
 coverage/
+var/
+__pycache__/
+*.pyc
 *.log
 *.xlsx
 *.xls

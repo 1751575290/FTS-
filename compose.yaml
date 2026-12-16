@@ -1,0 +1,67 @@
+name: fts
+services:
+  db:
+    image: postgres:17.12@sha256:2c8b5bd9fc09bfde001dd6a6f7cd19294a20be098d555b64c945a1de8a233a49
+    environment:
+      POSTGRES_DB: fts
+      POSTGRES_USER: fts
+      POSTGRES_PASSWORD: ${FTS_DB_PASSWORD:?Set FTS_DB_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    mem_limit: 3g
+    command: ["postgres", "-c", "shared_buffers=512MB", "-c", "effective_cache_size=2GB", "-c", "work_mem=8MB", "-c", "max_connections=60"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fts -d fts"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  api:
+    build:
+      context: .
+      dockerfile: deploy/backend.Dockerfile
+    image: fts-backend:${FTS_IMAGE_TAG:-local}
+    environment: &backend_environment
+      FTS_DB_URL: jdbc:postgresql://db:5432/fts
+      FTS_DB_USER: fts
+      FTS_DB_PASSWORD: ${FTS_DB_PASSWORD:?Set FTS_DB_PASSWORD in .env}
+      FTS_BOOTSTRAP_USERNAME: ${FTS_BOOTSTRAP_USERNAME:-admin}
+      FTS_BOOTSTRAP_PASSWORD: ${FTS_BOOTSTRAP_PASSWORD:?Set FTS_BOOTSTRAP_PASSWORD in .env}
+      FTS_COOKIE_SECURE: ${FTS_COOKIE_SECURE:-true}
+      FTS_STORAGE_ROOT: /app/storage
+      FTS_WORKER_ENABLED: "false"
+    volumes:
+      - source_files:/app/storage
+    depends_on:
+      db: {condition: service_healthy}
+    restart: unless-stopped
+    stop_grace_period: 30s
+    mem_limit: 2g
+  worker:
+    image: fts-backend:${FTS_IMAGE_TAG:-local}
+    environment:
+      <<: *backend_environment
+      SPRING_MAIN_WEB_APPLICATION_TYPE: none
+      FTS_BOOTSTRAP_ENABLED: "false"
+      FTS_WORKER_ENABLED: "true"
+    volumes:
+      - source_files:/app/storage
+    depends_on:
+      api: {condition: service_started}
+      db: {condition: service_healthy}
+    restart: unless-stopped
+    stop_grace_period: 60s
+    mem_limit: 2g
+  web:
+    build:
+      context: .
+      dockerfile: deploy/frontend.Dockerfile
+    image: fts-web:${FTS_IMAGE_TAG:-local}
+    ports:
+      - "${FTS_BIND_HOST:-127.0.0.1}:${FTS_WEB_PORT:-8086}:80"
+    depends_on: [api]
+    restart: unless-stopped
+    mem_limit: 128m
+volumes:
+  postgres_data:
+  source_files:
