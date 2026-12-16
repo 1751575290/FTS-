@@ -40,7 +40,8 @@ public class QueryService {
         var sql=QuerySql.compile(definition,query,selection.companyIds(),selection.versionIds());
         var parameters=new LinkedHashMap<>(sql.parameters()); parameters.put("limit",query.pageSize()); parameters.put("offset",((long)query.page()-1)*query.pageSize());
         var summary=summarize(definition,sql);
-        var rows=named.query("SELECT d.id,d.batch_id,d.sheet_name,d.row_number,d.values_json::text FROM fts_data_row d WHERE "+sql.where()+" ORDER BY "+sql.order()+" LIMIT :limit OFFSET :offset",parameters,(rs,index)->row(rs));
+        // Sort and page compact identities before reading/converting wide immutable JSON payloads.
+        var rows=named.query("WITH page AS MATERIALIZED (SELECT d.id FROM fts_data_row d WHERE "+sql.where()+" ORDER BY "+sql.order()+" LIMIT :limit OFFSET :offset) SELECT d.id,d.batch_id,d.sheet_name,d.row_number,d.values_json::text FROM page JOIN fts_data_row d ON d.id=page.id ORDER BY "+sql.order(),parameters,(rs,index)->row(rs));
         var result=new LinkedHashMap<String,Object>();
         result.put("items",rows);result.put("total",summary.total());result.put("page",query.page());result.put("pageSize",query.pageSize());
         result.put("columns",definition.fields());result.put("totals",summary.totals());result.put("totalsByCurrency",summary.groups());
@@ -87,12 +88,38 @@ public class QueryService {
         return result;
     }
     private record Summary(long total,Map<String,Object> totals,List<Map<String,Object>> groups,Map<String,Object> readiness) {}
+    private record SummaryGroup(int kind,long count,long missing,Map<String,Object> monetaryGroup) {}
     private Summary summarize(DatasetCatalog.Definition definition,QuerySql.Compiled sql) {
-        var counts=named.queryForMap("SELECT COUNT(*) AS total,COUNT(*)-COUNT(amount) AS missing FROM fts_data_row d WHERE "+sql.where(),sql.parameters());
-        long total=((Number)counts.get("total")).longValue(),missing=((Number)counts.get("missing")).longValue();
+        // Aggregate facts in parallel once at the combined currency grain, then independently roll
+        // reporting and original currencies up over compact subtotals. Never merge their amounts.
+        String query="""
+            WITH base AS MATERIALIZED (
+                SELECT d.currency,d.original_currency,d.unit,COUNT(*) AS n,
+                       COUNT(*)-COUNT(d.amount) AS missing,COUNT(d.amount) AS reporting_count,
+                       COUNT(d.original_amount) AS original_count,SUM(d.amount) AS amount,
+                       SUM(d.original_amount) AS original_amount
+                FROM fts_data_row d WHERE %s GROUP BY d.currency,d.original_currency,d.unit
+            )
+            SELECT GROUPING(currency,original_currency,unit) AS kind,currency,original_currency,unit,
+                   SUM(n)::bigint AS n,SUM(missing)::bigint AS missing,
+                   SUM(amount) AS amount,SUM(original_amount) AS original_amount
+            FROM base GROUP BY GROUPING SETS ((currency,unit),(original_currency,unit),())
+            HAVING (GROUPING(currency,original_currency,unit)=7 AND COUNT(*)>0)
+                OR (GROUPING(currency,original_currency,unit)=2 AND SUM(reporting_count)>0)
+                OR (GROUPING(currency,original_currency,unit)=4 AND SUM(original_count)>0)
+            ORDER BY kind,currency,original_currency,unit
+            """.formatted(sql.where());
+        var summaries=named.query(query,sql.parameters(),(rs,index)->{
+            int kind=rs.getInt("kind");
+            var monetary=kind==7?null:group(rs,kind==2?"REPORTING":"ORIGINAL",kind==2?"amount":"originalAmount",
+                kind==2?"currency":"original_currency",kind==2?"amount":"original_amount");
+            return new SummaryGroup(kind,rs.getLong("n"),rs.getLong("missing"),monetary);
+        });
+        long total=summaries.stream().filter(g->g.kind()==7).mapToLong(SummaryGroup::count).findFirst().orElse(0);
+        long missing=summaries.stream().filter(g->g.kind()==7).mapToLong(SummaryGroup::missing).findFirst().orElse(0);
         var groups=new ArrayList<Map<String,Object>>();
-        var reporting=named.query("SELECT d.currency,d.unit,SUM(d.amount) AS amount FROM fts_data_row d WHERE "+sql.where()+" AND d.amount IS NOT NULL GROUP BY d.currency,d.unit ORDER BY d.currency,d.unit",sql.parameters(),(rs,index)->group(rs,"REPORTING","amount"));
-        var original=named.query("SELECT d.original_currency AS currency,d.unit,SUM(d.original_amount) AS amount FROM fts_data_row d WHERE "+sql.where()+" AND d.original_amount IS NOT NULL GROUP BY d.original_currency,d.unit ORDER BY d.original_currency,d.unit",sql.parameters(),(rs,index)->group(rs,"ORIGINAL","originalAmount"));
+        var reporting=summaries.stream().filter(g->g.kind()==2).map(SummaryGroup::monetaryGroup).toList();
+        var original=summaries.stream().filter(g->g.kind()==4).map(SummaryGroup::monetaryGroup).toList();
         groups.addAll(reporting);groups.addAll(original);
         Map<String,Object> totals=new LinkedHashMap<>();
         totals.put("amount",reporting.size()==1?((Map<?,?>)reporting.getFirst().get("totals")).get("amount"):null);
@@ -104,9 +131,9 @@ public class QueryService {
         if(missing>0 && amountDataset) { status="PARTIAL_DATA"; reasons.add("部分数据缺少可统计金额，正式指标需要补齐口径"); }
         return new Summary(total,totals,groups,Map.of("status",status,"reasons",reasons,"missingAmounts",amountDataset?missing:0L));
     }
-    private Map<String,Object> group(ResultSet rs,String kind,String key) throws SQLException {
-        var item=new LinkedHashMap<String,Object>();item.put("currency",rs.getString("currency"));item.put("unit",rs.getString("unit"));item.put("kind",kind);
-        var totals=new LinkedHashMap<String,Object>();totals.put(key,decimal(rs.getBigDecimal("amount")));item.put("totals",totals);return item;
+    private Map<String,Object> group(ResultSet rs,String kind,String key,String currencyColumn,String amountColumn) throws SQLException {
+        var item=new LinkedHashMap<String,Object>();item.put("currency",rs.getString(currencyColumn));item.put("unit",rs.getString("unit"));item.put("kind",kind);
+        var totals=new LinkedHashMap<String,Object>();totals.put(key,decimal(rs.getBigDecimal(amountColumn)));item.put("totals",totals);return item;
     }
     private Map<String,Object> row(ResultSet rs) throws SQLException {
         return Map.of("id",rs.getObject("id"),"batchId",rs.getObject("batch_id"),"sheet",rs.getString("sheet_name"),"row",rs.getInt("row_number"),"values",json(rs.getString("values_json")));

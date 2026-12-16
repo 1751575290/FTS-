@@ -30,6 +30,7 @@ class AnalyticsHttpIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired ObjectMapper mapper;
     @Autowired TemplateRegistration templates;
+    @Autowired com.youzu.fts.datasets.AggregateReader aggregates;
     UUID owner;
     HttpTestClient http;
     Map<String,UUID> versions=new HashMap<>();
@@ -62,7 +63,7 @@ class AnalyticsHttpIntegrationTest {
         Map<String,Object> values=new LinkedHashMap<>(extra);values.put("companyId",company);values.put("reportingCompanyId",company);values.put(snapshot?"asOfDate":"period",date);values.put("ledger","L");values.put("currency",currency);values.put("amountCurrency",currency);values.put("unit","元");values.put("amount",amount);
         if(snapshot) values.put("carryingValue",amount);
         String json=mapper.writeValueAsString(values);UUID id=UUID.randomUUID();
-        jdbc.update("INSERT INTO fts_data_row(id,dataset,company_id,ledger,period,as_of_date,currency,account_code,category,project_name,department_name,amount,unit,values_json,source_values_json,batch_id,sheet_name,row_number,partition_version_id) VALUES (?,?,?,'L',?,?,?,?,?,?,?,?,'元',?::jsonb,?::jsonb,?,'数据',?,?)",id,dataset,company,snapshot?null:date,snapshot?java.sql.Date.valueOf(date):null,currency,extra.get("accountCode"),extra.get("category"),extra.get("projectName"),extra.get("departmentName"),new BigDecimal(amount),json,json,batch,row,version);return id;
+        jdbc.update("INSERT INTO fts_data_row(id,dataset,company_id,ledger,period,as_of_date,currency,account_code,category,project_name,department_name,amount,unit,values_json,source_values_json,batch_id,sheet_name,row_number,partition_version_id) VALUES (?,?,?,'L',?,?,?,?,?,?,?,?,'元',?::jsonb,?::jsonb,?,'数据',?,?)",id,dataset,company,snapshot?null:date,snapshot?java.sql.Date.valueOf(date):null,currency,extra.get("accountCode"),extra.get("category"),extra.get("projectName"),extra.get("departmentName"),amount==null?null:new BigDecimal(amount),json,json,batch,row,version);return id;
     }
     void revenue() throws Exception {
         fact("revenue_cost","A","2025-12","CNY","100.00",Map.of("category","收入","projectName","项目甲"));
@@ -172,6 +173,33 @@ class AnalyticsHttpIntegrationTest {
         jdbc.update("DELETE FROM fts_user_module WHERE user_id=? AND module='revenue'",owner);
         assertThat(http.send("POST","/analytics/revenue/query",Map.of()).statusCode()).isEqualTo(403);
     }
+    @Test void emptyAggregationHasNoArtificialTotalDimensionOrTrend() throws Exception {
+        var result=aggregates.read(owner,"expense",com.youzu.fts.datasets.DataQuery.empty(),"amount","departmentName");
+        assertThat(result.totals()).isEmpty();assertThat(result.dimensions()).isEmpty();assertThat(result.trend()).isEmpty();
+        assertThat(result.truncated()).isFalse();
+        assertThat(metric(query("expense",Map.of("metricIds",List.of("expense"))),"expense").path("status").asText()).isEqualTo("NO_DATA");
+    }
+    @Test void actualNullDimensionAndMissingAmountsRemainDistinctFromRollupTotals() throws Exception {
+        fact("expense","A","2025-12","CNY","10",Map.of());
+        fact("expense","A","2025-12","CNY","20",Map.of("departmentName","D"));
+        fact("expense","A","2025-12","CNY",null,Map.of());
+        var result=aggregates.read(owner,"expense",com.youzu.fts.datasets.DataQuery.empty(),"amount","departmentName");
+        assertThat(result.totals()).hasSize(1);assertThat(result.trend()).hasSize(1);assertThat(result.dimensions()).hasSize(2);
+        assertThat(result.totals().getFirst().value()).isEqualByComparingTo("30");
+        assertThat(result.totals().getFirst().count()).isEqualTo(3);assertThat(result.totals().getFirst().missing()).isEqualTo(1);
+        var unnamed=result.dimensions().stream().filter(g->g.dimension()==null).findFirst().orElseThrow();
+        assertThat(unnamed.value()).isEqualByComparingTo("10");assertThat(unnamed.count()).isEqualTo(2);assertThat(unnamed.missing()).isEqualTo(1);
+        assertThat(result.trend().getFirst().dimension()).isEqualTo("2025-12");
+        assertThat(result.trend().getFirst().value()).isEqualByComparingTo("30");
+        assertThat(result.trend().getFirst().missing()).isEqualTo(1);
+    }
+    @Test void aggregationWithoutDimensionReturnsOnlyTotalsAndTrend() throws Exception {
+        revenue();
+        var result=aggregates.read(owner,"revenue_cost",com.youzu.fts.datasets.DataQuery.empty(),"amount",null);
+        assertThat(result.dimensions()).isEmpty();assertThat(result.totals()).hasSize(1);assertThat(result.trend()).hasSize(1);
+        assertThat(result.totals().getFirst().value()).isEqualByComparingTo("240");
+        assertThat(result.trend().getFirst().value()).isEqualByComparingTo("240");
+    }
     @Test void globalChartLimitNeverDropsAnotherCompanyContributionToDisplayedGroup() throws Exception {
         jdbc.update("INSERT INTO fts_user_company VALUES (?,'B')",owner);
         jdbc.update("INSERT INTO fts_rule_version(id,company_id,rule_key,version,status,configuration,reason,created_by) VALUES (?,'B','revenue-classification',1,'ACTIVE',?::jsonb,'合成规则',?)",UUID.randomUUID(),mapper.writeValueAsString(Map.of("revenueCategories",List.of("销售"),"costCategories",List.of("支出"),"revenueSign",1,"costSign",1)),owner);
@@ -222,5 +250,14 @@ class AnalyticsHttpIntegrationTest {
         var result=query("expense",Map.of("periodFrom","2025-11","dimension","period"));
         money(result,"expenseRatio","10");
         for(var row:result.path("table")) if(row.path("metric").asText().equals("expenseRatio")) assertThat(new BigDecimal(row.path("value").asText())).isEqualByComparingTo("10");
+    }
+    @Test void ratiosKeepSourceAmountUnitForUnambiguousDrilldown() throws Exception {
+        revenue();
+        var result=query("revenue",Map.of("metricIds",List.of("grossMargin"),"dimension","projectName"));
+        for(var group:metric(result,"grossMargin").path("groups")) {
+            assertThat(group.path("unit").asText()).isEqualTo("%");
+            assertThat(group.path("sourceUnit").asText()).isEqualTo("元");
+        }
+        for(var row:result.path("table")) assertThat(row.path("sourceUnit").asText()).isEqualTo("元");
     }
 }

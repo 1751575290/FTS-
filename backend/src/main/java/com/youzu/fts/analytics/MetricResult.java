@@ -79,6 +79,7 @@ final class MetricResult {
         data.entrySet().stream().sorted(Comparator.comparing(e->String.valueOf(e.getKey().dimension())+e.getKey().currency()+e.getKey().unit())).forEach(entry->{
             var group=entry.getKey();var value=entry.getValue();var item=new LinkedHashMap<String,Object>();
             item.put("currency",group.currency());item.put("unit",ratio?"%":group.unit());item.put("status",groupStatus(group,value));
+            item.put("sourceUnit",group.unit());
             item.put("value",groupStatus(group,value).equals("READY")?decimal(value.amount()):null);
             if(withDimension) { item.put("metric",key);item.put("dimension",group.dimension()); }
             result.add(item);

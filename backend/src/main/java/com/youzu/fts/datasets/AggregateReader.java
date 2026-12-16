@@ -67,10 +67,16 @@ public class AggregateReader {
             if(!cases.isEmpty()) amount="("+amount+" * CASE "+String.join(" ",cases)+" ELSE NULL END)";
         }
         String dimensionSql=dimension==null?null:dimension(definition,dimension);
-        var totals=groups(sql,amount,null,false);
-        var dimensions=dimensionSql==null?List.<Group>of():groups(sql,amount,dimensionSql,true);
         boolean snapshot=definition.manifest().path("partitionFields").toString().contains("\"asOfDate\"");
-        var trend=groups(sql,amount,snapshot?"d.as_of_date::text":"d.period",true);
+        String trendSql=snapshot?"d.as_of_date::text":"d.period";
+        var grouped=combinedGroups(sql,amount,dimensionSql,trendSql);
+        var totals=new ArrayList<Group>();var dimensions=new ArrayList<Group>();var trend=new ArrayList<Group>();
+        for(var row:grouped) switch(row.kind()) {
+            case "TOTAL" -> totals.add(row.group());
+            case "DIMENSION" -> dimensions.add(row.group());
+            case "TREND" -> trend.add(row.group());
+            default -> throw new IllegalStateException("Unknown aggregate group kind");
+        }
         return new Result(scope,totals,limit(dimensions),limit(trend),dimensions.size()>200 || trend.size()>200);
     }
     public long unclassified(UUID owner,String dataset,DataQuery query,String field,List<String> known) {
@@ -91,10 +97,40 @@ public class AggregateReader {
         if(Set.of("decimal","integer").contains(definition.field(key).path("type").asText())) throw new ApiException(400,"INVALID_DIMENSION","分类维度不能为金额或数量");
         return QuerySql.expression(definition,key);
     }
-    private List<Group> groups(QuerySql.Compiled sql,String amount,String dimension,boolean bounded) {
-        String select=dimension==null?"":dimension+" AS dimension,";
-        String group=dimension==null?"":","+dimension;
-        return jdbc.query("SELECT "+select+"d.currency,d.unit,SUM("+amount+") AS value,COUNT(*) AS n,COUNT(*)-COUNT("+amount+") AS missing FROM fts_data_row d WHERE "+sql.where()+" GROUP BY d.currency,d.unit"+group+" ORDER BY value DESC NULLS LAST,d.currency,d.unit"+(bounded?" LIMIT 201":""),sql.parameters(),(rs,n)->group(rs,dimension!=null));
+    private record GroupRow(String kind,Group group) {}
+    private List<GroupRow> combinedGroups(QuerySql.Compiled sql,String amount,String dimension,String trend) {
+        String dimensionSelect=dimension==null?"":dimension+" AS group_dimension,";
+        String baseDimensions="d.currency,d.unit,"+(dimension==null?"":dimension+",")+trend;
+        String groupKind=dimension==null
+            ?"CASE WHEN GROUPING(group_trend)=0 THEN 'TREND' ELSE 'TOTAL' END"
+            :"CASE WHEN GROUPING(group_trend)=0 THEN 'TREND' WHEN GROUPING(group_dimension)=0 THEN 'DIMENSION' ELSE 'TOTAL' END";
+        String sets="(currency,unit),(currency,unit,group_trend)"+(dimension==null?"":",(currency,unit,group_dimension)");
+        // A regular first-stage GROUP BY retains parallel aggregation of facts. The rollup reads only
+        // these complete, unbounded subtotals; grouping bits distinguish a real NULL dimension.
+        String query="""
+            WITH base AS MATERIALIZED (
+                SELECT d.currency,d.unit,%s%s AS group_trend,SUM(%s) AS value,
+                       COUNT(*) AS n,COUNT(*)-COUNT(%s) AS missing
+                FROM fts_data_row d WHERE %s GROUP BY %s
+            ), rolled AS (
+                SELECT %s AS group_kind,currency,unit,%s AS group_dimension,group_trend,
+                       SUM(value) AS value,SUM(n)::bigint AS n,SUM(missing)::bigint AS missing
+                FROM base GROUP BY GROUPING SETS (%s)
+            ), ranked AS (
+                SELECT *,ROW_NUMBER() OVER (PARTITION BY group_kind
+                    ORDER BY value DESC NULLS LAST,currency,unit,group_dimension,group_trend) AS group_rank
+                FROM rolled
+            )
+            SELECT group_kind,currency,unit,group_dimension,group_trend,value,n,missing
+            FROM ranked WHERE group_kind='TOTAL' OR group_rank<=201
+            ORDER BY group_kind,group_rank
+            """.formatted(dimensionSelect,trend,amount,amount,sql.where(),baseDimensions,
+                groupKind,dimension==null?"NULL::text":"group_dimension",sets);
+        return jdbc.query(query,sql.parameters(),(rs,index)->{
+            String kind=rs.getString("group_kind");
+            String key=kind.equals("TOTAL")?null:rs.getString(kind.equals("DIMENSION")?"group_dimension":"group_trend");
+            return new GroupRow(kind,new Group(key,rs.getString("currency"),rs.getString("unit"),rs.getBigDecimal("value"),rs.getLong("n"),rs.getLong("missing")));
+        });
     }
     private Group group(ResultSet rs,boolean dimension) throws SQLException {
         return new Group(dimension?rs.getString("dimension"):null,rs.getString("currency"),rs.getString("unit"),rs.getBigDecimal("value"),rs.getLong("n"),rs.getLong("missing"));

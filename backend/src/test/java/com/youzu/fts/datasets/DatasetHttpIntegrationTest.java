@@ -71,9 +71,13 @@ class DatasetHttpIntegrationTest {
         jdbc.update("INSERT INTO fts_template(id,dataset,version,manifest,manifest_hash) VALUES (?,?,?,?::jsonb,?)",definition.manifest().path("id").asText(),dataset,definition.version(),json,hash);
     }
     private UUID row(UUID version,String company,String currency,String department,String amount,int index) throws Exception {
+        return row(version,company,currency,department,amount,index,"元","USD","0.05");
+    }
+    private UUID row(UUID version,String company,String currency,String department,String amount,int index,String unit,String originalCurrency,String originalAmount) throws Exception {
         UUID id=UUID.randomUUID(); UUID batch=jdbc.queryForObject("SELECT batch_id FROM fts_partition_version WHERE id=?",UUID.class,version);
-        String json=mapper.writeValueAsString(Map.of("period","2025-12","companyId",company,"ledger","L","departmentId",department,"amount",amount,"originalAmount","0.05","currency","USD","amountCurrency",currency,"unit","元"));
-        jdbc.update("INSERT INTO fts_data_row(id,dataset,company_id,ledger,period,currency,original_currency,department_id,amount,original_amount,unit,values_json,source_values_json,batch_id,sheet_name,row_number,partition_version_id) VALUES (?,'expense',?,'L','2025-12',?,'USD',?,?,'0.05','元',?::jsonb,?::jsonb,?,'数据',?,?)",id,company,currency,department,new BigDecimal(amount),json,json,batch,index,version);
+        var values=new java.util.LinkedHashMap<String,Object>(Map.of("period","2025-12","companyId",company,"ledger","L","departmentId",department,"originalAmount",originalAmount,"currency",originalCurrency,"amountCurrency",currency,"unit",unit));
+        values.put("amount",amount);String json=mapper.writeValueAsString(values);
+        jdbc.update("INSERT INTO fts_data_row(id,dataset,company_id,ledger,period,currency,original_currency,department_id,amount,original_amount,unit,values_json,source_values_json,batch_id,sheet_name,row_number,partition_version_id) VALUES (?,'expense',?,'L','2025-12',?,?,?,?,?,?,?::jsonb,?::jsonb,?,'数据',?,?)",id,company,currency,originalCurrency,department,amount==null?null:new BigDecimal(amount),new BigDecimal(originalAmount),unit,json,json,batch,index,version);
         return id;
     }
     // Removing active-version joins or applying pagination before totals breaks these literal totals.
@@ -90,6 +94,49 @@ class DatasetHttpIntegrationTest {
         var groups=result.path("totalsByCurrency");
         assertThat(groups.size()).isEqualTo(3);
         assertThat(groups.toString()).contains("REPORTING","ORIGINAL","CNY","USD","0.25","2.00","0.20");
+    }
+    @Test void financialSummaryPreservesCurrencyUnitCrossGroupsAndMissingAmountCounts() throws Exception {
+        UUID partition=jdbc.queryForObject("SELECT partition_id FROM fts_partition_version WHERE id=?",UUID.class,currentVersion),revision=version(partition,"A");
+        row(revision,"A","CNY","D1","0.10",1);
+        row(revision,"A","CNY","D1","0.20",2);
+        row(revision,"A","CNY","D2","-0.05",3,"万元","USD","0.05");
+        row(revision,"A","USD","D2","2.00",4,"元","EUR","0.05");
+        row(revision,"A","CNY","missing",null,5,"元","GBP","1");
+        jdbc.update("UPDATE fts_data_partition SET active_version_id=? WHERE id=?",revision,partition);
+        var result=http.ok("POST","/datasets/expense/query",Map.of());
+        assertThat(result.path("total").asInt()).isEqualTo(5);
+        assertThat(result.path("readiness").path("missingAmounts").asInt()).isEqualTo(1);
+        assertThat(result.path("readiness").path("status").asText()).isEqualTo("PARTIAL_DATA");
+        assertThat(result.path("totals").path("amount").isNull()).isTrue();
+        assertThat(result.path("totals").path("originalAmount").isNull()).isTrue();
+        var expected=Map.of("REPORTING|CNY|元","0.30","REPORTING|CNY|万元","-0.05","REPORTING|USD|元","2.00",
+            "ORIGINAL|USD|元","0.10","ORIGINAL|USD|万元","0.05","ORIGINAL|EUR|元","0.05","ORIGINAL|GBP|元","1");
+        assertThat(result.path("totalsByCurrency").size()).isEqualTo(expected.size());
+        for(var group:result.path("totalsByCurrency")) {
+            String kind=group.path("kind").asText(),key=kind+"|"+group.path("currency").asText()+"|"+group.path("unit").asText();
+            assertThat(expected).containsKey(key);
+            assertThat(new BigDecimal(group.path("totals").path(kind.equals("REPORTING")?"amount":"originalAmount").asText())).isEqualByComparingTo(expected.get(key));
+        }
+    }
+    @Test void emptySummaryDoesNotInventAZeroMonetaryGroup() throws Exception {
+        var result=http.ok("POST","/datasets/expense/query",Map.of("currency","JPY"));
+        assertThat(result.path("total").asInt()).isZero();
+        assertThat(result.path("totalsByCurrency").isEmpty()).isTrue();
+        assertThat(result.path("totals").path("amount").isNull()).isTrue();
+        assertThat(result.path("totals").path("originalAmount").isNull()).isTrue();
+        assertThat(result.path("readiness").path("status").asText()).isEqualTo("NO_DATA");
+    }
+    @Test void missingReportingAmountsRetainOnlyTheIndependentOriginalCurrencyGroup() throws Exception {
+        UUID partition=jdbc.queryForObject("SELECT partition_id FROM fts_partition_version WHERE id=?",UUID.class,currentVersion),revision=version(partition,"A");
+        for(int index=1;index<=4;index++) row(revision,"A",index==4?"USD":"CNY","D",null,index);
+        jdbc.update("UPDATE fts_data_partition SET active_version_id=? WHERE id=?",revision,partition);
+        var result=http.ok("POST","/datasets/expense/query",Map.of());
+        assertThat(result.path("total").asInt()).isEqualTo(4);
+        assertThat(result.path("readiness").path("missingAmounts").asInt()).isEqualTo(4);
+        assertThat(result.path("totals").path("amount").isNull()).isTrue();
+        assertThat(new BigDecimal(result.path("totals").path("originalAmount").asText())).isEqualByComparingTo("0.20");
+        assertThat(result.path("totalsByCurrency").size()).isEqualTo(1);
+        assertThat(result.path("totalsByCurrency").get(0).path("kind").asText()).isEqualTo("ORIGINAL");
     }
     @Test void explicitUnauthorizedCompanyAndForeignLineageAreForbidden() throws Exception {
         assertThat(http.send("POST","/datasets/expense/query",Map.of("companyIds",List.of("B"))).statusCode()).isEqualTo(403);
