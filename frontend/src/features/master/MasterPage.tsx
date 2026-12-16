@@ -10,6 +10,7 @@ import { formatTime } from '../../components/format';
 import { canWrite, useUser } from '../auth/session';
 import { AccountTree } from './AccountTree';
 import { MasterEditor } from './MasterEditor';
+import { RuleEditor } from './RuleEditor';
 import { masterTypes } from './masterTypes';
 export function MasterPage({ type = 'companies' }: { type?: string }) {
   const user = useUser();
@@ -234,13 +235,21 @@ export function MasterPage({ type = 'companies' }: { type?: string }) {
           )}
         </section>
       </div>
-      {editing && (
-        <MasterEditor
-          type={type}
+      {editing && type === 'rules' ? (
+        <RuleEditor
           record={editing === 'new' ? undefined : editing}
           companyId={companyId}
           onClose={() => setEditing(undefined)}
         />
+      ) : (
+        editing && (
+          <MasterEditor
+            type={type}
+            record={editing === 'new' ? undefined : editing}
+            companyId={companyId}
+            onClose={() => setEditing(undefined)}
+          />
+        )
       )}
       <Drawer
         title={`版本记录 · ${history?.name || ''}`}

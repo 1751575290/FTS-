@@ -70,6 +70,10 @@ it('blocks activation for an invalid batch and gives correction and feedback pat
   renderApp(<ImportDetail batchId="batch-test" />);
   expect(await screen.findByText('科目编码与路径冲突')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '确认生效' })).toBeDisabled();
+  expect(screen.getByRole('link', { name: /原始文件/ })).toHaveAttribute(
+    'href',
+    '/api/imports/batch-test/source',
+  );
   expect(screen.getByRole('link', { name: '下载纠错报告' })).toHaveAttribute(
     'href',
     '/api/imports/batch-test/feedback',
@@ -78,6 +82,48 @@ it('blocks activation for an invalid batch and gives correction and feedback pat
     'href',
     '/imports/new?revisionOf=batch-test&templateId=expense-v1',
   );
+});
+
+it.each([
+  { canDownloadSource: false, canDownloadFeedback: false },
+  { canDownloadSource: false, canDownloadFeedback: true },
+  { canDownloadSource: true, canDownloadFeedback: false },
+  { canDownloadSource: true, canDownloadFeedback: true },
+])('honors independent server download grants %j while keeping issue evidence readable', async (grants) => {
+  const restricted = !grants.canDownloadSource || !grants.canDownloadFeedback;
+  server.use(
+    http.get('http://localhost:3000/api/imports/batch-test', () =>
+      HttpResponse.json({
+        ...base,
+        status: 'INVALID',
+        canApply: false,
+        ...grants,
+        downloadBlockingReason: restricted ? '附属内容尚未确认公司范围，文件下载受限' : null,
+      }),
+    ),
+  );
+  renderApp(<ImportDetail batchId="batch-test" />);
+  expect(await screen.findByText('科目编码与路径冲突')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '查看 费用 第 3 行' })).toBeEnabled();
+  if (grants.canDownloadSource) {
+    expect(screen.getByRole('link', { name: /原始文件/ })).toHaveAttribute(
+      'href',
+      '/api/imports/batch-test/source',
+    );
+  } else {
+    expect(screen.getByRole('button', { name: /原始文件/ })).toBeDisabled();
+    expect(screen.queryByRole('link', { name: /原始文件/ })).not.toBeInTheDocument();
+  }
+  if (grants.canDownloadFeedback) {
+    expect(screen.getByRole('link', { name: '下载纠错报告' })).toHaveAttribute(
+      'href',
+      '/api/imports/batch-test/feedback',
+    );
+  } else {
+    expect(screen.getByRole('button', { name: '下载纠错报告' })).toBeDisabled();
+    expect(screen.queryByRole('link', { name: '下载纠错报告' })).not.toBeInTheDocument();
+  }
+  if (restricted) expect(screen.getByText('附属内容尚未确认公司范围，文件下载受限')).toBeInTheDocument();
 });
 it('requires an explicit apply and sends the concurrency token before showing activated state', async () => {
   let applied = false;

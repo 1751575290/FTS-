@@ -90,6 +90,9 @@ export function ImportDetail({ batchId }: { batchId: string }) {
   if (batch.isPending) return <LoadingState />;
   if (batch.error) return <ErrorState error={batch.error} retry={() => batch.refetch()} />;
   const data = batch.data!;
+  const sourceDownloadBlocked = data.canDownloadSource === false;
+  const feedbackDownloadBlocked = data.canDownloadFeedback === false;
+  const downloadBlocked = sourceDownloadBlocked || feedbackDownloadBlocked;
   const allowed =
     canWrite(user) && data.status === 'READY' && data.canApply && data.expectedRevision !== undefined;
   const partitionFields = Array.from(
@@ -110,10 +113,21 @@ export function ImportDetail({ batchId }: { batchId: string }) {
         description={`批次 ${data.id}`}
         extra={
           <>
-            <Button icon={<DownloadOutlined />} href={apiUrl(`/imports/${batchId}/source`)}>
+            <Button
+              icon={<DownloadOutlined aria-hidden />}
+              disabled={sourceDownloadBlocked}
+              aria-describedby={sourceDownloadBlocked ? 'import-download-reason' : undefined}
+              href={sourceDownloadBlocked ? undefined : apiUrl(`/imports/${batchId}/source`)}
+            >
               原始文件
             </Button>
-            <Button href={apiUrl(`/imports/${batchId}/feedback`)}>下载纠错报告</Button>
+            <Button
+              disabled={feedbackDownloadBlocked}
+              aria-describedby={feedbackDownloadBlocked ? 'import-download-reason' : undefined}
+              href={feedbackDownloadBlocked ? undefined : apiUrl(`/imports/${batchId}/feedback`)}
+            >
+              下载纠错报告
+            </Button>
             {canWrite(user) && (
               <Link
                 className="ant-btn ant-btn-default"
@@ -128,6 +142,18 @@ export function ImportDetail({ batchId }: { batchId: string }) {
           </>
         }
       />
+      {downloadBlocked && (
+        <Alert
+          id="import-download-reason"
+          type="warning"
+          showIcon
+          title="文件下载受限"
+          description={
+            data.downloadBlockingReason || '服务端已限制此批次的文件下载，仍可查看已授权的事实行与问题列表。'
+          }
+          style={{ marginBottom: 16 }}
+        />
+      )}
       <section className="surface">
         <div className="surface-heading">
           <h2>处理状态</h2>

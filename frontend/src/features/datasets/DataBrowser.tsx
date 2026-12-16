@@ -3,27 +3,32 @@ import { Alert, Button, Checkbox, Popover, Table, Tag, Tooltip } from 'antd';
 import { DownloadOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/icons';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
-import type { DataResult, DataRow, ExportJob, Field } from '../../api/types';
+import type { DataQuery, DataResult, DataRow, ExportJob, Field } from '../../api/types';
 import { EmptyState, ErrorState, PageHeader } from '../../components/States';
 import { formatDecimal, isDecimalType } from '../../components/format';
-import { buildQuery, useBrowserState } from './queryState';
+import { buildQuery, stateFromQuery, useBrowserState } from './queryState';
 import { useUser } from '../auth/session';
 import { FilterBar } from './FilterBar';
 import { SourceDrawer } from './SourceDrawer';
+import { SavedViews } from '../views/SavedViews';
 import { ExportDialog } from './ExportDialog';
 
 export function DataBrowser({
   datasetId,
   title = '数据明细',
   fields: datasetFields,
+  module,
+  initialQuery,
 }: {
   datasetId: string;
   title?: string;
   fields: Field[];
+  module?: string;
+  initialQuery?: Partial<DataQuery>;
 }) {
   const user = useUser();
-  const [state, dispatch] = useBrowserState(`${user.id}:${datasetId}`, datasetFields);
-  const request = useMemo(() => buildQuery(state), [state.applied, state.page, state.pageSize, state.sort]);
+  const [state, dispatch] = useBrowserState(`${user.id}:${datasetId}`, datasetFields, initialQuery);
+  const request = useMemo(() => buildQuery(state), [state]);
   const [sourceRow, setSourceRow] = useState<DataRow>();
   const [exportId, setExportId] = useState<string>();
   const result = useQuery({
@@ -56,18 +61,75 @@ export function DataBrowser({
         ? JSON.stringify(result.data.version)
         : '—';
   const readiness = result.data?.readiness as { status?: string; message?: string } | undefined;
+  const hasPinnedVersions = state.versionIds !== undefined;
   return (
     <>
       <PageHeader
         eyebrow="DATA WORKSPACE"
         title={title}
-        description="查询当前生效版本，保留每一行的来源与处理记录。"
+        description={
+          state.releaseId || hasPinnedVersions
+            ? '查询已固定版本，保留每一行的来源与处理记录。'
+            : '查询当前生效版本，保留每一行的来源与处理记录。'
+        }
         extra={
           <Button icon={<ReloadOutlined />} onClick={() => result.refetch()}>
             刷新数据
           </Button>
         }
       />
+      {(state.releaseId || hasPinnedVersions) && (
+        <Alert
+          showIcon
+          type="info"
+          title={state.releaseId ? `已发布快照 · ${state.releaseId}` : '分析下钻 · 已固定源数据版本'}
+          description={
+            hasPinnedVersions && !state.versionIds?.length
+              ? '未选择任何源数据版本，查询与导出保持空范围。'
+              : '查询与导出继续使用同一组不可变版本。'
+          }
+          style={{ marginBottom: 14 }}
+        />
+      )}
+      {module && (
+        <SavedViews
+          module={module}
+          configuration={{ dataset: datasetId, query: request, columns: state.columns }}
+          accepts={(view) => view.configuration.dataset === datasetId}
+          onRestore={(configuration) =>
+            dispatch({
+              type: 'restore',
+              value: stateFromQuery(
+                configuration.query as DataQuery,
+                (configuration.columns as string[]) || [],
+              ),
+            })
+          }
+        />
+      )}
+      {!!state.linkedFilters?.length && (
+        <div className="applied-bar">
+          <span>已应用精确条件</span>
+          {state.linkedFilters.map((filter, index) => (
+            <Tag
+              key={index}
+              closable
+              onClose={() =>
+                dispatch({
+                  type: 'restore',
+                  value: {
+                    ...state,
+                    linkedFilters: state.linkedFilters?.filter((_, position) => position !== index),
+                  },
+                })
+              }
+            >
+              {datasetFields.find((field) => field.key === filter.field)?.label || filter.field}{' '}
+              {filter.operator} {filter.value === null ? '空值' : String(filter.value)}
+            </Tag>
+          ))}
+        </div>
+      )}
       <FilterBar
         searchFields={datasetFields.filter((field) => field.type === 'string')}
         draft={state.draft}
@@ -138,7 +200,8 @@ export function DataBrowser({
         <section className="surface">
           <div className="table-toolbar">
             <div className="table-title">
-              明细记录<Tag>已生效数据</Tag>
+              明细记录
+              <Tag>{state.releaseId ? '发布快照' : hasPinnedVersions ? '固定源版本' : '已生效数据'}</Tag>
             </div>
             <div className="table-toolbar-actions">
               <Popover

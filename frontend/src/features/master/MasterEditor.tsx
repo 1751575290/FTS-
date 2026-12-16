@@ -22,6 +22,10 @@ const labels: Record<string, string> = {
   alias: '核准别名',
   externalCode: '外部编码',
   sourceCode: '来源编码',
+  field: '映射字段',
+  sourceValue: '来源值',
+  targetId: '目标编码',
+  targetType: '目标主数据类型',
   targetCode: '目标编码',
   status: '状态',
   currency: '币种',
@@ -48,7 +52,7 @@ export function MasterEditor({
       : type === 'rules'
         ? { status: 'PENDING' }
         : type === 'mappings'
-          ? { sourceCode: '', targetCode: '', alias: '' }
+          ? { field: '', sourceValue: '', targetId: '', targetType: 'counterparties', status: 'PENDING' }
           : {});
   const save = useMutation({
     mutationFn: (values: EditValues) => {

@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { buildQuery, emptyFilters, useBrowserState } from './queryState';
+import { buildQuery, emptyFilters, stateFromQuery, useBrowserState } from './queryState';
 import { formatDecimal } from '../../components/format';
 
 describe('financial presentation and server query state', () => {
@@ -57,4 +57,40 @@ describe('financial presentation and server query state', () => {
     const other = renderHook(() => useBrowserState('revenue_cost', fields));
     expect(other.result.current[0].applied.search).toBe('');
   });
+});
+it('preserves exact null drilldown, pinned source versions and release identity through query edits', () => {
+  const fields = [{ key: 'projectName', label: '项目', type: 'string' }];
+  const incoming = {
+    companyIds: ['001'],
+    periodFrom: '2025-12',
+    periodTo: '2025-12',
+    versionIds: ['immutable-version'],
+    filters: [{ field: 'projectName', operator: 'eq' as const, value: null }],
+    sort: [],
+    page: 1,
+    pageSize: 50,
+  };
+  const hook = renderHook(() => useBrowserState('drilldown', fields, incoming));
+  expect(buildQuery(hook.result.current[0])).toEqual(incoming);
+  act(() =>
+    hook.result.current[1]({ type: 'draft', value: { ...hook.result.current[0].draft, search: '精确' } }),
+  );
+  act(() => hook.result.current[1]({ type: 'apply' }));
+  expect(buildQuery(hook.result.current[0]).versionIds).toEqual(['immutable-version']);
+  expect(buildQuery(hook.result.current[0]).filters[0]).toEqual(incoming.filters[0]);
+  const released = renderHook(() =>
+    useBrowserState('released', fields, { ...incoming, releaseId: 'release-fixed' }),
+  );
+  expect(buildQuery(released.result.current[0]).releaseId).toBe('release-fixed');
+  expect(buildQuery(released.result.current[0]).versionIds).toEqual(['immutable-version']);
+});
+
+it.each([
+  {},
+  { versionIds: [] },
+  { versionIds: ['source-fixed'] },
+  { releaseId: 'R1', versionIds: ['source-fixed'] },
+])('preserves explicit version scope through restoration: %j', (scope) => {
+  const query = { companyIds: ['C001'], filters: [], sort: [], page: 1, pageSize: 50, ...scope };
+  expect(buildQuery(stateFromQuery(query))).toEqual(query);
 });

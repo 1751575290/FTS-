@@ -4,9 +4,19 @@ import { Result } from 'antd';
 import { AuthBoundary } from '../features/auth/AuthBoundary';
 import { LoginPage } from '../features/auth/LoginPage';
 import { hasModule, useUser } from '../features/auth/session';
-const DatasetModule = lazy(() =>
-  import('../features/datasets/DatasetModule').then((module) => ({ default: module.DatasetModule })),
+const FinancialModule = lazy(() =>
+  import('../features/analytics/FinancialModule').then((module) => ({ default: module.FinancialModule })),
 );
+const ReleaseWorkspace = lazy(() =>
+  import('../features/releases/ReleaseWorkspace').then((module) => ({ default: module.ReleaseWorkspace })),
+);
+const UserWorkspace = lazy(() =>
+  import('../features/admin/UserWorkspace').then((module) => ({ default: module.UserWorkspace })),
+);
+const AuditWorkspace = lazy(() =>
+  import('../features/admin/AuditWorkspace').then((module) => ({ default: module.AuditWorkspace })),
+);
+import { AccessGate } from './AccessGate';
 const ImportDetail = lazy(() =>
   import('../features/imports/ImportDetail').then((module) => ({ default: module.ImportDetail })),
 );
@@ -26,7 +36,7 @@ const MasterPage = lazy(() =>
 const PrototypePage = lazy(() =>
   import('../features/prototypes/PrototypePage').then((module) => ({ default: module.PrototypePage })),
 );
-import { LoadingState, PageHeader } from '../components/States';
+import { LoadingState } from '../components/States';
 const AppShell = lazy(() => import('./AppShell').then((module) => ({ default: module.AppShell })));
 import { ModuleGate } from './ModuleGate';
 function HomeRedirect() {
@@ -61,16 +71,6 @@ function MasterRoute() {
     <Result status="404" title="未找到主数据类型" />
   );
 }
-function IntegrationPending({ title }: { title: string }) {
-  return (
-    <>
-      <PageHeader title={title} description="此工作区正在接入服务端流程。" />
-      <section className="surface">
-        <Result status="info" title="功能接入中" subTitle="当前不会展示尚未生成的数据或执行发布操作。" />
-      </section>
-    </>
-  );
-}
 export function App() {
   return (
     <Suspense fallback={<LoadingState />}>
@@ -85,7 +85,7 @@ export function App() {
                 path={`/${module}`}
                 element={
                   <ModuleGate module={module}>
-                    <DatasetModule module={module} />
+                    <FinancialModule module={module} />
                   </ModuleGate>
                 }
               />
@@ -145,7 +145,7 @@ export function App() {
               path="/releases"
               element={
                 <ModuleGate module="releases">
-                  <IntegrationPending title="月度发布" />
+                  <ReleaseWorkspace />
                 </ModuleGate>
               }
             />
@@ -153,16 +153,18 @@ export function App() {
               path="/admin"
               element={
                 <ModuleGate module="admin">
-                  <IntegrationPending title="用户与权限" />
+                  <AccessGate kind="users">
+                    <UserWorkspace />
+                  </AccessGate>
                 </ModuleGate>
               }
             />
             <Route
               path="/audit"
               element={
-                <ModuleGate module="admin">
-                  <IntegrationPending title="操作审计" />
-                </ModuleGate>
+                <AccessGate kind="audit">
+                  <AuditWorkspace />
+                </AccessGate>
               }
             />
             <Route

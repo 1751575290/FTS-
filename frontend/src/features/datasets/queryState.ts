@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { DataQuery, Field, Sort } from '../../api/types';
+import type { DataQuery, Field, Filter, Sort } from '../../api/types';
 export interface FilterDraft {
   companyIds: string[];
   periodFrom: string;
@@ -16,6 +16,9 @@ export interface BrowserState {
   sort: Sort[];
   columns: string[];
   searchNotice?: string;
+  linkedFilters?: Filter[];
+  releaseId?: string;
+  versionIds?: string[];
 }
 export const emptyFilters: FilterDraft = {
   companyIds: [],
@@ -32,10 +35,14 @@ export function buildQuery(state: BrowserState): DataQuery {
     ...(applied.periodFrom && { periodFrom: applied.periodFrom }),
     ...(applied.periodTo && { periodTo: applied.periodTo }),
     ...(applied.currency && { currency: applied.currency }),
-    filters:
-      applied.search && applied.searchField
-        ? [{ field: applied.searchField, operator: 'contains', value: applied.search }]
-        : [],
+    ...(state.releaseId && { releaseId: state.releaseId }),
+    ...(state.versionIds !== undefined && { versionIds: state.versionIds }),
+    filters: [
+      ...(state.linkedFilters || []),
+      ...(applied.search && applied.searchField
+        ? [{ field: applied.searchField, operator: 'contains' as const, value: applied.search }]
+        : []),
+    ],
     sort: state.sort,
     page: state.page,
     pageSize: state.pageSize,
@@ -56,6 +63,26 @@ const initialState = (): BrowserState => ({
   sort: [],
   columns: [],
 });
+export function stateFromQuery(query: Partial<DataQuery>, columns: string[] = []): BrowserState {
+  const filters = {
+    ...emptyFilters,
+    companyIds: query.companyIds || [],
+    periodFrom: query.periodFrom || '',
+    periodTo: query.periodTo || '',
+    currency: query.currency || '',
+  };
+  return {
+    draft: filters,
+    applied: filters,
+    page: query.page || 1,
+    pageSize: query.pageSize || 50,
+    sort: query.sort || [],
+    columns,
+    linkedFilters: query.filters || [],
+    releaseId: query.releaseId,
+    versionIds: query.versionIds,
+  };
+}
 function reconcileSearch(state: BrowserState, fields: Field[]): BrowserState {
   const textFields = fields.filter((field) => field.type === 'string');
   const defaultField =
@@ -78,9 +105,11 @@ function reconcileSearch(state: BrowserState, fields: Field[]): BrowserState {
 export function useBrowserState(
   dataset: string,
   fields: Field[],
+  incoming?: Partial<DataQuery>,
 ): [BrowserState, (action: BrowserAction) => void] {
   const key = `fts:rows:${dataset}`;
   const [storedState, setState] = useState<BrowserState>(() => {
+    if (incoming) return stateFromQuery(incoming);
     try {
       const stored = JSON.parse(sessionStorage.getItem(key) || 'null') as BrowserState | null;
       if (
@@ -114,7 +143,7 @@ export function useBrowserState(
           case 'apply':
             return { ...current, applied: { ...current.draft }, page: 1, searchNotice: undefined };
           case 'reset':
-            return { ...initialState(), columns: current.columns };
+            return { ...(incoming ? stateFromQuery(incoming) : initialState()), columns: current.columns };
           case 'page':
             return { ...current, ...action.value };
           case 'sort':

@@ -45,6 +45,7 @@ export interface Template {
   instructions?: string[] | string;
 }
 export interface Dataset {
+  partitionFields?: string[];
   id: string;
   name: string;
   module: string;
@@ -66,6 +67,7 @@ export interface DataQuery {
   periodTo?: string;
   currency?: string;
   releaseId?: string;
+  versionIds?: string[];
   filters: Filter[];
   sort: Sort[];
   page: number;
@@ -133,6 +135,9 @@ export interface ImportBatch {
   revisionOf?: string;
   appliedAt?: string;
   canApply: boolean;
+  canDownloadSource?: boolean;
+  canDownloadFeedback?: boolean;
+  downloadBlockingReason?: string | null;
   blockingReason?: string;
   expectedRevision?: unknown;
   revision?: unknown;
@@ -162,6 +167,7 @@ export interface MasterRecord {
   createdAt: string;
 }
 export interface SavedView {
+  version: number;
   id: string;
   name: string;
   module: string;

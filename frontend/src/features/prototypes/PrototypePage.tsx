@@ -1,4 +1,4 @@
-import { Button, Select, Tabs, Tag } from 'antd';
+import { Button, Modal, Select, Tabs, Tag } from 'antd';
 import { FileSearchOutlined, InfoCircleOutlined } from '@ant-design/icons';
 import { useState } from 'react';
 import { PageHeader } from '../../components/States';
@@ -34,6 +34,9 @@ export function PrototypePage({ module }: { module: string }) {
   const user = useUser();
   const [company, setCompany] = useState<string>();
   const [period, setPeriod] = useState('');
+  const [stage, setStage] = useState(0);
+  const [requirements, setRequirements] = useState(false);
+  const stages = ['范围与模板', '口径与依据', '测算与复核', '审核与归档'];
   const definition = definitions[module];
   return (
     <>
@@ -72,6 +75,54 @@ export function PrototypePage({ module }: { module: string }) {
               <Button disabled>待数据接入</Button>
             </div>
           </section>
+          <section className="surface" style={{ marginTop: 18 }}>
+            <div className="surface-heading">
+              <h2>业务流程预览</h2>
+              <Tag>仅展示步骤</Tag>
+            </div>
+            <div className="prototype-stages">
+              {stages.map((label, index) => (
+                <Button
+                  key={label}
+                  type={stage === index ? 'primary' : 'default'}
+                  onClick={() => setStage(index)}
+                  aria-label={`预览${label}`}
+                >
+                  {index + 1}. {label}
+                </Button>
+              ))}
+            </div>
+            <div className="surface-body">
+              <h3>{stages[stage]}流程预览</h3>
+              <p className="muted">
+                {stage === 0
+                  ? '先确认公司、期间、输入模板和来源证据，再确定导入边界。'
+                  : stage === 1
+                    ? '逐项确认业务映射、规则版本与支持依据，待确认项保持缺失状态。'
+                    : stage === 2
+                      ? '未来将展示经确认口径下的测算明细、差异与人工复核流程。当前尚无可运行的财务计算。'
+                      : '未来将保留审批结论与不可变版本记录。原型不执行发布或生成正式报表。'}
+              </p>
+              <p className="small">
+                预览范围：{company || '公司未选择'} · {period || '期间未选择'}
+              </p>
+              <Button onClick={() => setRequirements(true)}>查看本步骤输入要求</Button>
+            </div>
+          </section>
+          <Modal
+            open={requirements}
+            onCancel={() => setRequirements(false)}
+            title="输入模板与规则要求"
+            footer={<Button onClick={() => setRequirements(false)}>关闭要求</Button>}
+          >
+            <p>{stages[stage]}需要确认以下输入；当前均未接入正式计算。</p>
+            {definition.inputs.map((input) => (
+              <div className="manifest-row" key={input}>
+                <span>{input}</span>
+                <Tag>待确认</Tag>
+              </div>
+            ))}
+          </Modal>
           <Tabs
             style={{ marginTop: 18 }}
             items={[

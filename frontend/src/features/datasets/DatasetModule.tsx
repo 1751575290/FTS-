@@ -1,8 +1,8 @@
-import { Select, Tag } from 'antd';
+import { Alert, Select, Tag } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../../api/client';
-import type { Dataset } from '../../api/types';
+import type { DataQuery, Dataset } from '../../api/types';
 import { EmptyState, ErrorState, LoadingState } from '../../components/States';
 import { DataBrowser } from './DataBrowser';
 const titles: Record<string, string> = {
@@ -10,7 +10,13 @@ const titles: Record<string, string> = {
   expense: '费用分析',
   investment: '投资与基金',
 };
-export function DatasetModule({ module }: { module: string }) {
+export function DatasetModule({
+  module,
+  initialQuery,
+}: {
+  module: string;
+  initialQuery?: Partial<DataQuery>;
+}) {
   const [params, setParams] = useSearchParams();
   const catalog = useQuery({
     queryKey: ['datasets'],
@@ -35,12 +41,28 @@ export function DatasetModule({ module }: { module: string }) {
           value={selected.id}
           style={{ minWidth: 260 }}
           options={datasets.map((dataset) => ({ value: dataset.id, label: dataset.name }))}
-          onChange={(dataset) => setParams({ dataset })}
+          onChange={(dataset) => {
+            const next = new URLSearchParams(params);
+            next.set('dataset', dataset);
+            next.set('tab', 'data');
+            next.delete('query');
+            next.set('switched', '1');
+            setParams(next);
+          }}
         />
         <span className="small muted">{selected.description}</span>
       </div>
+      {params.has('switched') && (
+        <Alert
+          type="info"
+          title="已切换数据集，下钻条件已清除；发布快照范围仍保留，草稿使用当前生效版本。"
+          style={{ marginBottom: 14 }}
+        />
+      )}
       <DataBrowser
-        key={selected.id}
+        key={`${selected.id}:${JSON.stringify(initialQuery)}`}
+        module={module}
+        initialQuery={initialQuery}
         datasetId={selected.id}
         title={titles[module]}
         fields={selected.fields || []}

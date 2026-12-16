@@ -6,6 +6,7 @@ import { setupServer } from 'msw/node';
 import { DataBrowser } from './DataBrowser';
 import { renderApp } from '../../test/render';
 import { clearCsrf } from '../../api/client';
+import type { DataQuery } from '../../api/types';
 const server = setupServer(
   http.get('http://localhost:3000/api/auth/csrf', () =>
     HttpResponse.json({ token: 'test', headerName: 'X-CSRF-TOKEN' }),
@@ -20,6 +21,62 @@ afterEach(() => {
   clearCsrf();
 });
 afterAll(() => server.close());
+
+it.each([{ versionIds: [] }, { releaseId: 'R1', versionIds: ['pinned-subset'] }])(
+  'restores saved version constraints without widening row or export requests: %j',
+  async (scope) => {
+    const query = { companyIds: ['C001'], filters: [], sort: [], page: 1, pageSize: 50, ...scope };
+    const saved = {
+      id: 'scope-view',
+      name: '固定范围视图',
+      module: 'expense',
+      version: 1,
+      configuration: { dataset: 'expense', query, columns: [] },
+    };
+    const queries: DataQuery[] = [];
+    let exported: unknown;
+    server.use(
+      http.get('*/api/views', () => HttpResponse.json({ items: [saved], total: 1, page: 1, pageSize: 50 })),
+      http.get('*/api/views/scope-view', () => HttpResponse.json(saved)),
+      http.post('*/api/datasets/expense/query', async ({ request }) => {
+        queries.push((await request.json()) as DataQuery);
+        return HttpResponse.json({
+          items: [],
+          total: 0,
+          page: 1,
+          pageSize: 50,
+          columns: [],
+          totals: {},
+          version: 'scope',
+          readiness: { status: 'READY' },
+        });
+      }),
+      http.post('*/api/exports', async ({ request }) => {
+        exported = await request.json();
+        return HttpResponse.json({ id: 'scope-export', status: 'READY' });
+      }),
+      http.get('*/api/exports/scope-export', () =>
+        HttpResponse.json({
+          id: 'scope-export',
+          dataset: 'expense',
+          status: 'READY',
+          totalRows: 0,
+          progress: 100,
+          canDownload: false,
+        }),
+      ),
+    );
+    renderApp(<DataBrowser datasetId="expense" module="expense" fields={[]} />);
+    await waitFor(() => expect(queries).toHaveLength(1));
+    await userEvent.click(screen.getByRole('combobox', { name: '个人视图' }));
+    await userEvent.click(
+      await screen.findByText('固定范围视图', { selector: '.ant-select-item-option-content' }),
+    );
+    await waitFor(() => expect(queries.at(-1)).toEqual(query));
+    await userEvent.click(screen.getByRole('button', { name: /导出明细/ }));
+    await waitFor(() => expect(exported).toEqual({ dataset: 'expense', query }));
+  },
+);
 it('waits for Query, keeps the latest server result, and opens actual row lineage', async () => {
   server.use(
     http.post('http://localhost:3000/api/datasets/expense/query', async ({ request }) => {

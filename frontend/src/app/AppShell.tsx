@@ -20,6 +20,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, clearCsrf } from '../api/client';
 import { ErrorState } from '../components/States';
+import { canManageUsers, canReadAudit } from '../features/admin/adminTypes';
 import { hasModule, useUser } from '../features/auth/session';
 
 const groups = [
@@ -107,7 +108,13 @@ export function AppShell() {
             <div key={group.label}>
               <div className="nav-section">{group.label}</div>
               {group.items.map((item) =>
-                hasModule(user, item.module) ? (
+                (
+                  item.path === '/admin'
+                    ? canManageUsers(user)
+                    : item.path === '/audit'
+                      ? canReadAudit(user)
+                      : hasModule(user, item.module)
+                ) ? (
                   <NavLink
                     key={item.path}
                     to={item.path}
