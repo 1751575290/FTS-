@@ -1,0 +1,287 @@
+{
+  "id": "account_chart-v1",
+  "name": "会计科目表",
+  "module": "master",
+  "dataset": "account_chart",
+  "version": 1,
+  "status": "ACTIVE",
+  "description": "9个原始字段；编码为文本，名称不作为唯一键；父级按4/6/8/10/12位规则校验。",
+  "fieldCount": 13,
+  "fields": [
+    {
+      "key": "accountCode",
+      "label": "科目编码",
+      "type": "string",
+      "required": true,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 1
+    },
+    {
+      "key": "accountName",
+      "label": "科目名称",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 2
+    },
+    {
+      "key": "accountDisplayName",
+      "label": "科目显示名称",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 3
+    },
+    {
+      "key": "accountType",
+      "label": "科目类型",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 4
+    },
+    {
+      "key": "cashCategory",
+      "label": "现金分类",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 5
+    },
+    {
+      "key": "balanceDirection",
+      "label": "科目方向",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 6
+    },
+    {
+      "key": "auxiliaryAccounting",
+      "label": "辅助核算",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 7
+    },
+    {
+      "key": "leafFlag",
+      "label": "末级标志",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 8
+    },
+    {
+      "key": "budgetItemCode",
+      "label": "预算项目编码",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 9
+    },
+    {
+      "key": "reportingCompanyId",
+      "label": "报送公司编码",
+      "type": "string",
+      "required": true,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。"
+    },
+    {
+      "key": "referenceSetId",
+      "label": "参考集编码",
+      "type": "string",
+      "required": true,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。"
+    },
+    {
+      "key": "parentAccountCode",
+      "label": "上级科目编码",
+      "type": "string",
+      "required": false,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。"
+    },
+    {
+      "key": "accountLevel",
+      "label": "科目层级",
+      "type": "integer",
+      "required": false,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。"
+    }
+  ],
+  "partitionFields": [
+    "reportingCompanyId",
+    "referenceSetId"
+  ],
+  "units": {
+    "currencyField": "currency",
+    "unitField": "unit",
+    "unknownPolicy": "BLOCK_FORMAL_METRICS",
+    "conversion": "EXPLICIT_RULE_ONLY"
+  },
+  "instructions": [
+    "使用数据表第1行的固定字段键，不改名、不移列。",
+    "原始文件、单元格值、公式、缓存、批次和规则版本留存；不执行上传公式。",
+    "编码必须精确匹配已确认主数据；未确认的币种、单位、年份及口径需补充。",
+    "小计、合计、备注、重复表头、披露和透视结果仅作证据，不作为新增可加事实。",
+    "任一阻断错误使整批不可激活；空文件不能清空现有版本。"
+  ],
+  "layout": {
+    "dataSheet": "数据",
+    "headerRow": 1,
+    "metadataSheet": "_fts_metadata",
+    "metadata": {
+      "templateId": "account_chart-v1",
+      "templateVersion": 1
+    },
+    "headerSignature": [
+      "accountCode",
+      "accountName",
+      "accountDisplayName",
+      "accountType",
+      "cashCategory",
+      "balanceDirection",
+      "auxiliaryAccounting",
+      "leafFlag",
+      "budgetItemCode",
+      "reportingCompanyId",
+      "referenceSetId",
+      "parentAccountCode",
+      "accountLevel"
+    ]
+  },
+  "sourceLayouts": [
+    {
+      "workbookRole": "account_chart",
+      "sheetOrdinal": 1,
+      "headerRows": [
+        1
+      ],
+      "headerSignature": [
+        "科目编码",
+        "科目名称",
+        "科目显示名称",
+        "科目类型",
+        "现金分类",
+        "科目方向",
+        "辅助核算",
+        "末级标志",
+        "预算项目编码"
+      ],
+      "columns": [
+        {
+          "column": 1,
+          "key": "accountCode",
+          "header": "科目编码",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 2,
+          "key": "accountName",
+          "header": "科目名称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 3,
+          "key": "accountDisplayName",
+          "header": "科目显示名称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 4,
+          "key": "accountType",
+          "header": "科目类型",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 5,
+          "key": "cashCategory",
+          "header": "现金分类",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 6,
+          "key": "balanceDirection",
+          "header": "科目方向",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 7,
+          "key": "auxiliaryAccounting",
+          "header": "辅助核算",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 8,
+          "key": "leafFlag",
+          "header": "末级标志",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 9,
+          "key": "budgetItemCode",
+          "header": "预算项目编码",
+          "classification": "source",
+          "targetDataset": null
+        }
+      ],
+      "rowHandling": "facts"
+    }
+  ],
+  "rawEvidence": {
+    "identity": [
+      "sourceSha256",
+      "sheetOrdinal",
+      "row",
+      "column"
+    ],
+    "cells": [
+      "rawValue",
+      "value",
+      "cellType",
+      "formula",
+      "cachedValue",
+      "numberFormat",
+      "mergeAnchor",
+      "comment",
+      "hyperlink"
+    ],
+    "allSheets": true,
+    "unknownColumns": "PRESERVE_AND_BLOCK",
+    "blankHeaders": "POSITIONAL_KEY",
+    "formulas": "EVIDENCE_ONLY"
+  },
+  "accountRules": {
+    "codeLengths": [
+      4,
+      6,
+      8,
+      10,
+      12
+    ],
+    "parentRule": "dropLastTwoCharactersExceptRoot",
+    "uniqueKey": "accountCode",
+    "namesUnique": false
+  }
+}

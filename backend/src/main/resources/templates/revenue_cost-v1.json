@@ -1,0 +1,1345 @@
+{
+  "id": "revenue_cost-v1",
+  "name": "收入成本明细",
+  "module": "revenue",
+  "dataset": "revenue_cost",
+  "version": 1,
+  "status": "ACTIVE",
+  "description": "23个原始字段；原始关系、原始游戏分类与计算/人工覆盖字段独立保留。",
+  "fieldCount": 26,
+  "fields": [
+    {
+      "key": "period",
+      "label": "会计期",
+      "type": "period",
+      "required": true,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 1
+    },
+    {
+      "key": "accountName",
+      "label": "会计科目",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 2
+    },
+    {
+      "key": "companyId",
+      "label": "公司编码",
+      "type": "string",
+      "required": true,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 3
+    },
+    {
+      "key": "companyName",
+      "label": "公司名称",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 4
+    },
+    {
+      "key": "accountCode",
+      "label": "科目编码",
+      "type": "string",
+      "required": true,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 5
+    },
+    {
+      "key": "category",
+      "label": "类型",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 6
+    },
+    {
+      "key": "counterpartyId",
+      "label": "客商编码",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 7
+    },
+    {
+      "key": "counterpartyName",
+      "label": "客户名称",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 8
+    },
+    {
+      "key": "customerRegion",
+      "label": "客户区域",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 9
+    },
+    {
+      "key": "originalRelationship",
+      "label": "关联方",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 10
+    },
+    {
+      "key": "projectId",
+      "label": "游戏项目编码",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 11
+    },
+    {
+      "key": "projectName",
+      "label": "游戏名称",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 12
+    },
+    {
+      "key": "originalGameClassification",
+      "label": "游戏分类",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 13
+    },
+    {
+      "key": "operationMode",
+      "label": "运营方式",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 14
+    },
+    {
+      "key": "channelMode",
+      "label": "渠道方式",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 15
+    },
+    {
+      "key": "currency",
+      "label": "币种",
+      "type": "string",
+      "required": true,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 16
+    },
+    {
+      "key": "currencyName",
+      "label": "币种名称",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 17
+    },
+    {
+      "key": "originalAmount",
+      "label": "本位币金额",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 18
+    },
+    {
+      "key": "amount",
+      "label": "人民币金额",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 19
+    },
+    {
+      "key": "fxRate",
+      "label": "汇率",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 20
+    },
+    {
+      "key": "mappedRelationship",
+      "label": "关联关系",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "仅保留来源计算或人工覆盖结果及公式/缓存，不覆盖原始分类；无映射仍未知。",
+      "sourceColumn": 21
+    },
+    {
+      "key": "mappedGameType",
+      "label": "游戏类型",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "仅保留来源计算或人工覆盖结果及公式/缓存，不覆盖原始分类；无映射仍未知。",
+      "sourceColumn": 22
+    },
+    {
+      "key": "mappedRegion",
+      "label": "区域",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "仅保留来源计算或人工覆盖结果及公式/缓存，不覆盖原始分类；无映射仍未知。",
+      "sourceColumn": 23
+    },
+    {
+      "key": "ledger",
+      "label": "核算账簿编码",
+      "type": "string",
+      "required": true,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。"
+    },
+    {
+      "key": "unit",
+      "label": "金额单位",
+      "type": "string",
+      "required": true,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。",
+      "allowedValues": [
+        "元",
+        "万元",
+        "百万元"
+      ]
+    },
+    {
+      "key": "amountCurrency",
+      "label": "本位币或报表金额币种",
+      "type": "string",
+      "required": true,
+      "derived": true,
+      "description": "原始金额表头明确为人民币金额，amountCurrency据此固定为CNY；currency仍保留原币币种。",
+      "sourceConstant": "CNY"
+    }
+  ],
+  "partitionFields": [
+    "companyId",
+    "ledger",
+    "period"
+  ],
+  "units": {
+    "currencyField": "currency",
+    "unitField": "unit",
+    "unknownPolicy": "BLOCK_FORMAL_METRICS",
+    "conversion": "EXPLICIT_RULE_ONLY",
+    "amountCurrencyField": "amountCurrency",
+    "originalAmountCurrencyField": "currency"
+  },
+  "instructions": [
+    "使用数据表第1行的固定字段键，不改名、不移列。",
+    "原始文件、单元格值、公式、缓存、批次和规则版本留存；不执行上传公式。",
+    "编码必须精确匹配已确认主数据；未确认的币种、单位、年份及口径需补充。",
+    "小计、合计、备注、重复表头、披露和透视结果仅作证据，不作为新增可加事实。",
+    "任一阻断错误使整批不可激活；空文件不能清空现有版本。"
+  ],
+  "layout": {
+    "dataSheet": "数据",
+    "headerRow": 1,
+    "metadataSheet": "_fts_metadata",
+    "metadata": {
+      "templateId": "revenue_cost-v1",
+      "templateVersion": 1
+    },
+    "headerSignature": [
+      "period",
+      "accountName",
+      "companyId",
+      "companyName",
+      "accountCode",
+      "category",
+      "counterpartyId",
+      "counterpartyName",
+      "customerRegion",
+      "originalRelationship",
+      "projectId",
+      "projectName",
+      "originalGameClassification",
+      "operationMode",
+      "channelMode",
+      "currency",
+      "currencyName",
+      "originalAmount",
+      "amount",
+      "fxRate",
+      "mappedRelationship",
+      "mappedGameType",
+      "mappedRegion",
+      "ledger",
+      "unit",
+      "amountCurrency"
+    ]
+  },
+  "sourceLayouts": [
+    {
+      "workbookRole": "revenue_cost",
+      "sheetOrdinal": 6,
+      "headerRows": [
+        1
+      ],
+      "headerSignature": [
+        "会计期",
+        "会计科目",
+        "公司编码",
+        "公司名称",
+        "科目编码",
+        "类型",
+        "客商编码",
+        "客户名称",
+        "客户区域",
+        "关联方",
+        "游戏项目编码",
+        "游戏名称",
+        "游戏分类",
+        "运营方式",
+        "渠道方式",
+        "币种",
+        "币种名称",
+        "本位币金额",
+        "人民币金额",
+        "汇率",
+        "关联关系",
+        "游戏类型",
+        "区域"
+      ],
+      "columns": [
+        {
+          "column": 1,
+          "key": "period",
+          "header": "会计期",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 2,
+          "key": "accountName",
+          "header": "会计科目",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 3,
+          "key": "companyId",
+          "header": "公司编码",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 4,
+          "key": "companyName",
+          "header": "公司名称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 5,
+          "key": "accountCode",
+          "header": "科目编码",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 6,
+          "key": "category",
+          "header": "类型",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 7,
+          "key": "counterpartyId",
+          "header": "客商编码",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 8,
+          "key": "counterpartyName",
+          "header": "客户名称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 9,
+          "key": "customerRegion",
+          "header": "客户区域",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 10,
+          "key": "originalRelationship",
+          "header": "关联方",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 11,
+          "key": "projectId",
+          "header": "游戏项目编码",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 12,
+          "key": "projectName",
+          "header": "游戏名称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 13,
+          "key": "originalGameClassification",
+          "header": "游戏分类",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 14,
+          "key": "operationMode",
+          "header": "运营方式",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 15,
+          "key": "channelMode",
+          "header": "渠道方式",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 16,
+          "key": "currency",
+          "header": "币种",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 17,
+          "key": "currencyName",
+          "header": "币种名称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 18,
+          "key": "originalAmount",
+          "header": "本位币金额",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 19,
+          "key": "amount",
+          "header": "人民币金额",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 20,
+          "key": "fxRate",
+          "header": "汇率",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 21,
+          "key": "mappedRelationship",
+          "header": "关联关系",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 22,
+          "key": "mappedGameType",
+          "header": "游戏类型",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 23,
+          "key": "mappedRegion",
+          "header": "区域",
+          "classification": "source",
+          "targetDataset": null
+        }
+      ],
+      "rowHandling": "facts",
+      "physicalColumnCount": 25,
+      "supplementalSheets": [
+        {
+          "sheetOrdinal": 1,
+          "physicalColumnCount": 16,
+          "headerRows": [
+            3,
+            4
+          ],
+          "target": "sourceEvidence",
+          "rowHandling": "DISCLOSURE_OR_PIVOT_EVIDENCE",
+          "columns": [
+            {
+              "column": 1,
+              "key": "sourceC01"
+            },
+            {
+              "column": 2,
+              "key": "sourceC02"
+            },
+            {
+              "column": 3,
+              "key": "sourceC03"
+            },
+            {
+              "column": 4,
+              "key": "sourceC04"
+            },
+            {
+              "column": 5,
+              "key": "sourceC05"
+            },
+            {
+              "column": 6,
+              "key": "sourceC06"
+            },
+            {
+              "column": 7,
+              "key": "sourceC07"
+            },
+            {
+              "column": 8,
+              "key": "sourceC08"
+            },
+            {
+              "column": 9,
+              "key": "sourceC09"
+            },
+            {
+              "column": 10,
+              "key": "sourceC10"
+            },
+            {
+              "column": 11,
+              "key": "sourceC11"
+            },
+            {
+              "column": 12,
+              "key": "sourceC12"
+            },
+            {
+              "column": 13,
+              "key": "sourceC13"
+            },
+            {
+              "column": 14,
+              "key": "sourceC14"
+            },
+            {
+              "column": 15,
+              "key": "sourceC15"
+            },
+            {
+              "column": 16,
+              "key": "sourceC16"
+            }
+          ]
+        },
+        {
+          "sheetOrdinal": 2,
+          "physicalColumnCount": 14,
+          "headerRows": [
+            4,
+            5
+          ],
+          "target": "sourceEvidence",
+          "rowHandling": "DISCLOSURE_OR_PIVOT_EVIDENCE",
+          "columns": [
+            {
+              "column": 1,
+              "key": "sourceC01"
+            },
+            {
+              "column": 2,
+              "key": "sourceC02"
+            },
+            {
+              "column": 3,
+              "key": "sourceC03"
+            },
+            {
+              "column": 4,
+              "key": "sourceC04"
+            },
+            {
+              "column": 5,
+              "key": "sourceC05"
+            },
+            {
+              "column": 6,
+              "key": "sourceC06"
+            },
+            {
+              "column": 7,
+              "key": "sourceC07"
+            },
+            {
+              "column": 8,
+              "key": "sourceC08"
+            },
+            {
+              "column": 9,
+              "key": "sourceC09"
+            },
+            {
+              "column": 10,
+              "key": "sourceC10"
+            },
+            {
+              "column": 11,
+              "key": "sourceC11"
+            },
+            {
+              "column": 12,
+              "key": "sourceC12"
+            },
+            {
+              "column": 13,
+              "key": "sourceC13"
+            },
+            {
+              "column": 14,
+              "key": "sourceC14"
+            }
+          ]
+        },
+        {
+          "sheetOrdinal": 3,
+          "physicalColumnCount": 12,
+          "headerRows": [
+            7
+          ],
+          "target": "sourceEvidence",
+          "rowHandling": "DISCLOSURE_OR_PIVOT_EVIDENCE",
+          "columns": [
+            {
+              "column": 1,
+              "key": "sourceC01"
+            },
+            {
+              "column": 2,
+              "key": "sourceC02"
+            },
+            {
+              "column": 3,
+              "key": "sourceC03"
+            },
+            {
+              "column": 4,
+              "key": "sourceC04"
+            },
+            {
+              "column": 5,
+              "key": "sourceC05"
+            },
+            {
+              "column": 6,
+              "key": "sourceC06"
+            },
+            {
+              "column": 7,
+              "key": "sourceC07"
+            },
+            {
+              "column": 8,
+              "key": "sourceC08"
+            },
+            {
+              "column": 9,
+              "key": "sourceC09"
+            },
+            {
+              "column": 10,
+              "key": "sourceC10"
+            },
+            {
+              "column": 11,
+              "key": "sourceC11"
+            },
+            {
+              "column": 12,
+              "key": "sourceC12"
+            }
+          ]
+        },
+        {
+          "sheetOrdinal": 4,
+          "physicalColumnCount": 12,
+          "headerRows": [
+            4,
+            5
+          ],
+          "target": "sourceEvidence",
+          "rowHandling": "DISCLOSURE_OR_PIVOT_EVIDENCE",
+          "columns": [
+            {
+              "column": 1,
+              "key": "sourceC01"
+            },
+            {
+              "column": 2,
+              "key": "sourceC02"
+            },
+            {
+              "column": 3,
+              "key": "sourceC03"
+            },
+            {
+              "column": 4,
+              "key": "sourceC04"
+            },
+            {
+              "column": 5,
+              "key": "sourceC05"
+            },
+            {
+              "column": 6,
+              "key": "sourceC06"
+            },
+            {
+              "column": 7,
+              "key": "sourceC07"
+            },
+            {
+              "column": 8,
+              "key": "sourceC08"
+            },
+            {
+              "column": 9,
+              "key": "sourceC09"
+            },
+            {
+              "column": 10,
+              "key": "sourceC10"
+            },
+            {
+              "column": 11,
+              "key": "sourceC11"
+            },
+            {
+              "column": 12,
+              "key": "sourceC12"
+            }
+          ]
+        },
+        {
+          "sheetOrdinal": 5,
+          "physicalColumnCount": 11,
+          "headerRows": [
+            2,
+            3
+          ],
+          "target": "sourceEvidence",
+          "rowHandling": "DISCLOSURE_OR_PIVOT_EVIDENCE",
+          "columns": [
+            {
+              "column": 1,
+              "key": "sourceC01"
+            },
+            {
+              "column": 2,
+              "key": "sourceC02"
+            },
+            {
+              "column": 3,
+              "key": "sourceC03"
+            },
+            {
+              "column": 4,
+              "key": "sourceC04"
+            },
+            {
+              "column": 5,
+              "key": "sourceC05"
+            },
+            {
+              "column": 6,
+              "key": "sourceC06"
+            },
+            {
+              "column": 7,
+              "key": "sourceC07"
+            },
+            {
+              "column": 8,
+              "key": "sourceC08"
+            },
+            {
+              "column": 9,
+              "key": "sourceC09"
+            },
+            {
+              "column": 10,
+              "key": "sourceC10"
+            },
+            {
+              "column": 11,
+              "key": "sourceC11"
+            }
+          ]
+        },
+        {
+          "sheetOrdinal": 7,
+          "physicalColumnCount": 11,
+          "headerRows": [
+            1,
+            2
+          ],
+          "target": "sourceEvidence",
+          "rowHandling": "DISCLOSURE_OR_PIVOT_EVIDENCE",
+          "columns": [
+            {
+              "column": 1,
+              "key": "sourceC01"
+            },
+            {
+              "column": 2,
+              "key": "sourceC02"
+            },
+            {
+              "column": 3,
+              "key": "sourceC03"
+            },
+            {
+              "column": 4,
+              "key": "sourceC04"
+            },
+            {
+              "column": 5,
+              "key": "sourceC05"
+            },
+            {
+              "column": 6,
+              "key": "sourceC06"
+            },
+            {
+              "column": 7,
+              "key": "sourceC07"
+            },
+            {
+              "column": 8,
+              "key": "sourceC08"
+            },
+            {
+              "column": 9,
+              "key": "sourceC09"
+            },
+            {
+              "column": 10,
+              "key": "sourceC10"
+            },
+            {
+              "column": 11,
+              "key": "sourceC11"
+            }
+          ]
+        },
+        {
+          "sheetOrdinal": 8,
+          "physicalColumnCount": 11,
+          "headerRows": [
+            1,
+            2
+          ],
+          "target": "sourceEvidence",
+          "rowHandling": "DISCLOSURE_OR_PIVOT_EVIDENCE",
+          "columns": [
+            {
+              "column": 1,
+              "key": "sourceC01"
+            },
+            {
+              "column": 2,
+              "key": "sourceC02"
+            },
+            {
+              "column": 3,
+              "key": "sourceC03"
+            },
+            {
+              "column": 4,
+              "key": "sourceC04"
+            },
+            {
+              "column": 5,
+              "key": "sourceC05"
+            },
+            {
+              "column": 6,
+              "key": "sourceC06"
+            },
+            {
+              "column": 7,
+              "key": "sourceC07"
+            },
+            {
+              "column": 8,
+              "key": "sourceC08"
+            },
+            {
+              "column": 9,
+              "key": "sourceC09"
+            },
+            {
+              "column": 10,
+              "key": "sourceC10"
+            },
+            {
+              "column": 11,
+              "key": "sourceC11"
+            }
+          ]
+        },
+        {
+          "sheetOrdinal": 9,
+          "physicalColumnCount": 2,
+          "headerRows": [],
+          "target": "sourceEvidence",
+          "rowHandling": "DISCLOSURE_OR_PIVOT_EVIDENCE",
+          "columns": [
+            {
+              "column": 1,
+              "key": "sourceC01"
+            },
+            {
+              "column": 2,
+              "key": "sourceC02"
+            }
+          ]
+        },
+        {
+          "sheetOrdinal": 10,
+          "physicalColumnCount": 1,
+          "headerRows": [],
+          "target": "sourceEvidence",
+          "rowHandling": "DISCLOSURE_OR_PIVOT_EVIDENCE",
+          "columns": [
+            {
+              "column": 1,
+              "key": "sourceC01"
+            }
+          ]
+        },
+        {
+          "sheetOrdinal": 11,
+          "physicalColumnCount": 12,
+          "headerRows": [
+            3,
+            4
+          ],
+          "target": "sourceEvidence",
+          "rowHandling": "DISCLOSURE_OR_PIVOT_EVIDENCE",
+          "columns": [
+            {
+              "column": 1,
+              "key": "sourceC01"
+            },
+            {
+              "column": 2,
+              "key": "sourceC02"
+            },
+            {
+              "column": 3,
+              "key": "sourceC03"
+            },
+            {
+              "column": 4,
+              "key": "sourceC04"
+            },
+            {
+              "column": 5,
+              "key": "sourceC05"
+            },
+            {
+              "column": 6,
+              "key": "sourceC06"
+            },
+            {
+              "column": 7,
+              "key": "sourceC07"
+            },
+            {
+              "column": 8,
+              "key": "sourceC08"
+            },
+            {
+              "column": 9,
+              "key": "sourceC09"
+            },
+            {
+              "column": 10,
+              "key": "sourceC10"
+            },
+            {
+              "column": 11,
+              "key": "sourceC11"
+            },
+            {
+              "column": 12,
+              "key": "sourceC12"
+            }
+          ]
+        },
+        {
+          "sheetOrdinal": 12,
+          "physicalColumnCount": 11,
+          "headerRows": [
+            3,
+            4
+          ],
+          "target": "sourceEvidence",
+          "rowHandling": "DISCLOSURE_OR_PIVOT_EVIDENCE",
+          "columns": [
+            {
+              "column": 1,
+              "key": "sourceC01"
+            },
+            {
+              "column": 2,
+              "key": "sourceC02"
+            },
+            {
+              "column": 3,
+              "key": "sourceC03"
+            },
+            {
+              "column": 4,
+              "key": "sourceC04"
+            },
+            {
+              "column": 5,
+              "key": "sourceC05"
+            },
+            {
+              "column": 6,
+              "key": "sourceC06"
+            },
+            {
+              "column": 7,
+              "key": "sourceC07"
+            },
+            {
+              "column": 8,
+              "key": "sourceC08"
+            },
+            {
+              "column": 9,
+              "key": "sourceC09"
+            },
+            {
+              "column": 10,
+              "key": "sourceC10"
+            },
+            {
+              "column": 11,
+              "key": "sourceC11"
+            }
+          ]
+        },
+        {
+          "sheetOrdinal": 13,
+          "physicalColumnCount": 10,
+          "headerRows": [
+            4,
+            5
+          ],
+          "target": "sourceEvidence",
+          "rowHandling": "DISCLOSURE_OR_PIVOT_EVIDENCE",
+          "columns": [
+            {
+              "column": 1,
+              "key": "sourceC01"
+            },
+            {
+              "column": 2,
+              "key": "sourceC02"
+            },
+            {
+              "column": 3,
+              "key": "sourceC03"
+            },
+            {
+              "column": 4,
+              "key": "sourceC04"
+            },
+            {
+              "column": 5,
+              "key": "sourceC05"
+            },
+            {
+              "column": 6,
+              "key": "sourceC06"
+            },
+            {
+              "column": 7,
+              "key": "sourceC07"
+            },
+            {
+              "column": 8,
+              "key": "sourceC08"
+            },
+            {
+              "column": 9,
+              "key": "sourceC09"
+            },
+            {
+              "column": 10,
+              "key": "sourceC10"
+            }
+          ]
+        },
+        {
+          "sheetOrdinal": 14,
+          "physicalColumnCount": 6,
+          "headerRows": [
+            5
+          ],
+          "target": "sourceEvidence",
+          "rowHandling": "DISCLOSURE_OR_PIVOT_EVIDENCE",
+          "columns": [
+            {
+              "column": 1,
+              "key": "sourceC01"
+            },
+            {
+              "column": 2,
+              "key": "sourceC02"
+            },
+            {
+              "column": 3,
+              "key": "sourceC03"
+            },
+            {
+              "column": 4,
+              "key": "sourceC04"
+            },
+            {
+              "column": 5,
+              "key": "sourceC05"
+            },
+            {
+              "column": 6,
+              "key": "sourceC06"
+            }
+          ]
+        },
+        {
+          "sheetOrdinal": 15,
+          "physicalColumnCount": 9,
+          "headerRows": [
+            3,
+            4
+          ],
+          "target": "sourceEvidence",
+          "rowHandling": "DISCLOSURE_OR_PIVOT_EVIDENCE",
+          "columns": [
+            {
+              "column": 1,
+              "key": "sourceC01"
+            },
+            {
+              "column": 2,
+              "key": "sourceC02"
+            },
+            {
+              "column": 3,
+              "key": "sourceC03"
+            },
+            {
+              "column": 4,
+              "key": "sourceC04"
+            },
+            {
+              "column": 5,
+              "key": "sourceC05"
+            },
+            {
+              "column": 6,
+              "key": "sourceC06"
+            },
+            {
+              "column": 7,
+              "key": "sourceC07"
+            },
+            {
+              "column": 8,
+              "key": "sourceC08"
+            },
+            {
+              "column": 9,
+              "key": "sourceC09"
+            }
+          ]
+        },
+        {
+          "sheetOrdinal": 16,
+          "physicalColumnCount": 23,
+          "headerRows": [
+            1
+          ],
+          "target": "sourceEvidence",
+          "rowHandling": "MAPPING_EVIDENCE",
+          "columns": [
+            {
+              "column": 1,
+              "key": "sourceC01"
+            },
+            {
+              "column": 2,
+              "key": "sourceC02"
+            },
+            {
+              "column": 3,
+              "key": "sourceC03"
+            },
+            {
+              "column": 4,
+              "key": "sourceC04"
+            },
+            {
+              "column": 5,
+              "key": "sourceC05"
+            },
+            {
+              "column": 6,
+              "key": "sourceC06"
+            },
+            {
+              "column": 7,
+              "key": "sourceC07"
+            },
+            {
+              "column": 8,
+              "key": "sourceC08"
+            },
+            {
+              "column": 9,
+              "key": "sourceC09"
+            },
+            {
+              "column": 10,
+              "key": "sourceC10"
+            },
+            {
+              "column": 11,
+              "key": "sourceC11"
+            },
+            {
+              "column": 12,
+              "key": "sourceC12"
+            },
+            {
+              "column": 13,
+              "key": "sourceC13"
+            },
+            {
+              "column": 14,
+              "key": "sourceC14"
+            },
+            {
+              "column": 15,
+              "key": "sourceC15"
+            },
+            {
+              "column": 16,
+              "key": "sourceC16"
+            },
+            {
+              "column": 17,
+              "key": "sourceC17"
+            },
+            {
+              "column": 18,
+              "key": "sourceC18"
+            },
+            {
+              "column": 19,
+              "key": "sourceC19"
+            },
+            {
+              "column": 20,
+              "key": "sourceC20"
+            },
+            {
+              "column": 21,
+              "key": "sourceC21"
+            },
+            {
+              "column": 22,
+              "key": "sourceC22"
+            },
+            {
+              "column": 23,
+              "key": "sourceC23"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "rawEvidence": {
+    "identity": [
+      "sourceSha256",
+      "sheetOrdinal",
+      "row",
+      "column"
+    ],
+    "cells": [
+      "rawValue",
+      "value",
+      "cellType",
+      "formula",
+      "cachedValue",
+      "numberFormat",
+      "mergeAnchor",
+      "comment",
+      "hyperlink"
+    ],
+    "allSheets": true,
+    "unknownColumns": "PRESERVE_AND_BLOCK",
+    "blankHeaders": "POSITIONAL_KEY",
+    "formulas": "EVIDENCE_ONLY"
+  }
+}
