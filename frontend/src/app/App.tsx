@@ -58,6 +58,8 @@ function NewImportRoute() {
   const [params] = useSearchParams();
   return (
     <ImportWizard
+      key={params.toString()}
+      module={params.get('module') || undefined}
       initialTemplate={params.get('templateId') || undefined}
       revisionOf={params.get('revisionOf') || undefined}
     />

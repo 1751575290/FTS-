@@ -6,15 +6,20 @@ import { Link } from 'react-router-dom';
 import { api, apiUrl } from '../../api/client';
 import type { ImportBatch, Template } from '../../api/types';
 import { ErrorState, PageHeader } from '../../components/States';
-import { canWrite, useUser } from '../auth/session';
+import { canWrite, hasModule, useUser } from '../auth/session';
+import { isFinancialModule, moduleDetailDestination } from './moduleImportNavigation';
 export function ImportWizard({
   initialTemplate = '',
   revisionOf,
+  module,
 }: {
   initialTemplate?: string;
   revisionOf?: string;
+  module?: string;
 }) {
   const user = useUser();
+  const writable = canWrite(user) && hasModule(user, 'imports');
+  const invalidModule = module !== undefined && (!isFinancialModule(module) || !hasModule(user, module));
   const [templateId, setTemplateId] = useState(initialTemplate);
   const [file, setFile] = useState<File>();
   const [companyId, setCompanyId] = useState('');
@@ -24,21 +29,40 @@ export function ImportWizard({
     queryKey: ['templates'],
     queryFn: ({ signal }) => api<Template[]>('/templates', { signal }),
   });
+  const templates = (catalog.data || []).filter(
+    (template) =>
+      template.status === 'ACTIVE' &&
+      hasModule(user, template.module) &&
+      !invalidModule &&
+      (!module || template.module === module),
+  );
+  const selectedTemplate = templates.find((template) => template.id === templateId);
   const manifest = useQuery({
     queryKey: ['template', templateId],
     queryFn: ({ signal }) => api<Template>(`/templates/${encodeURIComponent(templateId)}`, { signal }),
-    enabled: !!templateId,
+    enabled: !!selectedTemplate,
   });
+  const selectedManifest =
+    selectedTemplate &&
+    manifest.data?.status === 'ACTIVE' &&
+    manifest.data.id === selectedTemplate.id &&
+    manifest.data.module === selectedTemplate.module &&
+    manifest.data.dataset === selectedTemplate.dataset &&
+    String(manifest.data.version) === String(selectedTemplate.version)
+      ? manifest.data
+      : undefined;
+  const destination =
+    selectedTemplate && moduleDetailDestination(selectedTemplate.module, selectedTemplate.dataset);
   const upload = useMutation({
     mutationFn: async () => {
-      if (!file || !manifest.data || !canWrite(user)) throw new Error('请先选择已授权模板与源文件');
-      const fingerprint = `${file.name}:${file.size}:${file.lastModified}:${templateId}:${manifest.data.version}:${companyId}:${period}:${revisionOf || ''}`;
+      if (!file || !selectedManifest || !writable) throw new Error('请先选择已授权模板与源文件');
+      const fingerprint = `${file.name}:${file.size}:${file.lastModified}:${templateId}:${selectedManifest.version}:${companyId}:${period}:${revisionOf || ''}`;
       if (idempotency.current.fingerprint !== fingerprint)
         idempotency.current = { fingerprint, key: crypto.randomUUID() };
       const body = new FormData();
       body.append('file', file);
       body.append('templateId', templateId);
-      body.append('templateVersion', String(manifest.data.version));
+      body.append('templateVersion', String(selectedManifest.version));
       if (companyId) body.append('companyId', companyId);
       if (period) body.append('period', period);
       if (revisionOf) body.append('revisionOf', revisionOf);
@@ -49,12 +73,17 @@ export function ImportWizard({
       });
     },
   });
-  const instructions = manifest.data?.instructions;
+  const instructions = selectedManifest?.instructions;
   return (
     <>
       <Link className="small" to="/imports">
         <ArrowLeftOutlined /> 返回导入中心
       </Link>
+      {destination && (
+        <Link className="small" style={{ marginLeft: 20 }} to={destination.path}>
+          返回{destination.title}明细
+        </Link>
+      )}
       <PageHeader
         eyebrow="FIXED TEMPLATE IMPORT"
         title="导入财务数据"
@@ -80,14 +109,31 @@ export function ImportWizard({
           description="修订会创建独立批次。既有生效版本在新批次成功生效前保持不变。"
         />
       )}
-      {!canWrite(user) && (
+      {!writable && (
         <Alert
           style={{ marginBottom: 20 }}
           type="warning"
           showIcon
-          title="当前账号只能查看，上传需要维护员权限"
+          title="上传需要维护员角色及导入模块权限"
         />
       )}
+      {invalidModule ? (
+        <Alert
+          type="error"
+          showIcon
+          title="当前模块未获授权"
+          description="请从已授权的财务模块重新进入导入。"
+          style={{ marginBottom: 20 }}
+        />
+      ) : !catalog.isPending && !catalog.error && templateId && !selectedTemplate ? (
+        <Alert
+          type="warning"
+          showIcon
+          title="此入口的模板不可用"
+          description="模板不属于当前模块、未获授权或已停用，请重新选择。"
+          style={{ marginBottom: 20 }}
+        />
+      ) : null}
       {upload.data ? (
         <section className="surface">
           <div className="surface-body">
@@ -118,18 +164,17 @@ export function ImportWizard({
                   aria-label="数据模板"
                   placeholder="选择已发布的标准模板"
                   loading={catalog.isPending}
-                  value={templateId || undefined}
+                  value={selectedTemplate?.id}
                   onChange={setTemplateId}
-                  options={(catalog.data || []).map((template) => ({
+                  options={templates.map((template) => ({
                     value: template.id,
                     label: `${template.name} · v${template.version}`,
-                    disabled: template.status === 'DISABLED',
                   }))}
                 />
               </label>
               {catalog.error && <ErrorState error={catalog.error} retry={() => catalog.refetch()} />}
               {manifest.error && <ErrorState error={manifest.error} />}
-              {manifest.data && (
+              {selectedManifest && (
                 <div
                   style={{
                     margin: '14px 0 20px',
@@ -139,8 +184,8 @@ export function ImportWizard({
                   }}
                 >
                   <span className="small muted">
-                    {manifest.data.fieldCount ?? manifest.data.fields?.length} 个字段 · 版本{' '}
-                    {manifest.data.version}
+                    {selectedManifest.fieldCount ?? selectedManifest.fields?.length} 个字段 · 版本{' '}
+                    {selectedManifest.version}
                   </span>
                   <Button size="small" href={apiUrl(`/templates/${encodeURIComponent(templateId)}/download`)}>
                     下载模板与示例
@@ -182,7 +227,7 @@ export function ImportWizard({
                   aria-label="选择 Excel 文件"
                   type="file"
                   accept=".xlsx"
-                  disabled={!canWrite(user) || upload.isPending}
+                  disabled={!writable || invalidModule || upload.isPending}
                   onChange={(event) => setFile(event.target.files?.[0])}
                 />
                 {file && (
@@ -197,13 +242,13 @@ export function ImportWizard({
                 aria-label="上传并校验"
                 icon={<UploadOutlined aria-hidden />}
                 loading={upload.isPending}
-                disabled={!file || !manifest.data || !canWrite(user)}
+                disabled={!file || !selectedManifest || !writable}
                 onClick={() => upload.mutate()}
               >
                 上传并校验
               </Button>
             </div>
-            {manifest.data?.fields && (
+            {selectedManifest?.fields && (
               <>
                 <div className="surface-heading">
                   <h3>模板字段预览</h3>
@@ -214,7 +259,7 @@ export function ImportWizard({
                   size="small"
                   rowKey="key"
                   pagination={{ pageSize: 10, showSizeChanger: false }}
-                  dataSource={manifest.data.fields}
+                  dataSource={selectedManifest.fields}
                   columns={[
                     { title: '字段名称', dataIndex: 'label' },
                     { title: '类型', dataIndex: 'type', width: 100 },

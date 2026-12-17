@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
-import { renderApp } from '../../test/render';
+import { renderApp, testUser } from '../../test/render';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { FinancialModule } from './FinancialModule';
 import type { DataQuery } from '../../api/types';
@@ -11,6 +11,7 @@ import type { AnalyticsQuery } from './analyticsTypes';
 const fields = [{ key: 'projectName', label: '项目名称', type: 'string' }];
 const server = setupServer(
   http.get('*/api/auth/csrf', () => HttpResponse.json({ token: 'test', headerName: 'X-CSRF-TOKEN' })),
+  http.get('*/api/templates', () => HttpResponse.json([])),
   http.get('*/api/datasets', () =>
     HttpResponse.json([{ id: 'revenue_cost', name: '收入成本明细', module: 'revenue', fields }]),
   ),
@@ -59,6 +60,225 @@ const server = setupServer(
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
+const importTemplates = [
+  {
+    id: 'revenue-approved-7',
+    module: 'revenue',
+    dataset: 'revenue_cost',
+    name: '收入成本新模板',
+    version: 7,
+    status: 'ACTIVE',
+  },
+  {
+    id: 'expense-approved-4',
+    module: 'expense',
+    dataset: 'expense',
+    name: '费用新模板',
+    version: 4,
+    status: 'ACTIVE',
+  },
+  {
+    id: 'fund-approved-3',
+    module: 'investment',
+    dataset: 'fund_position',
+    name: '基金持仓模板',
+    version: 3,
+    status: 'ACTIVE',
+  },
+  {
+    id: 'position-approved-5',
+    module: 'investment',
+    dataset: 'investment_position',
+    name: '投资持仓模板',
+    version: 5,
+    status: 'ACTIVE',
+  },
+  {
+    id: 'fund-disabled-1',
+    module: 'investment',
+    dataset: 'fund_position',
+    name: '停用基金模板',
+    version: 1,
+    status: 'DISABLED',
+  },
+];
+function ImportEntryHarness({ module }: { module: string }) {
+  const location = useLocation();
+  return (
+    <>
+      <FinancialModule module={module} />
+      <output aria-label="当前导入路径">
+        {location.pathname}
+        {location.search}
+      </output>
+    </>
+  );
+}
+function useImportCatalog() {
+  server.use(
+    http.get('*/api/templates', () => HttpResponse.json(importTemplates)),
+    http.get('*/api/datasets', () =>
+      HttpResponse.json([
+        { id: 'revenue_cost', name: '收入成本明细', module: 'revenue', fields },
+        { id: 'expense', name: '费用明细', module: 'expense', fields },
+        { id: 'investment_position', name: '投资持仓明细', module: 'investment', fields },
+        { id: 'fund_position', name: '基金持仓明细', module: 'investment', fields },
+      ]),
+    ),
+    http.post('*/api/analytics/:module/query', async ({ request }) =>
+      HttpResponse.json({
+        version: '模块导入测试',
+        scope: await request.json(),
+        readiness: { status: 'READY', reasons: [], groupsTruncated: false },
+        metrics: [],
+        series: [],
+        breakdowns: [],
+        table: [],
+        sourceVersions: [],
+        ruleVersions: [],
+      }),
+    ),
+    http.post('*/api/datasets/:dataset/query', () =>
+      HttpResponse.json({
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 50,
+        columns: fields,
+        totals: {},
+        version: '模块明细测试',
+        readiness: { status: 'READY' },
+      }),
+    ),
+  );
+}
+it.each([
+  { module: 'revenue', templateId: 'revenue-approved-7' },
+  { module: 'expense', templateId: 'expense-approved-4' },
+])(
+  'offers the authorized active $module template from both analysis and detail tabs',
+  async ({ module, templateId }) => {
+    useImportCatalog();
+    renderApp(<ImportEntryHarness module={module} />);
+    await userEvent.click(await screen.findByRole('button', { name: '导入数据' }));
+    expect(screen.getByLabelText('当前导入路径')).toHaveTextContent(
+      `/imports/new?module=${module}&templateId=${templateId}`,
+    );
+    await userEvent.click(screen.getByRole('tab', { name: '数据明细' }));
+    await userEvent.click(await screen.findByRole('button', { name: '导入数据' }));
+    expect(screen.getByLabelText('当前导入路径')).toHaveTextContent(
+      `/imports/new?module=${module}&templateId=${templateId}`,
+    );
+  },
+);
+it('uses the selected investment dataset and makes analysis imports choose an active template explicitly', async () => {
+  useImportCatalog();
+  renderApp(<ImportEntryHarness module="investment" />);
+  await userEvent.click(await screen.findByRole('button', { name: '导入数据' }));
+  expect(await screen.findByRole('menuitem', { name: '基金持仓模板 · v3' })).toBeInTheDocument();
+  expect(screen.queryByRole('menuitem', { name: /停用基金/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('menuitem', { name: /费用新模板/ })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('menuitem', { name: '基金持仓模板 · v3' }));
+  expect(screen.getByLabelText('当前导入路径')).toHaveTextContent(
+    '/imports/new?module=investment&templateId=fund-approved-3',
+  );
+  await userEvent.click(screen.getByRole('tab', { name: '数据明细' }));
+  await userEvent.click(await screen.findByRole('button', { name: '导入数据' }));
+  expect(screen.getByLabelText('当前导入路径')).toHaveTextContent(
+    '/imports/new?module=investment&templateId=position-approved-5',
+  );
+  await userEvent.click(screen.getByRole('tab', { name: '数据明细' }));
+  await userEvent.click(screen.getByRole('combobox', { name: '数据集' }));
+  await userEvent.click(
+    await screen.findByText('基金持仓明细', { selector: '.ant-select-item-option-content' }),
+  );
+  await userEvent.click(await screen.findByRole('button', { name: '导入数据' }));
+  expect(screen.getByLabelText('当前导入路径')).toHaveTextContent(
+    '/imports/new?module=investment&templateId=fund-approved-3',
+  );
+});
+it.each([
+  { ...testUser, roles: ['VIEWER'] },
+  { ...testUser, modules: ['revenue'] },
+])('hides module import actions without both write and imports permissions: %j', async (user) => {
+  useImportCatalog();
+  renderApp(<FinancialModule module="revenue" />, user);
+  await screen.findByText('模块导入测试');
+  expect(screen.queryByRole('link', { name: '导入数据' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '导入数据' })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('tab', { name: '数据明细' }));
+  expect(screen.queryByRole('link', { name: '导入数据' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '导入数据' })).not.toBeInTheDocument();
+});
+it('opens active dataset details from import without reusing persisted release, version or filter scope', async () => {
+  useImportCatalog();
+  const oldFilters = {
+    companyIds: ['C001'],
+    periodFrom: '2025-01',
+    periodTo: '2025-01',
+    currency: 'USD',
+    search: '旧项目',
+    searchField: 'projectName',
+  };
+  sessionStorage.setItem(
+    'fts:rows:user-test:expense',
+    JSON.stringify({
+      draft: oldFilters,
+      applied: oldFilters,
+      page: 8,
+      pageSize: 100,
+      sort: [{ field: 'projectName', direction: 'desc' }],
+      columns: ['projectName'],
+      releaseId: 'old-release',
+      versionIds: ['old-version'],
+      linkedFilters: [{ field: 'projectName', operator: 'eq', value: '旧范围' }],
+    }),
+  );
+  server.use(
+    http.post('*/api/datasets/expense/query', async ({ request }) => {
+      const query = await request.json();
+      if (
+        JSON.stringify(query) !==
+        JSON.stringify({ companyIds: [], filters: [], sort: [], page: 1, pageSize: 50 })
+      )
+        return HttpResponse.json({ title: '导入回跳保留了旧范围' }, { status: 422 });
+      return HttpResponse.json({
+        items: [
+          {
+            id: 'active-row',
+            batchId: 'new-batch',
+            row: 2,
+            sheet: '费用',
+            values: { projectName: '当前生效逐条明细' },
+          },
+        ],
+        total: 1,
+        page: 1,
+        pageSize: 50,
+        columns: fields,
+        totals: {},
+        version: 'current-active',
+        readiness: { status: 'READY' },
+      });
+    }),
+  );
+  function ActiveReturnHarness() {
+    const navigate = useNavigate();
+    return (
+      <>
+        <button onClick={() => navigate('/expense?tab=data&dataset=expense&scope=active')}>
+          查看已生效明细
+        </button>
+        <FinancialModule module="expense" />
+      </>
+    );
+  }
+  renderApp(<ActiveReturnHarness />);
+  await screen.findByText('模块导入测试');
+  await userEvent.click(screen.getByRole('button', { name: '查看已生效明细' }));
+  expect(await screen.findByText('当前生效逐条明细')).toBeInTheDocument();
+  expect(screen.queryByText(/已发布快照|已固定源数据版本/)).not.toBeInTheDocument();
+});
 it('navigates to the exact pinned dataset and restores original analysis filters and table mode on return', async () => {
   renderApp(<FinancialModule module="revenue" />);
   expect(await screen.findByText('合成分析版本')).toBeInTheDocument();
@@ -162,8 +382,16 @@ it.each([
       http.post('*/api/datasets/revenue_cost/query', async ({ request }) => {
         sourceQuery = (await request.json()) as DataQuery;
         return HttpResponse.json({
-          items: [],
-          total: 0,
+          items: [
+            {
+              id: 'restored-row',
+              batchId: 'batch',
+              sheet: '收入',
+              row: 2,
+              values: { projectName: '返回回归明细' },
+            },
+          ],
+          total: 1,
           page: 1,
           pageSize: 50,
           columns: fields,

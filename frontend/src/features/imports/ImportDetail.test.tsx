@@ -6,6 +6,8 @@ import { setupServer } from 'msw/node';
 import { ImportDetail } from './ImportDetail';
 import { renderApp, testUser } from '../../test/render';
 import { clearCsrf } from '../../api/client';
+import { Route, Routes, useLocation } from 'react-router-dom';
+import { FinancialModule } from '../analytics/FinancialModule';
 const base = {
   id: 'batch-test',
   filename: 'synthetic.xlsx',
@@ -61,6 +63,109 @@ afterEach(() => {
   clearCsrf();
 });
 afterAll(() => server.close());
+it('opens an applied investment batch in its precise active dataset without a saved release or pinned version', async () => {
+  server.use(
+    http.get('*/api/imports/batch-test', () =>
+      HttpResponse.json({
+        ...base,
+        module: 'investment',
+        dataset: 'fund_position',
+        status: 'APPLIED',
+        canApply: false,
+      }),
+    ),
+  );
+  function Harness() {
+    const location = useLocation();
+    return (
+      <>
+        <ImportDetail batchId="batch-test" />
+        <output aria-label="已生效明细路径">
+          {location.pathname}
+          {location.search}
+        </output>
+      </>
+    );
+  }
+  renderApp(<Harness />);
+  await userEvent.click(await screen.findByRole('button', { name: '查看已生效明细' }));
+  expect(screen.getByLabelText('已生效明细路径')).toHaveTextContent(
+    '/investment?tab=data&dataset=fund_position&scope=active',
+  );
+});
+it('refreshes a still-fresh cached active result when opening an already applied batch', async () => {
+  const columns = [{ key: 'projectName', label: '项目名称', type: 'string' }];
+  const result = {
+    items: [
+      {
+        id: 'fresh-row',
+        batchId: 'batch-test',
+        row: 2,
+        sheet: '基金',
+        values: { projectName: '最新生效基金项目' },
+      },
+    ],
+    total: 1,
+    page: 1,
+    pageSize: 50,
+    columns,
+    totals: {},
+    version: 'new-active',
+    readiness: { status: 'READY' },
+  };
+  server.use(
+    http.get('*/api/imports/batch-test', () =>
+      HttpResponse.json({
+        ...base,
+        module: 'investment',
+        dataset: 'fund_position',
+        status: 'APPLIED',
+        canApply: false,
+      }),
+    ),
+    http.get('*/api/datasets', () =>
+      HttpResponse.json([
+        { id: 'fund_position', module: 'investment', name: '基金持仓明细', fields: columns },
+      ]),
+    ),
+    http.get('*/api/templates', () => HttpResponse.json([])),
+    http.post('*/api/datasets/fund_position/query', () => HttpResponse.json(result)),
+  );
+  const { client } = renderApp(
+    <Routes>
+      <Route path="/" element={<ImportDetail batchId="batch-test" />} />
+      <Route path="/investment" element={<FinancialModule module="investment" />} />
+    </Routes>,
+  );
+  client.setQueryData(
+    ['rows', 'fund_position', { companyIds: [], filters: [], sort: [], page: 1, pageSize: 50 }],
+    {
+      ...result,
+      items: [{ ...result.items[0], values: { projectName: '缓存旧基金项目' } }],
+      version: 'old-active',
+    },
+  );
+  await userEvent.click(await screen.findByRole('button', { name: '查看已生效明细' }));
+  expect(await screen.findByText('最新生效基金项目')).toBeInTheDocument();
+  expect(screen.queryByText('缓存旧基金项目')).not.toBeInTheDocument();
+});
+it.each([
+  { status: 'READY', module: 'expense', modules: testUser.modules },
+  { status: 'APPLIED', module: 'expense', modules: ['imports'] },
+  { status: 'APPLIED', module: 'https://outside.invalid', modules: testUser.modules },
+])(
+  'does not expose a detail destination for unready or unauthorized scopes: %j',
+  async ({ status, module, modules }) => {
+    server.use(
+      http.get('*/api/imports/batch-test', () =>
+        HttpResponse.json({ ...base, status, module, canApply: false }),
+      ),
+    );
+    renderApp(<ImportDetail batchId="batch-test" />, { ...testUser, modules });
+    await screen.findByText('synthetic.xlsx');
+    expect(screen.queryByRole('button', { name: '查看已生效明细' })).not.toBeInTheDocument();
+  },
+);
 it('blocks activation for an invalid batch and gives correction and feedback paths', async () => {
   server.use(
     http.get('http://localhost:3000/api/imports/batch-test', () =>

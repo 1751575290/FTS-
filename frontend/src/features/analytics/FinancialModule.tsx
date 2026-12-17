@@ -1,5 +1,5 @@
 import { useCallback, useRef } from 'react';
-import { Alert, Button, Tabs } from 'antd';
+import { Alert, Button, Space, Tabs } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { api } from '../../api/client';
@@ -9,6 +9,7 @@ import { DatasetModule } from '../datasets/DatasetModule';
 import { AnalyticsWorkspace } from './AnalyticsWorkspace';
 import type { AnalyticsState } from './analyticsTypes';
 import { useUser } from '../auth/session';
+import { ModuleImportActions } from '../imports/ModuleImportActions';
 export function FinancialModule({ module }: { module: string }) {
   const [params, setParams] = useSearchParams();
   const location = useLocation();
@@ -60,6 +61,10 @@ export function FinancialModule({ module }: { module: string }) {
         pageSize: 50,
       }
     : undefined;
+  const activeQuery: DataQuery | undefined =
+    params.get('scope') === 'active'
+      ? { companyIds: [], filters: [], sort: [], page: 1, pageSize: 50 }
+      : undefined;
   const navigateWithAnalysis = (next: URLSearchParams, snapshot?: AnalyticsState) => {
     if (!snapshot) {
       setParams(next, { state: location.state });
@@ -83,6 +88,7 @@ export function FinancialModule({ module }: { module: string }) {
       next.delete('query');
       next.delete('dataset');
       next.delete('switched');
+      next.delete('scope');
     }
     if (tab === 'data' && !dataTab) {
       const current = latestAnalysis.current;
@@ -91,6 +97,9 @@ export function FinancialModule({ module }: { module: string }) {
   };
   if (catalog.isPending) return <LoadingState />;
   if (catalog.error) return <ErrorState error={catalog.error} retry={() => catalog.refetch()} />;
+  const moduleDatasets = (catalog.data || []).filter((dataset) => dataset.module === module);
+  const selectedDataset =
+    moduleDatasets.find((dataset) => dataset.id === params.get('dataset')) || moduleDatasets[0];
   return (
     <>
       <Tabs
@@ -101,11 +110,14 @@ export function FinancialModule({ module }: { module: string }) {
           { key: 'data', label: '数据明细' },
         ]}
         tabBarExtraContent={
-          dataTab && params.has('query') ? (
-            <Button onClick={() => switchTab('analysis')}>返回原分析</Button>
-          ) : release && dataTab ? (
-            <Button onClick={() => setParams({ tab: dataTab ? 'data' : 'analysis' })}>退出发布快照</Button>
-          ) : undefined
+          <Space>
+            {dataTab && params.has('query') ? (
+              <Button onClick={() => switchTab('analysis')}>返回原分析</Button>
+            ) : release && dataTab ? (
+              <Button onClick={() => setParams({ tab: dataTab ? 'data' : 'analysis' })}>退出发布快照</Button>
+            ) : undefined}
+            <ModuleImportActions module={module} dataset={dataTab ? selectedDataset?.id : undefined} />
+          </Space>
         }
       />
       {invalid ? (
@@ -117,7 +129,7 @@ export function FinancialModule({ module }: { module: string }) {
           action={<Button onClick={() => switchTab('analysis')}>返回分析</Button>}
         />
       ) : dataTab ? (
-        <DatasetModule module={module} initialQuery={incoming || releaseQuery} />
+        <DatasetModule module={module} initialQuery={incoming || releaseQuery || activeQuery} />
       ) : (
         <AnalyticsWorkspace
           key={`${module}:${release || 'draft'}:${params.get('companyId') || ''}:${params.get('period') || ''}`}

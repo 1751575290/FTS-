@@ -1,15 +1,10 @@
-import { Alert, Select, Tag } from 'antd';
+import { Alert, Select } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../../api/client';
 import type { DataQuery, Dataset } from '../../api/types';
 import { EmptyState, ErrorState, LoadingState } from '../../components/States';
 import { DataBrowser } from './DataBrowser';
-const titles: Record<string, string> = {
-  revenue: '收入与成本',
-  expense: '费用分析',
-  investment: '投资与基金',
-};
 export function DatasetModule({
   module,
   initialQuery,
@@ -34,8 +29,8 @@ export function DatasetModule({
     );
   return (
     <>
-      <div style={{ display: 'flex', gap: 14, alignItems: 'center', marginBottom: 22 }}>
-        <Tag color="blue">数据明细</Tag>
+      <div className="dataset-selector">
+        <span className="small muted">数据集</span>
         <Select
           aria-label="数据集"
           value={selected.id}
@@ -64,7 +59,7 @@ export function DatasetModule({
         module={module}
         initialQuery={initialQuery}
         datasetId={selected.id}
-        title={titles[module]}
+        title={selected.name}
         fields={selected.fields || []}
       />
     </>

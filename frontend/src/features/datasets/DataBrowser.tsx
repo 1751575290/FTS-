@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Alert, Button, Checkbox, Popover, Table, Tag, Tooltip } from 'antd';
+import { Alert, Button, Checkbox, Drawer, Popover, Table, Tag } from 'antd';
 import { DownloadOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/icons';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import type { DataQuery, DataResult, DataRow, ExportJob, Field } from '../../api/types';
-import { EmptyState, ErrorState, PageHeader } from '../../components/States';
+import { EmptyState, ErrorState } from '../../components/States';
 import { formatDecimal, isDecimalType } from '../../components/format';
 import { buildQuery, stateFromQuery, useBrowserState } from './queryState';
 import { useUser } from '../auth/session';
@@ -31,6 +31,7 @@ export function DataBrowser({
   const request = useMemo(() => buildQuery(state), [state]);
   const [sourceRow, setSourceRow] = useState<DataRow>();
   const [exportId, setExportId] = useState<string>();
+  const [totalsOpen, setTotalsOpen] = useState(false);
   const result = useQuery({
     queryKey: ['rows', datasetId, request],
     queryFn: ({ signal }) =>
@@ -63,21 +64,19 @@ export function DataBrowser({
   const readiness = result.data?.readiness as { status?: string; message?: string } | undefined;
   const hasPinnedVersions = state.versionIds !== undefined;
   return (
-    <>
-      <PageHeader
-        eyebrow="DATA WORKSPACE"
-        title={title}
-        description={
-          state.releaseId || hasPinnedVersions
-            ? '查询已固定版本，保留每一行的来源与处理记录。'
-            : '查询当前生效版本，保留每一行的来源与处理记录。'
-        }
-        extra={
-          <Button icon={<ReloadOutlined />} onClick={() => result.refetch()}>
-            刷新数据
-          </Button>
-        }
-      />
+    <div className="data-browser">
+      <header className="data-browser-heading">
+        <div>
+          <h1>{title}</h1>
+          <p>
+            {state.releaseId || hasPinnedVersions ? '固定版本' : '当前生效版本'} ·
+            逐条查询与核对，保留每条记录的来源
+          </p>
+        </div>
+        <Button icon={<ReloadOutlined />} onClick={() => result.refetch()}>
+          刷新数据
+        </Button>
+      </header>
       {(state.releaseId || hasPinnedVersions) && (
         <Alert
           showIcon
@@ -142,58 +141,6 @@ export function DataBrowser({
       {state.searchNotice && (
         <Alert type="warning" showIcon title={state.searchNotice} style={{ marginBottom: 16 }} />
       )}
-      <div className="metric-band">
-        <div className="metric">
-          <div className="metric-label">当前筛选记录</div>
-          <div className="metric-value">{result.data ? result.data.total.toLocaleString('zh-CN') : '—'}</div>
-          <div className="metric-sub">全量筛选结果 · 服务端统计</div>
-        </div>
-        {(result.data?.totalsByCurrency?.length ? [] : totalFields.slice(0, 2)).map((field) => (
-          <div className="metric" key={field.key}>
-            <div className="metric-label">{field.label} · 合计</div>
-            <Tooltip title={formatDecimal(totals[field.key])}>
-              <div className="metric-value compact numeric">{formatDecimal(totals[field.key])}</div>
-            </Tooltip>
-            <div className="metric-sub">报表币种口径 · 不自动折算</div>
-          </div>
-        ))}
-        <div className="metric">
-          <div className="metric-label">数据版本</div>
-          <Tooltip title={version}>
-            <div className="metric-value compact">{version.length > 24 ? '多分区生效版本' : version}</div>
-          </Tooltip>
-          <div className="metric-sub">
-            {readiness?.message ||
-              (readiness?.status === 'READY' ? '当前数据已就绪' : '完整性以服务端结果为准')}
-          </div>
-        </div>
-      </div>
-      {result.data?.totalsByCurrency?.length ? (
-        <section className="surface" style={{ marginBottom: 18 }}>
-          <div className="surface-heading">
-            <h2>完整筛选范围合计</h2>
-            <span className="section-note">按币种与单位独立展示</span>
-          </div>
-          <div className="surface-body">
-            {result.data.totalsByCurrency.map((group, index) => (
-              <div className="manifest-row" key={`${group.kind}:${group.currency}:${group.unit}:${index}`}>
-                <span style={{ minWidth: 180 }}>
-                  {group.currency || '币种待确认'} · {group.unit || '单位待确认'} ·{' '}
-                  {group.kind === 'REPORTING' ? '报表金额' : '原币金额'}
-                </span>
-                {Object.entries(group.totals).map(([field, amount]) => (
-                  <span key={field}>
-                    <span className="small muted">
-                      {fields.find((item) => item.key === field)?.label || field}{' '}
-                    </span>
-                    <span className="numeric">{formatDecimal(amount)}</span>
-                  </span>
-                ))}
-              </div>
-            ))}
-          </div>
-        </section>
-      ) : null}
       {result.error ? (
         <ErrorState error={result.error} retry={() => result.refetch()} />
       ) : (
@@ -201,9 +148,15 @@ export function DataBrowser({
           <div className="table-toolbar">
             <div className="table-title">
               明细记录
+              <span className="count-badge">
+                {result.data ? `共 ${result.data.total.toLocaleString('zh-CN')} 条` : '正在加载'}
+              </span>
               <Tag>{state.releaseId ? '发布快照' : hasPinnedVersions ? '固定源版本' : '已生效数据'}</Tag>
             </div>
             <div className="table-toolbar-actions">
+              <Button onClick={() => setTotalsOpen(true)} disabled={!result.data}>
+                筛选合计
+              </Button>
               <Popover
                 trigger="click"
                 title="显示字段"
@@ -267,6 +220,20 @@ export function DataBrowser({
               }
             }}
             columns={[
+              {
+                key: 'ordinal',
+                title: '序号',
+                fixed: 'left',
+                width: 66,
+                align: 'right',
+                render: (_: unknown, _row: DataRow, index: number) => (
+                  <span className="numeric muted">
+                    {((result.data?.page ?? state.page) - 1) * (result.data?.pageSize ?? state.pageSize) +
+                      index +
+                      1}
+                  </span>
+                ),
+              },
               ...visibleFields.map((field) => ({
                 key: field.key,
                 title: field.label,
@@ -307,34 +274,76 @@ export function DataBrowser({
             summary={() =>
               result.data && totalFields.length ? (
                 <Table.Summary.Row>
+                  <Table.Summary.Cell index={0}>合计</Table.Summary.Cell>
                   {visibleFields.map((field, index) => (
                     <Table.Summary.Cell
                       key={field.key}
-                      index={index}
+                      index={index + 1}
                       align={isDecimalType(field.type) ? 'right' : 'left'}
                     >
                       <span className="numeric">
-                        {Object.hasOwn(totals, field.key)
-                          ? formatDecimal(totals[field.key])
-                          : index === 0
-                            ? '筛选合计'
-                            : ''}
+                        {Object.hasOwn(totals, field.key) ? formatDecimal(totals[field.key]) : ''}
                       </span>
                     </Table.Summary.Cell>
                   ))}
-                  <Table.Summary.Cell index={visibleFields.length} />
+                  <Table.Summary.Cell index={visibleFields.length + 1} />
                 </Table.Summary.Row>
               ) : null
             }
           />
           <div className="table-footnote">
-            空值以「—」显示，零值以「0.00」显示。合计来自完整筛选范围；报表金额与原币金额分组展示；不同币种或单位不合并计算。
+            每行对应一条已生效记录；序号随筛选与排序变化，原表行号可在「查看来源」核对。空值显示「—」，零值显示「0.00」。
           </div>
         </section>
       )}
+      <Drawer title="完整筛选范围合计" open={totalsOpen} onClose={() => setTotalsOpen(false)} size={640}>
+        <p className="small muted">
+          共 {result.data?.total.toLocaleString('zh-CN') || '0'} 条记录 ·
+          合计覆盖完整筛选范围，按币种与单位独立展示。
+        </p>
+        {result.data?.totalsByCurrency?.length ? (
+          result.data.totalsByCurrency.map((group, index) => (
+            <section
+              className="row-total-group"
+              key={`${group.kind}:${group.currency}:${group.unit}:${index}`}
+            >
+              <h3>
+                {group.currency || '币种待确认'} · {group.unit || '单位待确认'} ·{' '}
+                {group.kind === 'REPORTING' ? '报表金额' : '原币金额'}
+              </h3>
+              {Object.entries(group.totals).map(([field, amount]) => (
+                <div className="row-total-value" key={field}>
+                  <span>{fields.find((item) => item.key === field)?.label || field}</span>
+                  <span className="numeric">{formatDecimal(amount)}</span>
+                </div>
+              ))}
+            </section>
+          ))
+        ) : totalFields.length ? (
+          <section className="row-total-group">
+            {totalFields.map((field) => (
+              <div className="row-total-value" key={field.key}>
+                <span>{field.label}</span>
+                <span className="numeric">{formatDecimal(totals[field.key])}</span>
+              </div>
+            ))}
+          </section>
+        ) : (
+          <EmptyState description="当前范围暂无可合计字段" />
+        )}
+        <p className="small muted">报表金额与原币金额分开列示，不同币种或单位不合并计算。</p>
+        <div className="row-version-note">
+          <strong>数据版本</strong>
+          <p>{version}</p>
+          <span>
+            {readiness?.message ||
+              (readiness?.status === 'READY' ? '当前数据已就绪' : '完整性以服务端结果为准')}
+          </span>
+        </div>
+      </Drawer>
       {exportRows.error && <ErrorState error={exportRows.error} />}
       <SourceDrawer dataset={datasetId} row={sourceRow} onClose={() => setSourceRow(undefined)} />
       <ExportDialog jobId={exportId} onClose={() => setExportId(undefined)} />
-    </>
+    </div>
   );
 }

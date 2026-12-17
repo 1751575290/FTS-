@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
@@ -168,12 +168,60 @@ it('keeps reporting and original currencies in distinct server total groups', as
   renderApp(
     <DataBrowser datasetId="expense" fields={[{ key: 'amount', label: '报表金额', type: 'decimal' }]} />,
   );
+  await userEvent.click(await screen.findByRole('button', { name: '筛选合计' }));
   expect(await screen.findByText('CNY · 元 · 报表金额')).toBeInTheDocument();
   expect(screen.getByText('USD · 元 · 报表金额')).toBeInTheDocument();
   expect(screen.getByText('HKD · 元 · 原币金额')).toBeInTheDocument();
   expect(screen.getByText('100.10')).toBeInTheDocument();
   expect(screen.getByText('200.20')).toBeInTheDocument();
   expect(screen.queryByText('300.30', { selector: '.metric-value' })).not.toBeInTheDocument();
+});
+it('shows individual records with continuous row numbers across server pages', async () => {
+  const requests: DataQuery[] = [];
+  server.use(
+    http.post('*/api/datasets/expense/query', async ({ request }) => {
+      const query = (await request.json()) as DataQuery;
+      requests.push(query);
+      const start = query.page === 2 ? 51 : 1;
+      return HttpResponse.json({
+        items: Array.from({ length: query.page === 2 ? 2 : 50 }, (_, index) => ({
+          id: `record-${start + index}`,
+          batchId: 'batch-52',
+          sheet: '费用',
+          row: start + index + 1,
+          values: { accountName: `逐条记录-${start + index}`, amount: '12.34' },
+        })),
+        total: 52,
+        page: query.page,
+        pageSize: 50,
+        columns: [
+          { key: 'accountName', label: '科目名称', type: 'string' },
+          { key: 'amount', label: '金额', type: 'decimal' },
+        ],
+        totals: { amount: '641.68' },
+        totalsByCurrency: [{ currency: 'CNY', unit: '元', kind: 'REPORTING', totals: { amount: '641.68' } }],
+        version: 'v1',
+        readiness: { status: 'READY' },
+      });
+    }),
+  );
+  renderApp(
+    <DataBrowser datasetId="expense" fields={[{ key: 'accountName', label: '科目名称', type: 'string' }]} />,
+  );
+  const firstRow = await screen.findByRole('row', { name: /逐条记录-1\s/ });
+  expect(within(firstRow).getByRole('cell', { name: '1' })).toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: '查看来源' })).toHaveLength(50);
+  expect(screen.queryByText('CNY · 元 · 报表金额')).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Next Page' }));
+  const nextRow = await screen.findByRole('row', { name: /逐条记录-51\s/ });
+  expect(within(nextRow).getByRole('cell', { name: '51' })).toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: '查看来源' })).toHaveLength(2);
+  expect(requests.at(-1)).toMatchObject({ page: 2, pageSize: 50 });
+  expect(screen.queryByText('逐条记录-1')).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: '筛选合计' }));
+  const totals = await screen.findByRole('dialog');
+  expect(within(totals).getByText('完整筛选范围合计')).toBeInTheDocument();
+  expect(within(totals).getByText('641.68')).toBeInTheDocument();
 });
 it('offers a deliberate reload after token recovery without reporting a company permission denial', async () => {
   let rotated = false;

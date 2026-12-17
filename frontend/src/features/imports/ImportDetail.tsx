@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Alert, Button, Descriptions, Drawer, Input, Modal, Progress, Select, Table, Tabs } from 'antd';
 import { ArrowLeftOutlined, DownloadOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api, apiUrl } from '../../api/client';
 import type { ImportBatch, ImportIssue, Page } from '../../api/types';
 import {
@@ -14,7 +14,8 @@ import {
   StatusTag,
 } from '../../components/States';
 import { formatTime } from '../../components/format';
-import { canWrite, useUser } from '../auth/session';
+import { canWrite, hasModule, useUser } from '../auth/session';
+import { moduleDetailDestination } from './moduleImportNavigation';
 
 interface PreviewRow {
   id: string;
@@ -29,6 +30,7 @@ interface PreviewRow {
 const processing = ['QUEUED', 'PARSING', 'VALIDATING', 'APPLYING'];
 export function ImportDetail({ batchId }: { batchId: string }) {
   const user = useUser();
+  const navigate = useNavigate();
   const client = useQueryClient();
   const [confirm, setConfirm] = useState(false);
   const [tab, setTab] = useState('issues');
@@ -90,6 +92,10 @@ export function ImportDetail({ batchId }: { batchId: string }) {
   if (batch.isPending) return <LoadingState />;
   if (batch.error) return <ErrorState error={batch.error} retry={() => batch.refetch()} />;
   const data = batch.data!;
+  const destination =
+    data.status === 'APPLIED' && hasModule(user, data.module)
+      ? moduleDetailDestination(data.module, data.dataset)
+      : undefined;
   const sourceDownloadBlocked = data.canDownloadSource === false;
   const feedbackDownloadBlocked = data.canDownloadFeedback === false;
   const downloadBlocked = sourceDownloadBlocked || feedbackDownloadBlocked;
@@ -113,6 +119,18 @@ export function ImportDetail({ batchId }: { batchId: string }) {
         description={`批次 ${data.id}`}
         extra={
           <>
+            {destination && (
+              <Button
+                type="primary"
+                onClick={() => {
+                  void client.invalidateQueries({ queryKey: ['rows', data.dataset] });
+                  void client.invalidateQueries({ queryKey: ['analytics', data.module] });
+                  navigate(destination.path);
+                }}
+              >
+                查看已生效明细
+              </Button>
+            )}
             <Button
               icon={<DownloadOutlined aria-hidden />}
               disabled={sourceDownloadBlocked}

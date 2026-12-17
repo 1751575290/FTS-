@@ -1,10 +1,10 @@
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { ImportWizard } from './ImportWizard';
-import { renderApp } from '../../test/render';
+import { renderApp, testUser } from '../../test/render';
 import { clearCsrf } from '../../api/client';
 const template = {
   id: 'expense-v1',
@@ -61,4 +61,99 @@ it('uploads a correction with its fixed template version and previous batch with
   await userEvent.click(screen.getByRole('button', { name: '上传并校验' }));
   expect(await screen.findByText('文件已接收，校验任务已创建')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: '查看校验进度' })).toHaveAttribute('href', '/imports/batch-new');
+});
+const fundTemplate = {
+  ...template,
+  id: 'fund-current-7',
+  name: '基金持仓现行模板',
+  module: 'investment',
+  dataset: 'fund_position',
+  version: 7,
+};
+it('loads a scoped authorized template from the URL and returns to its current active dataset', async () => {
+  server.use(
+    http.get('*/api/templates', () =>
+      HttpResponse.json([
+        template,
+        fundTemplate,
+        { ...fundTemplate, id: 'fund-old', name: '停用基金模板', status: 'DISABLED' },
+      ]),
+    ),
+    http.get('*/api/templates/fund-current-7', () => HttpResponse.json(fundTemplate)),
+    http.post('*/api/imports', async ({ request }) => {
+      const body = await request.formData();
+      if (body.get('templateId') !== 'fund-current-7' || body.get('templateVersion') !== '7')
+        return HttpResponse.json({ title: '选错投资模板版本' }, { status: 422 });
+      return HttpResponse.json({ id: 'fund-batch', status: 'QUEUED' }, { status: 202 });
+    }),
+  );
+  renderApp(<ImportWizard module="investment" initialTemplate="fund-current-7" />);
+  expect(await screen.findByRole('link', { name: '返回投资与基金明细' })).toHaveAttribute(
+    'href',
+    '/investment?tab=data&dataset=fund_position&scope=active',
+  );
+  await userEvent.click(screen.getByRole('combobox', { name: '数据模板' }));
+  expect(
+    await screen.findByText('基金持仓现行模板 · v7', { selector: '.ant-select-item-option-content' }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByText('费用明细标准模板 · v1', { selector: '.ant-select-item-option-content' }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByText('停用基金模板 · v7', { selector: '.ant-select-item-option-content' }),
+  ).not.toBeInTheDocument();
+  await userEvent.keyboard('{Escape}');
+  await userEvent.upload(
+    screen.getByLabelText('选择 Excel 文件'),
+    new File(['synthetic'], 'fund.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    }),
+  );
+  await userEvent.click(screen.getByRole('button', { name: '上传并校验' }));
+  expect(await screen.findByRole('link', { name: '查看校验进度' })).toHaveAttribute(
+    'href',
+    '/imports/fund-batch',
+  );
+});
+it.each([
+  { module: 'investment', initialTemplate: 'expense-v1', user: testUser },
+  { module: 'investment', initialTemplate: 'fund-disabled', user: testUser },
+  { module: 'https://outside.invalid', initialTemplate: 'fund-current-7', user: testUser },
+  {
+    module: 'investment',
+    initialTemplate: 'fund-current-7',
+    user: { ...testUser, modules: ['imports', 'expense'] },
+  },
+])(
+  'blocks an invalid or out-of-scope initial selection: $module / $initialTemplate',
+  async ({ module, initialTemplate, user }) => {
+    let manifestRequested = false;
+    server.use(
+      http.get('*/api/templates', () =>
+        HttpResponse.json([
+          template,
+          fundTemplate,
+          { ...fundTemplate, id: 'fund-disabled', status: 'DISABLED' },
+        ]),
+      ),
+      http.get('*/api/templates/:templateId', () => {
+        manifestRequested = true;
+        return HttpResponse.json(fundTemplate);
+      }),
+    );
+    renderApp(<ImportWizard module={module} initialTemplate={initialTemplate} />, user);
+    expect(await screen.findByText(/此入口的模板不可用|当前模块未获授权/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '上传并校验' })).toBeDisabled();
+    expect(screen.queryByRole('link', { name: '返回投资与基金明细' })).not.toBeInTheDocument();
+    await waitFor(() => expect(manifestRequested).toBe(false));
+  },
+);
+it.each([
+  { ...testUser, roles: ['VIEWER'] },
+  { ...testUser, modules: ['expense'] },
+])('disables upload without both write and imports permission: %j', async (user) => {
+  renderApp(<ImportWizard module="expense" initialTemplate="expense-v1" />, user);
+  await screen.findByText('导入财务数据');
+  expect(screen.getByLabelText('选择 Excel 文件')).toBeDisabled();
+  expect(screen.getByRole('button', { name: '上传并校验' })).toBeDisabled();
 });
