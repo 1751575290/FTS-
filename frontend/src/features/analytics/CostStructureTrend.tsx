@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Button, Radio, Select, Spin, Table } from 'antd';
+import { Alert, Button, Segmented, Select, Spin, Table } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { ErrorState } from '../../components/States';
@@ -23,6 +23,7 @@ export function CostStructureTrend({
   const categories = [
     ...new Set(data.breakdowns.filter((row) => row.metric === 'cost').map((row) => row.dimension)),
   ];
+  const selectedCategory = selected === undefined ? undefined : (JSON.parse(selected) as string | null);
   const versionIds = data.sourceVersions
     .filter((version) => version.dataset === 'revenue_cost')
     .map((version) => version.versionId);
@@ -36,13 +37,19 @@ export function CostStructureTrend({
     metricIds: ['cost'],
     dimension: 'period',
     comparison: 'none',
+    dimensionSort: 'value',
+    dimensionSortMetric: 'cost',
     filters: [
       ...applied.filters,
-      {
-        field: 'accountName',
-        operator: 'eq',
-        value: selected === undefined ? null : categories[Number(selected)],
-      },
+      ...(selected === undefined
+        ? []
+        : [
+            {
+              field: 'accountName',
+              operator: 'eq' as const,
+              value: selectedCategory!,
+            },
+          ]),
     ],
   };
   const result = useQuery({
@@ -53,7 +60,7 @@ export function CostStructureTrend({
         body: JSON.stringify(query),
         signal,
       }),
-    enabled: selected !== undefined && versionIds.length > 0,
+    enabled: versionIds.length > 0,
   });
   const consistent =
     result.data &&
@@ -64,7 +71,9 @@ export function CostStructureTrend({
       {
         ...row,
         dimensionFilters: [
-          { field: 'accountName', operator: 'eq', value: categories[Number(selected)] },
+          ...(selected === undefined
+            ? []
+            : [{ field: 'accountName', operator: 'eq' as const, value: selectedCategory! }]),
           { field: 'period', operator: 'eq', value: row.dimension },
         ],
       },
@@ -74,35 +83,52 @@ export function CostStructureTrend({
     <section className="cost-linked-trend" aria-label="成本构成联动趋势">
       <div className="table-toolbar">
         <h3>成本构成联动趋势</h3>
-        <Select
-          aria-label="选择成本构成"
-          placeholder="选择成本构成，查看其月度趋势"
-          allowClear
-          style={{ minWidth: 260 }}
-          value={selected}
-          onChange={setSelected}
-          options={categories.map((name, index) => ({ value: String(index), label: name ?? '未归属科目' }))}
-        />
-        <Radio.Group
-          aria-label="成本趋势展示形式"
-          value={mode}
-          onChange={(event) => setMode(event.target.value)}
-          optionType="button"
-          options={[
-            { label: '趋势图', value: 'chart' },
-            { label: '月度明细', value: 'table' },
-          ]}
-        />
-        <ExportAction
-          compact
-          options={
-            selected === undefined ? [] : [{ dataset: 'revenue_cost', label: '选中成本构成来源', query }]
-          }
-          disabled={!consistent || result.isFetching}
-        />
+        <div className="table-toolbar-actions">
+          <Segmented
+            aria-label="成本趋势展示形式"
+            value={mode}
+            onChange={setMode}
+            options={[
+              { label: '趋势图', value: 'chart' },
+              { label: '月度明细', value: 'table' },
+            ]}
+          />
+          <ExportAction
+            compact
+            options={[
+              {
+                dataset: 'revenue_cost',
+                label: selected === undefined ? '当前范围收入成本来源' : '所选科目来源',
+                query,
+              },
+            ]}
+            disabled={!consistent || result.isFetching}
+          />
+        </div>
       </div>
-      {selected === undefined ? (
-        <p className="small muted">选择一个成本构成项，在同公司、同期间、同数据版本下查看趋势。</p>
+      <p className="small muted">
+        图表仅统计营业成本；来源明细和导出保留当前范围内的收入成本原始行，便于核对。
+      </p>
+      <div className="cost-trend-filters">
+        <label className="cost-trend-field">
+          <span>成本科目</span>
+          <Select
+            aria-label="选择成本构成"
+            placeholder="全部成本"
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            value={selected}
+            onChange={setSelected}
+            options={categories.map((name) => ({ value: JSON.stringify(name), label: name ?? '未归属科目' }))}
+          />
+        </label>
+        <span className="small muted">
+          {data.scope.periodFrom || '起始不限'} ～ {data.scope.periodTo || '截止不限'}
+        </span>
+      </div>
+      {!versionIds.length ? (
+        <p className="small muted">当前范围暂无可用成本数据</p>
       ) : result.error ? (
         <ErrorState error={result.error} retry={() => result.refetch()} />
       ) : result.isPending ? (
@@ -131,7 +157,7 @@ export function CostStructureTrend({
               title: '追溯',
               render: (_, row) => (
                 <Button type="link" size="small" onClick={() => drill(row)}>
-                  查看该月成本明细
+                  查看该月来源明细
                 </Button>
               ),
             },

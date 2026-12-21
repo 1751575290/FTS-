@@ -6,6 +6,18 @@ import { setupServer } from 'msw/node';
 import { renderApp } from '../../test/render';
 import { AnalyticsWorkspace } from './AnalyticsWorkspace';
 import type { AnalyticsQuery } from './analyticsTypes';
+import { plots } from '../../test/plotHarness';
+
+vi.mock('@ant-design/plots', async () => {
+  const { PlotHarness } = await import('../../test/plotHarness');
+  return {
+    Line: PlotHarness,
+    Pie: PlotHarness,
+    Bar: PlotHarness,
+    Column: PlotHarness,
+    DualAxes: PlotHarness,
+  };
+});
 
 const queries: AnalyticsQuery[] = [];
 const server = setupServer(
@@ -59,6 +71,7 @@ beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => {
   server.resetHandlers();
   queries.length = 0;
+  plots.clear();
 });
 afterAll(() => server.close());
 function open(onDrilldown = () => {}) {
@@ -86,6 +99,113 @@ function open(onDrilldown = () => {}) {
     />,
   );
 }
+it.each(['basis-clear', 'direction-clear', 'basis-repeat', 'direction-repeat'])(
+  'cancels sorting through %s and preserves cancellation through cards, apply and reopening',
+  async (entry) => {
+    const first = open();
+    await userEvent.click(await screen.findByRole('button', { name: '按毛利查看图表' }));
+    await waitFor(() => expect(queries.at(-1)?.dimension).toBe('projectName'));
+    // Establish an explicit value sort before cancelling it.
+    await userEvent.click(screen.getByRole('combobox', { name: '金额排序' }));
+    await userEvent.click(screen.getByText('金额从小到大', { selector: '.ant-select-item-option-content' }));
+    await userEvent.click(screen.getByRole('button', { name: '应用分析条件' }));
+    await waitFor(() => expect(queries.at(-1)?.dimensionOrder).toBe('asc'));
+    if (entry.endsWith('clear')) {
+      await userEvent.click(screen.getByLabelText(entry === 'basis-clear' ? '取消排序依据' : '取消排序方向'));
+    } else {
+      await userEvent.click(
+        screen.getByRole('combobox', { name: entry === 'basis-repeat' ? '排序依据' : '金额排序' }),
+      );
+      await userEvent.click(
+        screen.getByText(entry === 'basis-repeat' ? '本期金额' : '金额从小到大', {
+          selector: '.ant-select-item-option-content',
+        }),
+      );
+    }
+    await userEvent.click(screen.getByRole('button', { name: '应用分析条件' }));
+    await waitFor(() => expect(queries.at(-1)?.dimensionSort).toBe('none'));
+    expect(queries.at(-1)?.dimensionOrder).toBeUndefined();
+    expect(screen.getByRole('combobox', { name: '金额排序' })).toBeDisabled();
+    for (const card of ['毛利率', '营业收入', '营业成本']) {
+      await userEvent.click(screen.getByRole('button', { name: `按${card}查看图表` }));
+      await waitFor(() => expect(queries.at(-1)?.dimensionSort).toBe('none'));
+    }
+    // Cancelling the active card goes back to overview and must not reinstall ranking.
+    await userEvent.click(screen.getByRole('button', { name: '按营业成本查看图表' }));
+    await userEvent.click(screen.getByRole('button', { name: '按毛利查看图表' }));
+    await userEvent.click(screen.getByRole('button', { name: '上年同期' }));
+    await userEvent.click(screen.getByRole('button', { name: '应用分析条件' }));
+    const stored = () => JSON.parse(sessionStorage.getItem('fts:analysis:user-test:revenue:draft')!).applied;
+    await waitFor(() => expect(stored()).toMatchObject({ dimensionSort: 'none', comparison: 'none' }));
+    first.unmount();
+    const drill = vi.fn();
+    open(drill);
+    await waitFor(() => expect(queries.at(-1)?.dimensionSort).toBe('none'));
+    expect(queries.at(-1)?.dimensionOrder).toBeUndefined();
+    expect(screen.getByRole('combobox', { name: '金额排序' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('radio', { name: '等价表格' }).closest('label')!);
+    const table = await screen.findByRole('table', { name: '分析等价表格' });
+    await userEvent.click(within(table).getByRole('button', { name: '查看来源明细' }));
+    expect(drill.mock.calls.at(-1)?.[1]).toMatchObject({
+      companyIds: ['C001'],
+      periodFrom: '2025-01',
+      periodTo: '2025-12',
+      versionIds: ['fixed'],
+    });
+    expect(drill.mock.calls.at(-1)?.[2].applied.dimensionSort).toBe('none');
+    await userEvent.click(screen.getByRole('combobox', { name: '排序依据' }));
+    await userEvent.click(screen.getByText('名称', { selector: '.ant-select-item-option-content' }));
+    await userEvent.click(screen.getByRole('button', { name: '应用分析条件' }));
+    await waitFor(() =>
+      expect(queries.at(-1)).toMatchObject({ dimensionSort: 'dimension', dimensionOrder: 'desc' }),
+    );
+  },
+);
+it.each(['毛利', '毛利率', '营业收入', '营业成本'])(
+  'supports %s sorting by prior-year changes and keeps period and dimension',
+  async (label) => {
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: `按${label}查看图表` }));
+    await waitFor(() => expect(queries.at(-1)?.comparison).toBe('previous-year'));
+    if (queries.at(-1)?.dimension !== 'projectName') {
+      await userEvent.click(screen.getByRole('combobox', { name: '聚合维度' }));
+      await userEvent.click(
+        screen.getByText('游戏项目（合并地区）', { selector: '.ant-select-item-option-content' }),
+      );
+    }
+    await userEvent.click(screen.getByRole('combobox', { name: '排序依据' }));
+    await userEvent.click(
+      screen.getByText(label === '毛利率' ? '同比变动（百分点）' : '同比变动额', {
+        selector: '.ant-select-item-option-content',
+      }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: '应用分析条件' }));
+    await waitFor(() =>
+      expect(queries.at(-1)).toMatchObject({
+        dimension: 'projectName',
+        dimensionSort: 'change',
+        comparison: 'previous-year',
+        dimensionSortMetric: {
+          毛利: 'grossProfit',
+          毛利率: 'grossMargin',
+          营业收入: 'revenue',
+          营业成本: 'cost',
+        }[label],
+        periodFrom: '2025-01',
+        periodTo: '2025-12',
+      }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: `按${label}查看图表` }));
+    await waitFor(() =>
+      expect(queries.at(-1)).toMatchObject({
+        comparison: 'none',
+        dimensionSort: 'value',
+        dimensionSortMetric: 'revenue',
+        dimensionOrder: 'desc',
+      }),
+    );
+  },
+);
 it('clears the aggregation dimension, retains it across cards and reopening, and permits grouping again', async () => {
   const view = open();
   await waitFor(() => expect(queries.at(-1)?.dimension).toBe('period'));
@@ -110,13 +230,13 @@ it('clears the aggregation dimension, retains it across cards and reopening, and
   await waitFor(() => expect(queries.at(-1)?.dimension).toBe('none'));
   await userEvent.click(screen.getByRole('combobox', { name: '聚合维度' }));
   await userEvent.click(
-    screen.getByText('游戏项目（所有地区）', { selector: '.ant-select-item-option-content' }),
+    screen.getByText('游戏项目（合并地区）', { selector: '.ant-select-item-option-content' }),
   );
   await userEvent.click(screen.getByRole('button', { name: '应用分析条件' }));
   await waitFor(() => expect(queries.at(-1)?.dimension).toBe('projectName'));
   await userEvent.click(screen.getByRole('combobox', { name: '聚合维度' }));
   await userEvent.click(
-    screen.getByText('游戏项目（所有地区）', { selector: '.ant-select-item-option-content' }),
+    screen.getByText('游戏项目（合并地区）', { selector: '.ant-select-item-option-content' }),
   );
   await userEvent.click(screen.getByRole('button', { name: '应用分析条件' }));
   // This query is cached; verify the applied result rather than requiring another HTTP call.
@@ -141,7 +261,7 @@ it.each(['营业收入', '营业成本'])(
     open();
     await userEvent.click(await screen.findByRole('button', { name: `按${metric}查看图表` }));
     await userEvent.click(screen.getByRole('combobox', { name: '聚合维度' }));
-    for (const label of ['客户', '游戏项目（所有地区）', '游戏项目（分地区）', '区域'])
+    for (const label of ['客户', '游戏项目（合并地区）', '游戏项目（分地区）', '区域'])
       expect(screen.getByText(label, { selector: '.ant-select-item-option-content' })).toBeInTheDocument();
     expect(
       screen.getByText(metric === '营业收入' ? '运营渠道' : '成本结构（会计科目）', {
@@ -172,9 +292,9 @@ it.each(['营业收入', '营业成本'])(
     );
     await userEvent.click(screen.getByRole('button', { name: '应用分析条件' }));
     await waitFor(() =>
-      expect(queries.at(-1)).toMatchObject({
+      expect(queries.filter((query) => query.metricIds.length === 4).at(-1)).toMatchObject({
         dimension: metric === '营业收入' ? 'operationMode' : 'accountName',
-        comparison: metric === '营业收入' ? 'none' : 'previous-year',
+        comparison: 'previous-year',
       }),
     );
   },
@@ -224,17 +344,21 @@ it.each(['session', 'restored', 'dropdown'])(
       await userEvent.click(screen.getByText('毛利', { selector: '.ant-select-item-option-content' }));
     }
     await waitFor(() =>
-      expect(queries.at(-1)).toMatchObject({ dimension: 'projectName', comparison: 'previous-year' }),
+      expect(queries.at(-1)).toMatchObject({
+        dimension: 'projectName',
+        comparison: entry === 'restored' ? 'previous-period' : 'previous-year',
+      }),
     );
   },
 );
-it('opens project loss attribution and annual margin change visuals from the profit card', async () => {
+it('offers inline loss thresholds and retains annual margin change visuals from the profit card', async () => {
   open();
   await userEvent.click(await screen.findByRole('button', { name: '按毛利查看图表' }));
   await waitFor(() =>
     expect(queries.at(-1)).toMatchObject({ dimension: 'projectName', comparison: 'previous-year' }),
   );
-  expect(await screen.findByRole('region', { name: '亏损项目分析' })).toBeInTheDocument();
+  expect(await screen.findByRole('spinbutton', { name: '亏损阈值（元）' })).toHaveValue('1000.00');
+  expect(screen.queryByRole('region', { name: '亏损项目分析' })).toBeNull();
   expect(await screen.findByRole('region', { name: '项目毛利变动分析' })).toBeInTheDocument();
   expect(
     within(screen.getByRole('region', { name: '项目毛利变动分析' })).getByRole('img', {

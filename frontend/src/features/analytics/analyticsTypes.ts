@@ -31,13 +31,17 @@ export interface AnalyticsQuery extends DataQuery {
   comparison: string;
   asOfDate?: string;
   dimensionOrder?: 'asc' | 'desc';
+  dimensionSort?: 'none' | 'value' | 'change' | 'changeRate' | 'dimension';
+  dimensionSortMetric?: string;
   periodMode?: 'latest-year' | 'selected';
+  expandedProjects?: string[];
 }
 export interface AnalyticsState {
   applied: AnalyticsQuery;
   mode: string;
   chartMode: string;
   activeMetric?: string;
+  comparisonDisabled?: boolean;
 }
 export interface MetricComparison {
   status: string;
@@ -62,6 +66,8 @@ export interface AnalysisRecord {
   value: string | null;
   status: string;
   dimensionKey?: string;
+  projectGroup?: string | null;
+  projectId?: string | null;
   dimensionFilters?: Filter[];
   share?: string | null;
   shareStatus?: string;
@@ -72,6 +78,11 @@ export interface AnalysisRecord {
     changeRate?: string | null;
     dimension?: string | null;
   };
+}
+export function analysisDimensionLabel(row: AnalysisRecord) {
+  const label = row.dimension ?? (row.projectGroup === null ? '项目编码缺失' : '空值');
+  const code = row.projectId || row.projectGroup;
+  return code && label !== code ? `${label}（${code}）` : label;
 }
 export interface AnalyticsResult {
   version: string;
@@ -128,6 +139,8 @@ export interface AnalyticsResult {
   >;
   lossProjects?: AnalysisRecord[];
   lossProjectsStatus?: string;
+  projectChildren?: AnalysisRecord[];
+  projectChildrenTruncated?: boolean;
 }
 export function primaryDataset(module: string, metrics: string[]) {
   if (module === 'revenue') return 'revenue_cost';

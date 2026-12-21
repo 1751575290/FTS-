@@ -64,21 +64,65 @@ const server = setupServer(
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
-it('exports a selected loss project with the same compound dimension and source version', async () => {
+it('exports the full applied chart scope without narrowing to displayed or truncated groups', async () => {
   let exported: unknown;
+  const filters = [{ field: 'mappedRegion', operator: 'eq' as const, value: '海外地区' }];
+  server.use(
+    http.post('*/api/analytics/revenue/query', () =>
+      HttpResponse.json({ ...data, readiness: { ...data.readiness, groupsTruncated: true } }),
+    ),
+    http.post('*/api/exports', async ({ request }) => {
+      exported = await request.json();
+      return HttpResponse.json({ id: 'full-scope-export', status: 'FAILED' });
+    }),
+    http.get('*/api/exports/full-scope-export', () =>
+      HttpResponse.json({ id: 'full-scope-export', status: 'FAILED' }),
+    ),
+  );
+  renderApp(
+    <AnalyticsWorkspace
+      module="revenue"
+      datasets={[{ id: 'revenue_cost', name: '收入成本主表', module: 'revenue', fields }]}
+      initialState={{
+        applied: { ...applied, filters },
+        activeMetric: 'revenue',
+        mode: 'chart',
+        chartMode: 'breakdown',
+      }}
+      onDrilldown={() => {}}
+    />,
+  );
+  const panel = await screen.findByRole('region', { name: '分析结果' });
+  await waitFor(() => expect(within(panel).getByRole('button', { name: '导出来源明细' })).toBeEnabled());
+  await userEvent.click(within(panel).getByRole('button', { name: '导出来源明细' }));
+  await waitFor(() =>
+    expect(exported).toEqual({
+      dataset: 'revenue_cost',
+      query: {
+        companyIds: ['C001'],
+        periodFrom: '2025-12',
+        periodTo: '2025-12',
+        currency: 'CNY',
+        versionIds: ['current-source'],
+        filters,
+        sort: [],
+        page: 1,
+        pageSize: 50,
+      },
+    }),
+  );
+});
+it('drills a highlighted loss project with the same compound dimension and source version', async () => {
+  const drill = vi.fn();
+  const loss = { ...row, metric: 'grossProfit', value: '-1000.00' };
   server.use(
     http.post('*/api/analytics/revenue/query', () =>
       HttpResponse.json({
         ...data,
-        lossProjectsStatus: 'READY',
-        lossProjects: [{ ...row, metric: 'grossProfit', value: '-10.00' }],
+        table: [loss],
+        breakdowns: [loss],
       }),
     ),
-    http.post('*/api/exports', async ({ request }) => {
-      exported = await request.json();
-      return HttpResponse.json({ id: 'loss-export', status: 'FAILED' });
-    }),
-    http.get('*/api/exports/loss-export', () => HttpResponse.json({ id: 'loss-export', status: 'FAILED' })),
   );
   renderApp(
     <AnalyticsWorkspace
@@ -87,31 +131,21 @@ it('exports a selected loss project with the same compound dimension and source 
       initialState={{
         applied: { ...applied, metricIds: ['grossProfit', 'grossMargin'] },
         activeMetric: 'grossProfit',
-        mode: 'chart',
+        mode: 'table',
         chartMode: 'breakdown',
       }}
-      onDrilldown={() => {}}
+      onDrilldown={drill}
     />,
   );
-  const panel = await screen.findByRole('region', { name: '亏损项目分析' });
-  expect(within(panel).getByRole('button', { name: '导出所选项目来源' })).toBeDisabled();
-  await userEvent.click(within(panel).getByRole('combobox', { name: '筛选亏损项目' }));
-  await userEvent.click(
-    await screen.findByText('同名 / 项目 / 区域缺失 · CNY · 元', {
-      selector: '.ant-select-item-option-content',
-    }),
-  );
-  await userEvent.click(within(panel).getByRole('button', { name: '导出所选项目来源' }));
-  await waitFor(() =>
-    expect(exported).toMatchObject({
-      dataset: 'revenue_cost',
-      query: {
-        versionIds: ['current-source'],
-        currency: 'CNY',
-        filters: expect.arrayContaining(row.dimensionFilters),
-      },
-    }),
-  );
+  const table = await screen.findByRole('table', { name: '分析等价表格' });
+  expect(await within(table).findByText('亏损达阈值')).toBeInTheDocument();
+  await userEvent.click(within(table).getByRole('button', { name: '查看来源明细' }));
+  expect(drill.mock.calls.at(-1)?.[0]).toBe('revenue_cost');
+  expect(drill.mock.calls.at(-1)?.[1]).toMatchObject({
+    versionIds: ['current-source'],
+    currency: 'CNY',
+    filters: expect.arrayContaining(row.dimensionFilters),
+  });
 });
 it('drills compound dimensions and comparative values with exact fields and the matching source period', async () => {
   const drill = vi.fn();
@@ -169,11 +203,12 @@ it.each([false, true])(
         onDrill={() => {}}
       />,
     );
-    expect(queries).toHaveLength(0);
+    await waitFor(() => expect(queries).toHaveLength(1));
+    expect(queries[0].filters).toEqual([]);
     await userEvent.click(screen.getByRole('combobox', { name: '选择成本构成' }));
     await userEvent.click(screen.getByText('合成渠道成本', { selector: '.ant-select-item-option-content' }));
-    await waitFor(() => expect(queries).toHaveLength(1));
-    expect(queries[0]).toMatchObject({
+    await waitFor(() => expect(queries).toHaveLength(2));
+    expect(queries[1]).toMatchObject({
       versionIds: ['current-source'],
       companyIds: ['C001'],
       periodFrom: '2025-12',
@@ -207,7 +242,7 @@ it('provides exact monthly cost values and keyboard drilldown for a selected com
   await userEvent.click(screen.getByText('合成分成成本', { selector: '.ant-select-item-option-content' }));
   await userEvent.click(screen.getByText('月度明细'));
   expect(await screen.findByText('9,007,199,254,740,993.01')).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: '查看该月成本明细' }));
+  await userEvent.click(screen.getByRole('button', { name: '查看该月来源明细' }));
   expect(drill).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({
       dimensionFilters: [

@@ -564,7 +564,12 @@ it.each([
     await userEvent.click(screen.getByRole('button', { name: '载入旧快照' }));
     await screen.findByText('已发布快照 · R1');
     await userEvent.click(screen.getByRole('button', { name: '恢复完整范围' }));
-    const unified = { ...applied, metricIds: ['revenue', 'cost', 'grossProfit', 'grossMargin'] };
+    const unified = {
+      ...applied,
+      metricIds: ['revenue', 'cost', 'grossProfit', 'grossMargin'],
+      dimensionSort: 'value',
+      dimensionSortMetric: 'cost',
+    };
     await waitFor(() => expect(analysisQueries.at(-1)).toEqual(unified));
     expect(screen.getByRole('radio', { name: '等价表格' })).toBeChecked();
     expect(screen.queryByRole('radio', { name: '期间趋势' })).not.toBeInTheDocument();
@@ -611,7 +616,7 @@ it.each([
         ...unified,
         periodFrom: '2025-09',
         periodTo: '2025-09',
-        comparison: 'none',
+        comparison: 'previous-year',
         periodMode: 'selected',
       };
       await waitFor(() => expect(analysisQueries.at(-1)).toEqual(latest));

@@ -90,7 +90,8 @@ it('defaults to latest-month cards and yearly chart, then synchronizes on apply 
   expect(queries[0]).toMatchObject({ periodMode: 'latest-year' });
   const card = () => screen.getByRole('button', { name: '按营业收入查看图表' });
   expect(within(card()).getByText('150.00')).toBeInTheDocument();
-  expect(within(card()).getByText('50.00%')).toBeInTheDocument();
+  expect(within(card()).getByText('+50.00%')).toBeInTheDocument();
+  expect(within(card()).getByText('+10.00 元')).toBeInTheDocument();
   expect(within(card()).getByText('缺少 2024-12 基期数据')).toBeInTheDocument();
   expect(within(card()).getByText('2025年12月')).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: /2025年度收入／成本与毛利率/ })).toBeInTheDocument();

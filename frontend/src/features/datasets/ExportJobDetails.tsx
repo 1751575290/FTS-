@@ -20,7 +20,7 @@ export function ExportJobDetails({ jobId, active = true }: { jobId: string; acti
       ) : (
         <>
           <p className="small muted">
-            导出使用任务创建时已应用的完整筛选范围，并保留币种、数据版本与导出时间。
+            导出当前筛选范围内的全部数据明细，不受分页或图表展示条数限制。Excel 默认打开“数据明细”工作表。
           </p>
           <p className="small muted">关闭后任务继续处理，可从顶部的导入导出图标查看进度和下载文件。</p>
           {job.data && (
@@ -29,6 +29,9 @@ export function ExportJobDetails({ jobId, active = true }: { jobId: string; acti
                 <Tag color="success">导出已完成</Tag>
               ) : (
                 <StatusTag status={job.data.status} />
+              )}
+              {job.data.totalRows !== undefined && (
+                <span className="small">共 {job.data.totalRows.toLocaleString('zh-CN')} 条明细</span>
               )}
               <Progress percent={job.data.progress ?? 0} size="small" />
               {job.data.status === 'READY' && job.data.canDownload && (

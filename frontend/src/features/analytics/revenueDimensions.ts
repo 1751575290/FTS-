@@ -2,7 +2,7 @@ import type { Field } from '../../api/types';
 
 // Business groupings only. Source identifiers and bookkeeping attributes stay in details.
 const choices = [
-  ['projectName', '游戏项目（所有地区）'],
+  ['projectName', '游戏项目（合并地区）'],
   ['projectRegion', '游戏项目（分地区）'],
   ['mappedRegion', '区域'],
   ['originalGameClassification', '游戏分类'],

@@ -114,6 +114,14 @@ input:focus-visible {
   letter-spacing: 1.6px;
   padding: 19px 15px 9px;
 }
+.nav-scroll
+  .ant-menu-dark
+  .ant-menu-submenu-selected:not(.ant-menu-submenu-disabled)
+  > .ant-menu-submenu-title {
+  /* Ant Design reuses the leaf selected color for dark submenu titles, which
+     have no orange selection background. Keep the parent readable on black. */
+  color: var(--accent);
+}
 .nav-item-label {
   display: flex;
   align-items: center;
@@ -214,12 +222,58 @@ input:focus-visible {
   margin-top: 12px;
   line-height: 1.8;
 }
-.revenue-loss-panel,
+.revenue-margin-panel,
 .cost-linked-trend {
   border-top: 1px solid var(--line);
   padding: 0 20px 18px;
 }
-.revenue-loss-panel h3,
+.loss-threshold-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.loss-threshold-control .ant-input-number {
+  width: 128px;
+}
+.financial-table .project-loss-row > td {
+  background: var(--ant-color-error-bg, #fff2f0);
+}
+.cost-trend-filters {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 12px 0 16px;
+  border-top: 1px solid var(--line);
+}
+.cost-trend-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+.cost-trend-field .ant-select {
+  width: 280px;
+  max-width: 100%;
+}
+.revenue-change-direction {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+.revenue-change-direction > .anticon {
+  flex-shrink: 0;
+}
+.revenue-change-values {
+  display: flex;
+  justify-content: flex-end;
+  column-gap: 8px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.revenue-margin-panel h3,
 .cost-linked-trend h3 {
   margin: 0;
   font-size: 14px;
@@ -972,18 +1026,6 @@ h1 {
     grid-template-columns: minmax(0, 1fr);
   }
 }
-.revenue-analysis-workspace .page-heading {
-  margin-bottom: 12px;
-}
-.revenue-analysis-workspace .page-heading h1 {
-  font-size: 22px;
-}
-.revenue-analysis-workspace .eyebrow {
-  margin-bottom: 4px;
-}
-.revenue-analysis-workspace .page-heading p {
-  margin-top: 4px;
-}
 .workspace-content .revenue-analysis-workspace .ant-tabs-nav {
   margin-bottom: 8px !important;
 }
@@ -992,6 +1034,18 @@ h1 {
 }
 .revenue-analysis-workspace .data-panel > .table-toolbar {
   padding-block: 8px;
+  flex-wrap: wrap;
+}
+.revenue-analysis-workspace .data-panel > .table-toolbar > .table-toolbar-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.revenue-analysis-workspace .data-panel > .table-toolbar > .table-toolbar-actions > * {
+  flex-shrink: 0;
+}
+.revenue-analysis-workspace .data-panel > .table-toolbar .ant-checkbox-wrapper {
+  white-space: nowrap;
 }
 .revenue-analysis-workspace .analysis-chart-group {
   padding-top: 12px;
@@ -1105,17 +1159,16 @@ h1 {
 .ant-form.filter-strip {
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 12px;
   padding: 12px 16px;
-  overflow-x: auto;
-  scrollbar-width: thin;
 }
 .filter-strip .filter-field {
   flex: 0 0 auto;
   flex-direction: row;
   align-items: center;
   min-width: 0;
+  max-width: 100%;
   white-space: nowrap;
   gap: 8px;
 }
@@ -1126,7 +1179,7 @@ h1 {
   width: 168px;
 }
 .filter-strip .filter-field.company-scope-field .ant-select {
-  width: 260px;
+  width: 180px;
 }
 .company-option-name {
   display: block;
@@ -1236,13 +1289,8 @@ h1 {
 }
 .filter-strip > .filter-strip-actions,
 .filter-strip > .filter-actions {
-  position: sticky;
-  right: -16px;
   order: 10;
-  z-index: 2;
-  padding: 0 16px 0 12px;
-  margin-right: -16px;
-  background: var(--surface);
+  margin-left: auto;
   flex-shrink: 0;
 }
 .filter-strip .filter-field > .ant-input,
@@ -1258,6 +1306,93 @@ h1 {
 }
 @media (max-width: 540px) {
   .import-template-period {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.analysis-chart-plot {
+  position: relative;
+}
+.cost-structure-analysis {
+  border-top: 1px solid var(--line);
+}
+.cost-annual-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
+  padding: 12px 20px;
+  gap: 16px;
+}
+.cost-annual-tooltip {
+  padding: 8px 12px;
+  background: var(--surface, #fff);
+  color: var(--text);
+}
+.cost-annual-analysis > section + section {
+  border-top: 1px solid var(--line);
+}
+.cost-annual-analysis p {
+  padding: 8px 20px;
+}
+.cost-change-up {
+  color: #389e0d;
+}
+.cost-change-down {
+  color: #cf1322;
+}
+.analysis-project-toggle.ant-btn {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  transform: translateY(-50%);
+  color: var(--accent);
+}
+.revenue-composition {
+  padding: 16px 20px;
+  border-top: 1px solid var(--line);
+}
+.revenue-composition section {
+  max-width: 560px;
+}
+.composition-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.composition-legend button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+.composition-legend button span {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+}
+.analysis-composition-note {
+  padding: 12px 20px;
+}
+.data-browser .ant-table-sticky-scroll {
+  z-index: 20;
+}
+.data-browser > .surface {
+  overflow: visible;
+}
+.analysis-with-composition {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
+  align-items: start;
+}
+.analysis-with-composition .revenue-composition {
+  border-top: 0;
+  border-left: 1px solid var(--line);
+}
+@media (max-width: 1100px) {
+  .analysis-with-composition {
     grid-template-columns: minmax(0, 1fr);
   }
 }

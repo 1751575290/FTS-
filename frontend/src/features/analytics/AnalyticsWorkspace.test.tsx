@@ -156,7 +156,9 @@ it.each([
         applied: {
           ...legacy.applied,
           metricIds: ['revenue', 'cost', 'grossProfit', 'grossMargin'],
-          comparison: metricIds[0] === 'grossProfit' ? 'previous-year' : 'none',
+          comparison: 'previous-year',
+          dimensionSort: 'value',
+          dimensionSortMetric: metricIds[0],
         },
         activeMetric: metricIds[0],
       }),
@@ -213,6 +215,8 @@ it('resets applied and pending filters immediately to the unified overview', asy
         dimension: 'period',
         comparison: 'none',
         periodMode: 'latest-year',
+        dimensionSort: 'value',
+        dimensionSortMetric: 'revenue',
       },
     }),
   );
@@ -350,7 +354,7 @@ it('keeps only business aggregation controls with game, region and classificatio
   const labels = [...document.querySelectorAll('.ant-select-item-option-content')].map(
     (node) => node.textContent,
   );
-  expect(labels.slice(0, 3)).toEqual(['游戏项目（所有地区）', '游戏项目（分地区）', '区域']);
+  expect(labels.slice(0, 3)).toEqual(['游戏项目（合并地区）', '游戏项目（分地区）', '区域']);
   expect(labels).not.toEqual(expect.arrayContaining(['公司编码', '核算账簿', '原币币种']));
 });
 it('opens on the monthly trend, switches dimensions and resets to the overview trend', async () => {
@@ -361,7 +365,7 @@ it('opens on the monthly trend, switches dimensions and resets to the overview t
   expect(table().getByRole('columnheader', { name: '期间' })).toBeInTheDocument();
   await userEvent.click(screen.getByRole('combobox', { name: '聚合维度' }));
   await userEvent.click(
-    screen.getByText('游戏项目（所有地区）', { selector: '.ant-select-item-option-content' }),
+    screen.getByText('游戏项目（合并地区）', { selector: '.ant-select-item-option-content' }),
   );
   await userEvent.click(screen.getByRole('button', { name: '应用分析条件' }));
   expect(await table().findByText('项目甲')).toBeInTheDocument();
@@ -403,10 +407,13 @@ it('retires hidden currency/comparison preferences and removed dimensions while 
   expect(JSON.parse(sessionStorage.getItem(key)!).applied).toEqual({
     ...oldOverviewState.applied,
     comparison: 'none',
+    dimensionSort: 'value',
+    dimensionSortMetric: 'revenue',
+    dimensionOrder: 'desc',
   });
   await userEvent.click(screen.getByRole('combobox', { name: '聚合维度' }));
   await userEvent.click(
-    screen.getByText('游戏项目（所有地区）', { selector: '.ant-select-item-option-content' }),
+    screen.getByText('游戏项目（合并地区）', { selector: '.ant-select-item-option-content' }),
   );
   await userEvent.click(screen.getByRole('button', { name: '应用分析条件' }));
   first.unmount();
@@ -430,7 +437,15 @@ it('preserves an explicitly restored drilldown state instead of applying the new
   );
   await waitForAnalysisReady();
   expect(stateChanged).toHaveBeenLastCalledWith(
-    expect.objectContaining({ applied: oldOverviewState.applied, chartMode: 'trend' }),
+    expect.objectContaining({
+      applied: {
+        ...oldOverviewState.applied,
+        dimensionSort: 'value',
+        dimensionSortMetric: 'revenue',
+        dimensionOrder: 'desc',
+      },
+      chartMode: 'trend',
+    }),
   );
 });
 it('preserves an existing product grouping preference', async () => {
@@ -532,7 +547,7 @@ it('applies metric, dimension and period together, keeps exact equivalent-table 
   await setDateField('分析开始期间', '2025-12');
   await userEvent.click(screen.getByRole('combobox', { name: '聚合维度' }));
   await userEvent.click(
-    screen.getByText('游戏项目（所有地区）', { selector: '.ant-select-item-option-content' }),
+    screen.getByText('游戏项目（合并地区）', { selector: '.ant-select-item-option-content' }),
   );
   await userEvent.click(screen.getByRole('button', { name: '按营业收入查看图表' }));
   expect(screen.getByRole('button', { name: '按营业收入查看图表' })).toBeInTheDocument();
@@ -619,21 +634,24 @@ it('selects a card to change chart/table metric while retaining exact values, bo
     );
   }
   renderApp(<CardsHarness />);
-  const card = await screen.findByRole('button', { name: '按营业成本查看图表' });
-  await userEvent.click(card);
-  expect(card).toHaveAttribute('aria-pressed', 'true');
-  expect(card).toHaveAccessibleDescription(/月环比：截止月对上月/);
-  expect(within(card).getByText(/同比/)).toBeInTheDocument();
-  expect(within(card).getByText(/环比/)).toBeInTheDocument();
+  await waitForAnalysisReady();
+  const card = () => screen.getByRole('button', { name: '按营业成本查看图表' });
+  await userEvent.click(card());
+  await waitForAnalysisReady();
+  expect(card()).toHaveAttribute('aria-pressed', 'true');
+  expect(card()).toHaveAccessibleDescription(/月环比：截止月对上月/);
+  expect(within(card()).getByText(/同比/)).toBeInTheDocument();
+  expect(within(card()).getByText(/环比/)).toBeInTheDocument();
   await userEvent.click(screen.getByText('等价表格'));
   const table = screen.getByRole('table', { name: '分析等价表格' });
   expect(within(table).getByText('40.01')).toBeInTheDocument();
   expect(within(table).queryByText('150.01')).not.toBeInTheDocument();
   await userEvent.click(within(table).getByRole('button', { name: '查看来源明细' }));
   expect(screen.getByLabelText('卡片下钻状态')).toHaveTextContent('"activeMetric":"cost"');
-  await userEvent.click(card);
-  expect(card).toHaveAttribute('aria-pressed', 'false');
-  expect(within(table).getByText('150.01')).toBeInTheDocument();
+  await userEvent.click(card());
+  await waitForAnalysisReady();
+  expect(card()).toHaveAttribute('aria-pressed', 'false');
+  expect(within(screen.getByRole('table', { name: '分析等价表格' })).getByText('150.01')).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: '期间趋势分析' })).not.toBeInTheDocument();
   expect(screen.queryByRole('combobox', { name: '个人视图' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '综合对比' })).not.toBeInTheDocument();

@@ -192,11 +192,22 @@ export function ImportWizard({
             <p className="small muted" style={{ marginTop: 10 }}>
               仅在模板允许时补充缺省分区信息；文件中的已有内容仍由服务端校验。
             </p>
+            {selectedTemplate?.id === 'revenue_cost-v1' && (
+              <Alert
+                type="info"
+                showIcon
+                style={{ marginBottom: 12 }}
+                title="支持收入成本标准模板或原始收入成本工作簿"
+                description="原始工作簿按已确认的主表字段识别，使用人民币元、基准账簿及表内汇率快照；不重复导入透视或披露页。缺公司编码等问题会逐行反馈，有阻断错误时整批不生效。"
+              />
+            )}
             <div className="upload-zone">
               <FileExcelOutlined aria-hidden />
               <div style={{ marginTop: 12, fontSize: 13 }}>选择 Excel 源文件</div>
               <div className="small muted" style={{ marginTop: 8 }}>
-                请保留模板中的所有字段与机器标识页
+                {selectedTemplate?.id === 'revenue_cost-v1'
+                  ? '标准模板保留机器标识页；原始工作簿保留主表完整字段与顺序'
+                  : '请保留模板中的所有字段与机器标识页'}
               </div>
               <Upload
                 aria-label="选择 Excel 文件"

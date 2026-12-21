@@ -36,6 +36,10 @@ const server = setupServer(
         sourceUnit: '元',
         value: values[metric],
         status: 'READY',
+        comparison:
+          query.comparison === 'previous-year'
+            ? { status: 'READY', value: '20.00', change: '20.00', changeRate: '100.00' }
+            : undefined,
       }));
     return HttpResponse.json({
       version: '自动图形合成数据',
@@ -58,6 +62,10 @@ const server = setupServer(
       breakdowns: rows('合成游戏甲'),
       table: rows('合成游戏甲'),
       sourceVersions: [{ dataset: 'revenue_cost', companyId: 'C001', partitionId: 'p', versionId: 'fixed' }],
+      comparisonSourceVersions: [
+        { dataset: 'revenue_cost', companyId: 'C001', partitionId: 'prior', versionId: 'previous' },
+      ],
+      comparisonScope: { periodFrom: '2024-12', periodTo: '2024-12' },
       ruleVersions: [],
     });
   }),
@@ -84,7 +92,7 @@ it('uses horizontal bars for revenue, cost and gross profit, retaining monthly a
           module: 'revenue',
           fields: [
             { key: 'period', label: '会计期间', type: 'period' },
-            { key: 'projectName', label: '游戏项目（所有地区）', type: 'string' },
+            { key: 'projectName', label: '游戏项目（合并地区）', type: 'string' },
           ],
         },
       ]}
@@ -94,12 +102,20 @@ it('uses horizontal bars for revenue, cost and gross profit, retaining monthly a
   await userEvent.click(screen.getByRole('combobox', { name: '分析结果指标' }));
   await userEvent.click(screen.getByText('营业成本', { selector: '.ant-select-item-option-content' }));
   expect(await screen.findByTestId('bar')).toBeInTheDocument();
+  const costPlot = plots.get(screen.getByRole('img', { name: /^营业成本 ·/ }))!;
+  expect(costPlot.config.data.map((point: { series: string }) => point.series)).toEqual(['本期', '上年同期']);
+  act(() => clickPlot(screen.getByRole('img', { name: /^营业成本 ·/ }), 1));
+  expect(drill.mock.calls.at(-1)?.[1]).toMatchObject({ periodFrom: '2024-12', versionIds: ['previous'] });
   act(() => clickPlot(screen.getByRole('img', { name: /^营业成本 ·/ }), 0));
   expect(drill.mock.calls.at(-1)?.[1].filters).toContainEqual({
     field: 'period',
     operator: 'eq',
     value: '2025-12',
   });
+  await userEvent.click(screen.getByRole('button', { name: '上年同期' }));
+  await waitForAnalysisReady();
+  const currentOnly = plots.get(screen.getByRole('img', { name: /^营业成本 ·/ }))!;
+  expect(currentOnly.config.data.map((point: { series: string }) => point.series)).toEqual(['本期']);
   await userEvent.click(screen.getByRole('button', { name: /重\s*置/ }));
   expect(await screen.findByTestId('combination')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: '按营业收入查看图表' }));
@@ -112,7 +128,7 @@ it('uses horizontal bars for revenue, cost and gross profit, retaining monthly a
   });
   await userEvent.click(screen.getByRole('combobox', { name: '聚合维度' }));
   await userEvent.click(
-    screen.getByText('游戏项目（所有地区）', { selector: '.ant-select-item-option-content' }),
+    screen.getByText('游戏项目（合并地区）', { selector: '.ant-select-item-option-content' }),
   );
   await userEvent.click(screen.getByRole('button', { name: '应用分析条件' }));
   await waitForAnalysisReady();

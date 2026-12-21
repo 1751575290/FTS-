@@ -21,6 +21,9 @@ export function PlotHarness(config: ColumnConfig) {
     const plot = instance.current;
     config.onReady?.({
       chart: {
+        getCoordinate: () => undefined,
+        getView: () => undefined,
+        getScale: () => undefined,
         on: (event: string, handler: (event: unknown) => void) => {
           const handlers = plot.handlers.get(event) || new Set();
           handlers.add(handler);

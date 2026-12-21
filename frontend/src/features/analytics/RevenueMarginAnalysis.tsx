@@ -27,13 +27,13 @@ export function RevenueMarginAnalysis({
   const rows = row ? [row] : all;
   const query = row && sourceQuery?.(row);
   const ready =
-    comparison === 'previous-year'
+    comparison === 'previous-year' || comparison === 'previous-period'
       ? rows.filter((row) => row.comparison?.status === 'READY' && row.comparison.change != null)
       : [];
   return (
-    <section className="revenue-loss-panel" aria-label="项目毛利变动分析">
+    <section className="revenue-margin-panel" aria-label="项目毛利变动分析">
       <div className="table-toolbar">
-        <h3>项目毛利率同比变动</h3>
+        <h3>项目毛利率{comparison === 'previous-period' ? '环比' : '同比'}变动</h3>
         <div className="table-toolbar-actions">
           <Select
             className="panel-select"
@@ -56,20 +56,22 @@ export function RevenueMarginAnalysis({
         </div>
       </div>
       <p className="small muted">
-        本期与上年同期比较，以百分点展示毛利率升降；正值为改善，负值为下降。异常阈值待配置。
+        本期与{comparison === 'previous-period' ? '上月同期' : '上年同期'}
+        比较，以百分点展示毛利率升降；正值为改善，负值为下降。
       </p>
-      {data.readiness.groupsTruncated || !ready.length ? (
+      {!ready.length ? (
         <Alert
           type="info"
           showIcon
           title="暂无可比的项目毛利率数据"
-          description="请选择完整期间；缺少上年同期、固定快照未指定可比版本或分组不完整时，不补零、不判定异常。"
+          description={`请选择完整期间；缺少${comparison === 'previous-period' ? '上月同期' : '上年同期'}、固定快照未指定可比版本或分组不完整时，不补零、不判定异常。`}
         />
       ) : (
         <AnalysisChart
           horizontal
           trend={false}
-          names={{ grossMargin: '毛利率同比变动' }}
+          names={{ grossMargin: comparison === 'previous-period' ? '毛利率环比变动' : '毛利率同比变动' }}
+          showValues
           rows={ready.map((row) => ({
             ...row,
             value: row.comparison!.change!,
@@ -96,10 +98,10 @@ export function RevenueMarginAnalysis({
           },
           { title: '本期毛利率（%）', align: 'right', render: (_, row) => formatDecimal(row.value) },
           {
-            title: '上年同期（%）',
+            title: comparison === 'previous-period' ? '上月同期（%）' : '上年同期（%）',
             align: 'right',
             render: (_, row) =>
-              comparison === 'previous-year' && row.comparison?.status === 'READY'
+              comparison !== 'none' && row.comparison?.status === 'READY'
                 ? formatDecimal(row.comparison.value)
                 : '暂无可比数据',
           },
@@ -107,7 +109,7 @@ export function RevenueMarginAnalysis({
             title: '变动（百分点）',
             align: 'right',
             render: (_, row) =>
-              comparison === 'previous-year' && row.comparison?.status === 'READY'
+              comparison !== 'none' && row.comparison?.status === 'READY'
                 ? formatDecimal(row.comparison.change)
                 : '—',
           },
@@ -118,7 +120,7 @@ export function RevenueMarginAnalysis({
                 <Button type="link" onClick={() => onDrill(row)}>
                   查看来源明细
                 </Button>
-                {comparison === 'previous-year' &&
+                {comparison !== 'none' &&
                   row.comparison?.status === 'READY' &&
                   !!data.comparisonSourceVersions?.length && (
                     <Button type="link" onClick={() => onDrill(row, true)}>

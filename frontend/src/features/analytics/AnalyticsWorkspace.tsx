@@ -67,10 +67,12 @@ export function AnalyticsWorkspace({
       : available.find((field) => field.key === 'period')?.key || available[0]?.key || '';
     const activeMetric =
       state.activeMetric || (state.applied.metricIds.length === 1 ? state.applied.metricIds[0] : 'all');
-    const comparison =
-      ['grossProfit', 'grossMargin'].includes(activeMetric) ||
-      (activeMetric === 'cost' && dimension === 'accountName')
-        ? 'previous-year'
+    const comparison = state.comparisonDisabled
+      ? 'none'
+      : ['revenue', 'cost', 'grossProfit', 'grossMargin'].includes(activeMetric)
+        ? state.applied.comparison === 'previous-period'
+          ? 'previous-period'
+          : 'previous-year'
         : state.applied.comparison;
     return {
       ...state,
@@ -79,6 +81,19 @@ export function AnalyticsWorkspace({
         metricIds,
         dimension,
         comparison,
+        dimensionSort:
+          state.applied.dimensionSort === 'none'
+            ? 'none'
+            : activeMetric === 'all' ||
+                (comparison === 'none' &&
+                  ['change', 'changeRate'].includes(state.applied.dimensionSort || ''))
+              ? 'value'
+              : state.applied.dimensionSort || 'value',
+        ...(state.applied.dimensionSort === 'none'
+          ? { dimensionOrder: undefined }
+          : activeMetric === 'all' && { dimensionOrder: 'desc' }),
+        dimensionSortMetric: activeMetric === 'all' ? 'revenue' : activeMetric,
+        ...(dimension !== 'projectName' && { expandedProjects: undefined }),
         ...(!state.applied.periodMode &&
           !state.applied.periodFrom &&
           !state.applied.periodTo &&
@@ -102,6 +117,7 @@ export function AnalyticsWorkspace({
       metricIds,
       dimension: dimensions.find((field) => field.key === 'period')?.key || dimensions[0]?.key || '',
       comparison: 'none',
+      ...(module === 'revenue' && { dimensionSort: 'value' as const, dimensionSortMetric: 'revenue' }),
       ...(module === 'revenue' &&
         !initialQuery?.periodFrom &&
         !initialQuery?.periodTo &&
@@ -115,6 +131,7 @@ export function AnalyticsWorkspace({
         mode: string;
         chartMode: string;
         activeMetric?: string;
+        comparisonDisabled?: boolean;
         preferenceVersion?: number;
       } | null;
       if (
@@ -133,7 +150,8 @@ export function AnalyticsWorkspace({
           ...stored,
           applied: {
             ...stored.applied,
-            ...(retireFilters && { currency: undefined, comparison: 'none' }),
+            ...(retireFilters && { currency: undefined }),
+            ...(retireFilters && (stored.preferenceVersion || 0) < 5 && { comparison: 'none' }),
             ...initialQuery,
           },
         });
@@ -150,6 +168,9 @@ export function AnalyticsWorkspace({
   const [stored] = useState(initial);
   const [draft, setDraft] = useState(stored.applied);
   const [applied, setApplied] = useState(stored.applied);
+  // Distinguish an explicit opt-out from the overview's initial "none" so the
+  // first card still defaults to last year, without undoing a user's cancellation.
+  const [comparisonDisabled, setComparisonDisabled] = useState(!!stored.comparisonDisabled);
   const [mode, setMode] = useState(stored.mode);
   const [resetRevision, setResetRevision] = useState(0);
   const [manualChartMode, setChartMode] = useState(stored.chartMode);
@@ -167,41 +188,64 @@ export function AnalyticsWorkspace({
   const restoredDimension = dimensionsFor(draft.metricIds).find((field) => field.key === draft.dimension);
   if (restoredDimension && !dimensions.some((field) => field.key === draft.dimension))
     dimensions.push(restoredDimension);
-  const comparisonFor = (metric: string, dimension: string) =>
-    metric === 'grossProfit' || metric === 'grossMargin' || (metric === 'cost' && dimension === 'accountName')
-      ? 'previous-year'
+  const comparisonFor = (metric: string, _dimension: string) =>
+    !comparisonDisabled && ['revenue', 'cost', 'grossProfit', 'grossMargin'].includes(metric)
+      ? applied.comparison === 'previous-period'
+        ? 'previous-period'
+        : 'previous-year'
       : 'none';
   const selectMetric = (metric: string) => {
     const available = dimensionsFor(applied.metricIds, metric);
     const projects = metric === 'grossProfit' || metric === 'grossMargin';
-    const dimension =
-      applied.dimension === 'none'
+    const chooseDimension = (value: string) =>
+      value === 'none'
         ? 'none'
-        : projects && !['projectName', 'projectRegion'].includes(applied.dimension)
-          ? available.find((field) => field.key === 'projectName')?.key || applied.dimension
-          : available.some((field) => field.key === applied.dimension)
-            ? applied.dimension
-            : available[0]?.key || applied.dimension;
-    const patch = { dimension, comparison: comparisonFor(metric, dimension) };
+        : projects && !['projectName', 'projectRegion'].includes(value)
+          ? available.find((field) => field.key === 'projectName')?.key || value
+          : available.some((field) => field.key === value)
+            ? value
+            : available[0]?.key || value;
+    const dimension = chooseDimension(applied.dimension);
+    const patch = {
+      dimension,
+      comparison: comparisonFor(metric, dimension),
+      dimensionSort:
+        applied.dimensionSort === 'none'
+          ? ('none' as const)
+          : metric === 'all'
+            ? ('value' as const)
+            : applied.dimensionSort || ('value' as const),
+      ...(applied.dimensionSort === 'none'
+        ? { dimensionOrder: undefined }
+        : metric === 'all' && { dimensionOrder: 'desc' as const }),
+      dimensionSortMetric: metric === 'all' ? 'revenue' : metric,
+      ...(dimension !== 'projectName' && { expandedProjects: undefined }),
+    };
     setActiveMetric(metric);
-    if (patch.dimension !== applied.dimension || patch.comparison !== applied.comparison) {
+    if (
+      patch.dimension !== applied.dimension ||
+      patch.comparison !== applied.comparison ||
+      patch.dimensionSort !== applied.dimensionSort ||
+      ('dimensionOrder' in patch && patch.dimensionOrder !== applied.dimensionOrder) ||
+      patch.dimensionSortMetric !== applied.dimensionSortMetric
+    ) {
       setApplied({ ...applied, ...patch });
-      setDraft({ ...draft, ...patch });
+      setDraft({ ...draft, ...patch, dimension: chooseDimension(draft.dimension) });
     }
   };
   useEffect(() => {
     try {
       sessionStorage.setItem(
         storageKey,
-        JSON.stringify({ applied, mode, chartMode, activeMetric, preferenceVersion: 4 }),
+        JSON.stringify({ applied, mode, chartMode, activeMetric, comparisonDisabled, preferenceVersion: 5 }),
       );
     } catch {
       /* In-memory navigation remains usable. */
     }
-  }, [storageKey, applied, mode, chartMode, activeMetric]);
+  }, [storageKey, applied, mode, chartMode, activeMetric, comparisonDisabled]);
   useEffect(() => {
-    onStateChange?.({ applied, mode, chartMode, activeMetric });
-  }, [applied, mode, chartMode, activeMetric, onStateChange]);
+    onStateChange?.({ applied, mode, chartMode, activeMetric, comparisonDisabled });
+  }, [applied, mode, chartMode, activeMetric, comparisonDisabled, onStateChange]);
   const result = useQuery({
     queryKey: ['analytics', module, applied],
     queryFn: ({ signal }) =>
@@ -245,11 +289,13 @@ export function AnalyticsWorkspace({
       .map((version) => version.versionId);
     if ((previous || !applied.releaseId) && !versionIds.length) return;
     const filters = [...applied.filters];
-    if (row && (field === 'projectRegion' || field === 'linkedCost')) {
+    if (row && (row.dimensionFilters?.length || field === 'projectRegion' || field === 'linkedCost')) {
       if (
         !row.dimensionFilters?.length ||
         row.dimensionFilters.some(
-          (filter) => !dataset.fields?.some((candidate) => candidate.key === filter.field),
+          (filter) =>
+            !(datasetId === 'revenue_cost' && ['projectGroup', 'projectCode'].includes(filter.field)) &&
+            !dataset.fields?.some((candidate) => candidate.key === filter.field),
         )
       )
         return;
@@ -296,7 +342,7 @@ export function AnalyticsWorkspace({
     forCard = false,
   ) => {
     const query = sourceQuery(datasetId, row, field, previous, forCard);
-    if (query) onDrilldown(datasetId, query, { applied, mode, chartMode, activeMetric });
+    if (query) onDrilldown(datasetId, query, { applied, mode, chartMode, activeMetric, comparisonDisabled });
   };
   const exportOptions = datasets
     .filter((dataset) => dataset.module === module)
@@ -322,6 +368,7 @@ export function AnalyticsWorkspace({
       dimension: available.some((field) => field.key === query.dimension)
         ? query.dimension
         : available.find((field) => field.key === 'period')?.key || available[0]?.key || '',
+      ...(query.dimension !== 'projectName' && { expandedProjects: undefined }),
     });
   };
   const restore = (configuration: Record<string, unknown>) => {
@@ -343,6 +390,7 @@ export function AnalyticsWorkspace({
     };
     setDraft(restored);
     setApplied(restored);
+    setComparisonDisabled(restored.comparison === 'none');
     setMode(preferences.mode === 'table' ? 'table' : 'chart');
     setChartMode(preferences.chartMode === 'trend' ? 'trend' : 'breakdown');
     setActiveMetric(
@@ -383,11 +431,14 @@ export function AnalyticsWorkspace({
       comparison: 'none',
       ...(module === 'revenue' && {
         periodMode: fixedScope ? ('selected' as const) : ('latest-year' as const),
+        dimensionSort: 'value',
+        dimensionSortMetric: 'revenue',
       }),
     };
     setDraft(next);
     setApplied(next);
     setActiveMetric('all');
+    setComparisonDisabled(false);
     setResetRevision((revision) => revision + 1);
   };
   const { metricIds, dimension, comparison, asOfDate, ...query } = applied;
@@ -463,13 +514,16 @@ export function AnalyticsWorkspace({
                   ...filterDraft,
                   periodMode: 'selected' as const,
                   comparison: comparisonFor(activeMetric, filterDraft.dimension),
+                  ...(filterDraft.dimension !== 'projectName' && { expandedProjects: undefined }),
                 }
               : { ...draft };
           setDraft(next);
           setApplied(next);
         }}
         onReset={reset}
-        amountOrder={module === 'revenue' && ['revenue', 'cost'].includes(activeMetric)}
+        amountOrder={
+          module === 'revenue' && ['revenue', 'cost', 'grossProfit', 'grossMargin'].includes(activeMetric)
+        }
       />
       {module === 'revenue' &&
         data &&
@@ -531,7 +585,36 @@ export function AnalyticsWorkspace({
             exportOptions={exportOptions}
             activeMetric={module === 'revenue' ? activeMetric : 'all'}
             onMetricSelect={module === 'revenue' ? selectMetric : undefined}
+            onComparisonChange={(comparison) => {
+              setComparisonDisabled(comparison === 'none');
+              const update = (query: AnalyticsQuery) => ({
+                ...query,
+                comparison,
+                ...(comparison === 'none' &&
+                  ['change', 'changeRate'].includes(query.dimensionSort || '') && {
+                    dimensionSort: 'value' as const,
+                  }),
+              });
+              setApplied(update(applied));
+              setDraft(update(draft));
+            }}
+            onProjectsChange={(expandedProjects) => {
+              setApplied({ ...applied, expandedProjects });
+              setDraft({
+                ...draft,
+                expandedProjects: draft.dimension === 'projectName' ? expandedProjects : undefined,
+              });
+            }}
             sourceQuery={(row) => sourceQuery('revenue_cost', row)}
+            onCostSource={(query) =>
+              onDrilldown('revenue_cost', query, {
+                applied,
+                mode,
+                chartMode,
+                activeMetric,
+                comparisonDisabled,
+              })
+            }
           />
           {module !== 'revenue' && data && <AnalysisEvidence data={data} />}
         </>

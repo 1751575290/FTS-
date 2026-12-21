@@ -34,6 +34,9 @@ export function AnalyticsFilters({
     ...(module === 'revenue' && { 'previous-period': '环比 · 月环比' }),
   };
   const patch = (value: Partial<AnalyticsQuery>) => onChange({ ...draft, ...value });
+  const comparisonName = draft.comparison === 'previous-period' ? '环比' : '同比';
+  const sortingCancelled = draft.dimensionSort === 'none';
+  const cancelSorting = () => patch({ dimensionSort: 'none', dimensionOrder: undefined });
   return (
     <section className="surface analysis-filter-strip">
       <form
@@ -98,16 +101,82 @@ export function AnalyticsFilters({
           </label>
           {amountOrder && (
             <label className="filter-field">
-              金额排序
+              排序依据
               <Select
-                aria-label="金额排序"
-                value={draft.dimensionOrder || 'desc'}
+                aria-label="排序依据"
+                value={sortingCancelled ? undefined : draft.dimensionSort || 'value'}
+                placeholder="不排序"
+                allowClear={{ clearIcon: <CloseCircleOutlined aria-label="取消排序依据" /> }}
                 disabled={draft.dimension === 'period' || draft.dimension === 'none'}
                 options={[
-                  { value: 'desc', label: '金额从大到小' },
-                  { value: 'asc', label: '金额从小到大' },
+                  { value: 'none', label: '不排序' },
+                  {
+                    value: 'value',
+                    label: draft.dimensionSortMetric === 'grossMargin' ? '本期毛利率' : '本期金额',
+                  },
+                  {
+                    value: 'change',
+                    disabled: draft.comparison === 'none',
+                    label:
+                      draft.dimensionSortMetric === 'grossMargin'
+                        ? `${comparisonName}变动（百分点）`
+                        : `${comparisonName}变动额`,
+                  },
+                  {
+                    value: 'changeRate',
+                    label: `${comparisonName}变动率`,
+                    disabled: draft.comparison === 'none',
+                  },
+                  { value: 'dimension', label: '名称' },
                 ]}
-                onChange={(dimensionOrder) => patch({ dimensionOrder })}
+                onChange={(dimensionSort) =>
+                  !dimensionSort || dimensionSort === 'none'
+                    ? cancelSorting()
+                    : patch({ dimensionSort, dimensionOrder: draft.dimensionOrder || 'desc' })
+                }
+                onSelect={(dimensionSort) => {
+                  if (dimensionSort === (draft.dimensionSort || 'value')) cancelSorting();
+                }}
+              />
+            </label>
+          )}
+          {amountOrder && (
+            <label className="filter-field">
+              排序方向
+              <Select
+                aria-label="金额排序"
+                value={sortingCancelled ? undefined : draft.dimensionOrder || 'desc'}
+                placeholder="不排序"
+                allowClear={{ clearIcon: <CloseCircleOutlined aria-label="取消排序方向" /> }}
+                disabled={sortingCancelled || draft.dimension === 'period' || draft.dimension === 'none'}
+                options={[
+                  {
+                    value: 'desc',
+                    label:
+                      draft.dimensionSort === 'dimension'
+                        ? '名称降序'
+                        : draft.dimensionSort === 'change' || draft.dimensionSort === 'changeRate'
+                          ? '变动从大到小'
+                          : draft.dimensionSortMetric === 'grossMargin'
+                            ? '毛利率从大到小'
+                            : '金额从大到小',
+                  },
+                  {
+                    value: 'asc',
+                    label:
+                      draft.dimensionSort === 'dimension'
+                        ? '名称升序'
+                        : draft.dimensionSort === 'change' || draft.dimensionSort === 'changeRate'
+                          ? '变动从小到大'
+                          : draft.dimensionSortMetric === 'grossMargin'
+                            ? '毛利率从小到大'
+                            : '金额从小到大',
+                  },
+                ]}
+                onChange={(dimensionOrder) => (dimensionOrder ? patch({ dimensionOrder }) : cancelSorting())}
+                onSelect={(dimensionOrder) => {
+                  if (dimensionOrder === (draft.dimensionOrder || 'desc')) cancelSorting();
+                }}
               />
             </label>
           )}

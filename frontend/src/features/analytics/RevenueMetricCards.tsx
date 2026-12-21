@@ -1,21 +1,64 @@
-import { Button, Tag, Tooltip } from 'antd';
+import { Button, Tag, Tooltip, theme } from 'antd';
+import { ArrowDownOutlined, ArrowUpOutlined } from '@ant-design/icons';
 import { useId } from 'react';
 import type { Dataset } from '../../api/types';
-import { formatDecimal } from '../../components/format';
+import { formatDecimal, formatPercentage } from '../../components/format';
 import { metricNames, statusLabels, type AnalyticsResult, type MetricComparison } from './analyticsTypes';
 import { revenuePeriodLabel } from './revenuePeriodLabel';
 
-function comparisonText(comparison: MetricComparison | undefined, ratio: boolean) {
+function signedDecimal(value: string | null | undefined, percentage = false) {
+  if (value == null) return '—';
+  return `${!value.startsWith('-') && /[1-9]/.test(value) ? '+' : ''}${percentage ? formatPercentage(value) : formatDecimal(value)}`;
+}
+function ComparisonChange({
+  comparison,
+  ratio,
+  unit,
+}: {
+  comparison: MetricComparison | undefined;
+  ratio: boolean;
+  unit: string | null;
+}) {
+  const { token } = theme.useToken();
   if (!comparison || comparison.status !== 'READY') return comparison?.reason || '缺少可比数据';
-  if (ratio) return `${formatDecimal(comparison.change)} 个百分点`;
-  return comparison.changeRate == null
-    ? '基期为零，变动率未定义'
-    : `${formatDecimal(comparison.changeRate)}%`;
+  if (comparison.change == null) return '缺少可比数据';
+  const direction = !/[1-9]/.test(comparison.change) ? 0 : comparison.change.startsWith('-') ? -1 : 1;
+  return (
+    <span
+      className="revenue-change-direction"
+      style={{
+        color:
+          direction > 0
+            ? token.colorSuccessText
+            : direction < 0
+              ? token.colorErrorText
+              : token.colorTextSecondary,
+      }}
+    >
+      {direction > 0 && <ArrowUpOutlined aria-label="上升" />}
+      {direction < 0 && <ArrowDownOutlined aria-label="下降" />}
+      {ratio ? (
+        <span>{signedDecimal(comparison.change, true)}%</span>
+      ) : (
+        <span className="revenue-change-values">
+          <span>
+            {signedDecimal(comparison.change)} {unit || ''}
+          </span>
+          <span>
+            {comparison.changeRate == null
+              ? '基期为零，变动率未定义'
+              : `${signedDecimal(comparison.changeRate, true)}%`}
+          </span>
+        </span>
+      )}
+    </span>
+  );
 }
 function comparisonDescription(mode: string, comparison: MetricComparison | undefined, unit: string | null) {
   const label = mode === 'previous-year' ? '同比：上年同期' : '月环比：截止月对上月';
   if (!comparison?.periodFrom) return `${label}；${comparison?.reason || '缺少可比数据'}`;
-  return `${label}；本期 ${comparison.currentPeriodFrom || '未指定'} ～ ${comparison.currentPeriodTo || '未指定'}，${formatDecimal(comparison.currentValue)}；基期 ${comparison.periodFrom} ～ ${comparison.periodTo}，${formatDecimal(comparison.value)} ${unit || ''}`;
+  const format = unit === '%' ? formatPercentage : formatDecimal;
+  return `${label}；本期 ${comparison.currentPeriodFrom || '未指定'} ～ ${comparison.currentPeriodTo || '未指定'}，${format(comparison.currentValue)}；基期 ${comparison.periodFrom} ～ ${comparison.periodTo}，${format(comparison.value)} ${unit || ''}`;
 }
 
 export function RevenueMetricCards({
@@ -58,7 +101,7 @@ export function RevenueMetricCards({
               </span>
               <span className="small muted">{revenuePeriodLabel(data?.metricScope || data?.scope)}</span>
               <span className="metric-value compact numeric">
-                {formatDecimal(metric.value)}
+                {metric.unit === '%' ? formatPercentage(metric.value) : formatDecimal(metric.value)}
                 <span className="revenue-metric-unit">
                   {metric.currency || '—'} · {metric.unit || '单位待确认'}
                 </span>
@@ -66,7 +109,8 @@ export function RevenueMetricCards({
               {metric.value === null &&
                 metric.groups.map((group, index) => (
                   <span className="small numeric" key={index}>
-                    {group.currency || '—'} · {group.unit || '—'}：{formatDecimal(group.value)}
+                    {group.currency || '—'} · {group.unit || '—'}：
+                    {group.unit === '%' ? formatPercentage(group.value) : formatDecimal(group.value)}
                   </span>
                 ))}
               {(
@@ -83,7 +127,11 @@ export function RevenueMetricCards({
                     title={comparisonDescription(mode, comparison, metric.unit)}
                   >
                     <span>{label}</span>
-                    <span>{comparisonText(comparison, metric.key === 'grossMargin')}</span>
+                    <ComparisonChange
+                      comparison={comparison}
+                      ratio={metric.key === 'grossMargin'}
+                      unit={metric.unit}
+                    />
                   </span>
                 );
               })}

@@ -188,7 +188,14 @@ export function DataBrowser({
                 })
               }
             >
-              {datasetFields.find((field) => field.key === filter.field)?.label || filter.field}{' '}
+              {datasetFields.find((field) => field.key === filter.field)?.label ||
+                (
+                  { projectGroup: '游戏项目编码（前5位）', projectCode: '地区项目编码' } as Record<
+                    string,
+                    string
+                  >
+                )[filter.field] ||
+                filter.field}{' '}
               {filter.operator} {filter.value === null ? '空值' : String(filter.value)}
             </Tag>
           ))}
@@ -281,6 +288,7 @@ export function DataBrowser({
             dataSource={result.data?.items || []}
             locale={{ emptyText: <EmptyState /> }}
             scroll={{ x: 'max-content' }}
+            sticky={{ offsetHeader: 44, offsetScroll: 0 }}
             pagination={{
               current: state.page,
               pageSize: state.pageSize,
