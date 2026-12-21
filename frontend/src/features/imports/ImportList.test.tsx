@@ -1,10 +1,10 @@
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
-import { fireEvent, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { ImportList } from './ImportList';
-import { renderApp } from '../../test/render';
+import { renderApp, setDateField } from '../../test/render';
 const server = setupServer(
   http.get('http://localhost:3000/api/imports', ({ request }) =>
     HttpResponse.json({
@@ -42,7 +42,7 @@ afterAll(() => server.close());
 it('queries the server only after applying an import period filter', async () => {
   renderApp(<ImportList />);
   expect(await screen.findByText('synthetic-all.xlsx')).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('期间'), { target: { value: '2025-12' } });
+  await setDateField('期间', '2025-12');
   expect(screen.getByText('synthetic-all.xlsx')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: '查询批次' }));
   expect(await screen.findByText('synthetic-2025.xlsx')).toBeInTheDocument();

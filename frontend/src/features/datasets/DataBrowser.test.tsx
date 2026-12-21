@@ -8,6 +8,7 @@ import { renderApp } from '../../test/render';
 import { clearCsrf } from '../../api/client';
 import type { DataQuery } from '../../api/types';
 const server = setupServer(
+  http.get('*/api/imports', () => HttpResponse.json({ items: [], total: 0, page: 1, pageSize: 50 })),
   http.get('http://localhost:3000/api/auth/csrf', () =>
     HttpResponse.json({ token: 'test', headerName: 'X-CSRF-TOKEN' }),
   ),
@@ -21,6 +22,65 @@ afterEach(() => {
   clearCsrf();
 });
 afterAll(() => server.close());
+it('opens investment projects in same-page tabs, distinguishes missing reports from zero and preserves detail scope', async () => {
+  const queries: DataQuery[] = [];
+  const fields = [
+    { key: 'investeeName', label: '被投企业', type: 'string' },
+    { key: 'carryingValue', label: '账面价值', type: 'decimal' },
+    { key: 'financial1Revenue', label: '第一期间营业收入', type: 'decimal' },
+  ];
+  server.use(
+    http.post('*/api/datasets/investment_position/query', async ({ request }) => {
+      queries.push((await request.json()) as DataQuery);
+      return HttpResponse.json({
+        items: ['甲', '乙'].map((name, i) => ({
+          id: `project-${i}`,
+          batchId: 'b',
+          sheet: '数据',
+          row: i + 2,
+          values: { investeeName: `合成项目${name}`, carryingValue: '10.01' },
+        })),
+        total: 2,
+        page: 1,
+        pageSize: 50,
+        columns: fields,
+        totals: {},
+        version: 'pinned',
+        readiness: { status: 'READY' },
+      });
+    }),
+    http.get('*/api/datasets/investment_position/rows/:id/lineage', ({ params }) =>
+      HttpResponse.json({
+        batchId: 'b',
+        normalizedValues: {
+          investeeName: params.id === 'project-0' ? '合成项目甲' : '合成项目乙',
+          carryingValue: '9007199254740993.01',
+          financial1Revenue: params.id === 'project-0' ? null : '0',
+        },
+      }),
+    ),
+  );
+  renderApp(
+    <DataBrowser
+      datasetId="investment_position"
+      module="investment"
+      fields={fields}
+      initialQuery={{ companyIds: ['C001'], versionIds: ['fixed-source'] }}
+    />,
+  );
+  await screen.findByText('合成项目甲');
+  await userEvent.click(screen.getAllByRole('button', { name: '项目详情' })[0]);
+  const panel = await screen.findByRole('region', { name: '投资项目详情' });
+  expect(await within(panel).findByText('未提供')).toBeInTheDocument();
+  expect(within(panel).getByText('9,007,199,254,740,993.01')).toBeInTheDocument();
+  await userEvent.click(screen.getAllByRole('button', { name: '项目详情' })[1]);
+  expect(await within(panel).findByText('0.00')).toBeInTheDocument();
+  expect(within(panel).getAllByRole('tab')).toHaveLength(2);
+  await userEvent.click(within(panel).getByRole('tab', { name: /合成项目甲/ }));
+  expect(await within(panel).findByText('未提供')).toBeInTheDocument();
+  expect(queries).toHaveLength(1);
+  expect(queries[0]).toMatchObject({ companyIds: ['C001'], versionIds: ['fixed-source'] });
+});
 
 it.each([{ versionIds: [] }, { releaseId: 'R1', versionIds: ['pinned-subset'] }])(
   'restores saved version constraints without widening row or export requests: %j',

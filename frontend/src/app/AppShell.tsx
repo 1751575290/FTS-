@@ -1,44 +1,43 @@
-import { Avatar, Button, Dropdown, Tooltip } from 'antd';
+import { Avatar, Breadcrumb, Button, Dropdown, Menu, Tag, Tooltip } from 'antd';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import {
   ApartmentOutlined,
   AuditOutlined,
   BankOutlined,
   BarChartOutlined,
   BookOutlined,
-  CalendarOutlined,
   DatabaseOutlined,
   FileProtectOutlined,
+  FileSearchOutlined,
+  FileSyncOutlined,
   FundOutlined,
-  ImportOutlined,
   LogoutOutlined,
   SafetyOutlined,
   SettingOutlined,
   TableOutlined,
   TeamOutlined,
 } from '@ant-design/icons';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, clearCsrf } from '../api/client';
-import { ErrorState } from '../components/States';
-import { canManageUsers, canReadAudit } from '../features/admin/adminTypes';
+import { ErrorState, LoadingState } from '../components/States';
 import { hasModule, useUser } from '../features/auth/session';
+import { firstSettingsPath, matchSettingsPage, settingsPages } from './settingsNavigation';
+import { WorkspacePageState, useWorkspacePageState } from './WorkspacePageState';
+import { taxReports, taxSections } from '../features/prototypes/taxReports';
+
+const TransferDialog = lazy(() =>
+  import('../features/transfers/TransferDialog').then((module) => ({ default: module.TransferDialog })),
+);
 
 const groups = [
   {
     label: '财务工作区',
     items: [
-      { path: '/revenue', module: 'revenue', label: '收入与成本', icon: <BarChartOutlined /> },
-      { path: '/expense', module: 'expense', label: '费用分析', icon: <TableOutlined /> },
-      { path: '/investment', module: 'investment', label: '投资与基金', icon: <FundOutlined /> },
-      { path: '/releases', module: 'releases', label: '月度发布', icon: <CalendarOutlined /> },
-    ],
-  },
-  {
-    label: '数据管理',
-    items: [
-      { path: '/imports', module: 'imports', label: '导入中心', icon: <ImportOutlined /> },
-      { path: '/templates', module: 'imports', label: '标准模板库', icon: <BookOutlined /> },
-      { path: '/master', module: 'master', label: '主数据管理', icon: <DatabaseOutlined /> },
+      { path: '/revenue', module: 'revenue', label: '收入、成本、毛利', icon: <BarChartOutlined /> },
+      { path: '/expense', module: 'expense', label: '费用管理', icon: <TableOutlined /> },
+      { path: '/investment', module: 'investment', label: '投资管理', icon: <FundOutlined /> },
+      { path: '/tax', module: 'tax', label: '税务管理', icon: <FileProtectOutlined /> },
     ],
   },
   {
@@ -59,32 +58,65 @@ const groups = [
         icon: <AuditOutlined />,
         prototype: true,
       },
-      { path: '/tax', module: 'tax', label: '税务管理', icon: <FileProtectOutlined />, prototype: true },
       { path: '/risk', module: 'risk', label: 'AI 风险预警', icon: <SafetyOutlined />, prototype: true },
     ],
   },
-  {
-    label: '系统',
-    items: [
-      { path: '/admin', module: 'admin', label: '用户与权限', icon: <TeamOutlined /> },
-      { path: '/audit', module: 'admin', label: '操作审计', icon: <SettingOutlined /> },
-    ],
-  },
 ];
+const navigationItems = groups.flatMap((group) =>
+  group.items.map((item) => ({ ...item, key: `${group.label}:${item.path}` })),
+);
 const roleNames: Record<string, string> = {
   ADMIN: '系统管理员',
   MAINTAINER: '数据维护员',
   REVIEWER: '审核发布员',
   VIEWER: '只读查看员',
 };
+const settingsIcons: Record<string, React.ReactNode> = {
+  '/templates': <BookOutlined />,
+  '/master': <DatabaseOutlined />,
+  '/admin': <TeamOutlined />,
+  '/audit': <FileSearchOutlined />,
+};
 export function AppShell() {
+  const user = useUser();
+  return (
+    <WorkspacePageState key={user.id} userId={user.id}>
+      <WorkspaceShell />
+    </WorkspacePageState>
+  );
+}
+function WorkspaceShell() {
+  const { recall } = useWorkspacePageState();
   const user = useUser();
   const client = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
-  const selected = groups
-    .flatMap((group) => group.items)
-    .find((item) => location.pathname.startsWith(item.path));
+  const [transferOpen, setTransferOpen] = useState(false);
+  const settingsPage = matchSettingsPage(location.pathname);
+  const inSettings = !!settingsPage || location.pathname === '/settings';
+  const settingsAllowed = !!firstSettingsPath(user);
+  const [openKeys, setOpenKeys] = useState<string[]>(inSettings ? ['/settings'] : []);
+  useEffect(() => {
+    if (inSettings) setOpenKeys((keys) => (keys.includes('/settings') ? keys : [...keys, '/settings']));
+  }, [inSettings, location.pathname]);
+  const selectedItems = navigationItems.filter((item) => location.pathname.startsWith(item.path));
+  const selected = selectedItems[0];
+  const pages = [
+    ...navigationItems
+      .filter((item) => hasModule(user, item.module))
+      .map(({ path, label }) => ({ path, label })),
+    ...settingsPages.filter((page) => page.allowed(user)).map(({ path, label }) => ({ path, label })),
+  ];
+  const params = new URLSearchParams(location.search);
+  const view = params.get('tab');
+  const financial = ['revenue', 'expense', 'investment'].includes(selected?.module || '');
+  const tax = selected?.module === 'tax';
+  const taxSection =
+    taxSections.find((item) => item.key === params.get('section')) ||
+    taxSections.find(
+      (item) => item.key === taxReports.find((report) => report.key === params.get('report'))?.section,
+    ) ||
+    taxSections[1];
   const logout = useMutation({
     mutationFn: () => api<void>('/auth/logout', { method: 'POST' }),
     onSuccess: () => {
@@ -104,37 +136,75 @@ export function AppShell() {
           </div>
         </div>
         <nav className="nav-scroll" aria-label="主导航">
-          {groups.map((group) => (
-            <div key={group.label}>
-              <div className="nav-section">{group.label}</div>
-              {group.items.map((item) =>
-                (
-                  item.path === '/admin'
-                    ? canManageUsers(user)
-                    : item.path === '/audit'
-                      ? canReadAudit(user)
-                      : hasModule(user, item.module)
-                ) ? (
-                  <NavLink
-                    key={item.path}
-                    to={item.path}
-                    className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
-                  >
-                    {item.icon}
-                    <span>{item.label}</span>
-                    {'prototype' in item && item.prototype && <span className="nav-prototype">原型</span>}
-                  </NavLink>
-                ) : (
-                  <Tooltip key={item.path} title="当前账号未取得此模块权限" placement="right">
-                    <span className="nav-link disabled" aria-disabled="true">
-                      {item.icon}
-                      <span>{item.label}</span>
-                    </span>
-                  </Tooltip>
-                ),
-              )}
-            </div>
-          ))}
+          <Menu
+            mode="inline"
+            theme="dark"
+            selectedKeys={settingsPage ? [settingsPage.path] : selectedItems.map((item) => item.key)}
+            openKeys={openKeys}
+            onOpenChange={setOpenKeys}
+            inlineIndent={14}
+            onClick={({ key, domEvent }) => {
+              // Links own pointer/new-tab navigation; Menu owns keyboard activation.
+              if (!(domEvent.target instanceof Element && domEvent.target.closest('a'))) {
+                const path = navigationItems.find((item) => item.key === key)?.path || key;
+                const snapshot = recall(path);
+                navigate(snapshot?.href || path, { state: snapshot?.state });
+              }
+            }}
+            items={[
+              ...groups.map((group) => ({
+                key: group.label,
+                type: 'group' as const,
+                label: group.label,
+                children: group.items.map((item) => {
+                  const authorized = hasModule(user, item.module);
+                  return {
+                    key: `${group.label}:${item.path}`,
+                    icon: item.icon,
+                    disabled: !authorized,
+                    label: authorized ? (
+                      <NavLink
+                        to={recall(item.path)?.href || item.path}
+                        state={recall(item.path)?.state}
+                        className="nav-item-label"
+                      >
+                        <span>{item.label}</span>
+                        {'prototype' in item && item.prototype && <Tag className="nav-prototype">Demo</Tag>}
+                      </NavLink>
+                    ) : (
+                      <Tooltip title="当前账号未取得此模块权限" placement="right">
+                        <span aria-disabled="true">{item.label}</span>
+                      </Tooltip>
+                    ),
+                  };
+                }),
+              })),
+              {
+                key: '/settings',
+                icon: <SettingOutlined />,
+                disabled: !settingsAllowed,
+                label: '系统设置',
+                children: settingsPages.map((page) => ({
+                  key: page.path,
+                  icon: settingsIcons[page.path],
+                  disabled: !page.allowed(user),
+                  label: page.allowed(user) ? (
+                    <NavLink
+                      to={recall(page.path)?.href || page.path}
+                      state={recall(page.path)?.state}
+                      className="nav-item-label"
+                    >
+                      {page.label}
+                    </NavLink>
+                  ) : (
+                    <Tooltip title="当前账号未取得此功能权限" placement="right">
+                      <span aria-disabled="true">{page.label}</span>
+                    </Tooltip>
+                  ),
+                })),
+              },
+            ]}
+          />
         </nav>
         <div className="sidebar-bottom">
           <span>内部财务工作台</span>
@@ -142,16 +212,53 @@ export function AppShell() {
         </div>
       </aside>
       <div className="workspace">
-        <header className="topbar">
-          <div className="topbar-location">
-            <span>工作台</span>
-            <span>/</span>
-            <strong>{selected?.label || '财务数据'}</strong>
-          </div>
+        <header className="topbar" aria-label="工作台顶部">
+          <nav aria-label="当前位置">
+            <Breadcrumb
+              className="topbar-location"
+              items={[
+                { title: <Link to={pages[0]?.path || location.pathname}>工作台</Link> },
+                ...(inSettings
+                  ? [{ title: '系统设置' }, ...(settingsPage ? [{ title: settingsPage.label }] : [])]
+                  : [
+                      {
+                        title: selected ? (
+                          <Link to={selected.path}>{selected.label}</Link>
+                        ) : location.pathname.startsWith('/releases') ? (
+                          '月度发布'
+                        ) : location.pathname.startsWith('/imports') ? (
+                          '导入记录'
+                        ) : location.pathname.startsWith('/exports') ? (
+                          '导出记录'
+                        ) : (
+                          '财务数据'
+                        ),
+                      },
+                    ]),
+                ...(financial || tax
+                  ? [
+                      {
+                        title: view === 'data' ? '数据明细' : view === 'timeline' ? '事项时间线' : '仪表盘',
+                      },
+                    ]
+                  : []),
+                ...(tax ? [{ title: taxSection.label }] : []),
+              ]}
+            />
+          </nav>
           <div className="topbar-user">
+            <Tooltip title="导入导出记录">
+              <Button
+                type="text"
+                onClick={() => setTransferOpen(true)}
+                aria-label="导入导出"
+                icon={<FileSyncOutlined aria-hidden />}
+              />
+            </Tooltip>
+            <span className="topbar-separator" />
             <span className="muted small">公司范围 {user.companyIds.length}</span>
             <span className="topbar-separator" />
-            <Avatar size={29} style={{ background: '#edf0fa', color: '#6a7ac9', fontSize: 12 }}>
+            <Avatar size={29} className="user-avatar">
               {user.displayName.slice(0, 1)}
             </Avatar>
             <div>
@@ -184,6 +291,9 @@ export function AppShell() {
           <Outlet />
         </main>
       </div>
+      <Suspense fallback={<LoadingState />}>
+        {transferOpen && <TransferDialog onClose={() => setTransferOpen(false)} />}
+      </Suspense>
     </div>
   );
 }

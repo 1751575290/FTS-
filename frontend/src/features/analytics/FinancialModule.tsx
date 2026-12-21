@@ -4,16 +4,18 @@ import { useQuery } from '@tanstack/react-query';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { api } from '../../api/client';
 import type { DataQuery, Dataset } from '../../api/types';
-import { ErrorState, LoadingState } from '../../components/States';
+import { ErrorState, LoadingState, PageHeader } from '../../components/States';
 import { DatasetModule } from '../datasets/DatasetModule';
 import { AnalyticsWorkspace } from './AnalyticsWorkspace';
 import type { AnalyticsState } from './analyticsTypes';
 import { useUser } from '../auth/session';
 import { ModuleImportActions } from '../imports/ModuleImportActions';
+import { useWorkspacePageState } from '../../app/WorkspacePageState';
 export function FinancialModule({ module }: { module: string }) {
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const user = useUser();
+  const { remember } = useWorkspacePageState();
   const origin = (
     location.state as { analysis?: { module: string; userId: string; snapshot: AnalyticsState } } | null
   )?.analysis;
@@ -22,8 +24,20 @@ export function FinancialModule({ module }: { module: string }) {
   const rememberAnalysis = useCallback(
     (snapshot: AnalyticsState) => {
       latestAnalysis.current = { locationKey: location.key, snapshot };
+      const next = new URLSearchParams(location.search);
+      for (const key of ['releaseId', 'companyId', 'period']) next.delete(key);
+      if (snapshot.applied.releaseId) {
+        next.set('releaseId', snapshot.applied.releaseId);
+        if (snapshot.applied.companyIds.length === 1) next.set('companyId', snapshot.applied.companyIds[0]);
+        if (snapshot.applied.periodFrom === snapshot.applied.periodTo && snapshot.applied.periodFrom)
+          next.set('period', snapshot.applied.periodFrom);
+      }
+      remember(location.pathname, {
+        href: `${location.pathname}?${next}`,
+        state: { analysis: { module, userId: user.id, snapshot } },
+      });
     },
-    [location.key],
+    [location.key, location.pathname, location.search, module, user.id, remember],
   );
   const catalog = useQuery({
     queryKey: ['datasets'],
@@ -100,40 +114,51 @@ export function FinancialModule({ module }: { module: string }) {
   const moduleDatasets = (catalog.data || []).filter((dataset) => dataset.module === module);
   const selectedDataset =
     moduleDatasets.find((dataset) => dataset.id === params.get('dataset')) || moduleDatasets[0];
+  const navigation = (
+    <Tabs
+      activeKey={dataTab ? 'data' : 'analysis'}
+      onChange={switchTab}
+      items={[
+        { key: 'analysis', label: '仪表盘' },
+        { key: 'data', label: '数据明细' },
+      ]}
+      tabBarExtraContent={
+        <Space>
+          {dataTab && params.has('query') ? (
+            <Button onClick={() => switchTab('analysis')}>返回原分析</Button>
+          ) : release && dataTab ? (
+            <Button onClick={() => setParams({ tab: dataTab ? 'data' : 'analysis' })}>退出发布快照</Button>
+          ) : undefined}
+          <ModuleImportActions module={module} dataset={dataTab ? selectedDataset?.id : undefined} />
+        </Space>
+      }
+    />
+  );
   return (
     <>
-      <Tabs
-        activeKey={dataTab ? 'data' : 'analysis'}
-        onChange={switchTab}
-        items={[
-          { key: 'analysis', label: '分析工作台' },
-          { key: 'data', label: '数据明细' },
-        ]}
-        tabBarExtraContent={
-          <Space>
-            {dataTab && params.has('query') ? (
-              <Button onClick={() => switchTab('analysis')}>返回原分析</Button>
-            ) : release && dataTab ? (
-              <Button onClick={() => setParams({ tab: dataTab ? 'data' : 'analysis' })}>退出发布快照</Button>
-            ) : undefined}
-            <ModuleImportActions module={module} dataset={dataTab ? selectedDataset?.id : undefined} />
-          </Space>
-        }
-      />
       {invalid ? (
-        <Alert
-          type="error"
-          showIcon
-          title="下钻链接中的查询条件无效"
-          description="请返回分析页重新选择来源，不会自动扩大数据范围。"
-          action={<Button onClick={() => switchTab('analysis')}>返回分析</Button>}
-        />
+        <>
+          <PageHeader title="财务分析" />
+          {navigation}
+          <Alert
+            type="error"
+            showIcon
+            title="下钻链接中的查询条件无效"
+            description="请返回分析页重新选择来源，不会自动扩大数据范围。"
+            action={<Button onClick={() => switchTab('analysis')}>返回分析</Button>}
+          />
+        </>
       ) : dataTab ? (
-        <DatasetModule module={module} initialQuery={incoming || releaseQuery || activeQuery} />
+        <DatasetModule
+          module={module}
+          navigation={navigation}
+          initialQuery={incoming || releaseQuery || activeQuery}
+        />
       ) : (
         <AnalyticsWorkspace
           key={`${module}:${release || 'draft'}:${params.get('companyId') || ''}:${params.get('period') || ''}`}
           module={module}
+          navigation={navigation}
           datasets={catalog.data || []}
           initialQuery={releaseQuery}
           initialState={initialState}

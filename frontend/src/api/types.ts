@@ -10,6 +10,7 @@ export interface User {
   displayName: string;
   roles: string[];
   companyIds: string[];
+  companies?: { id: string; name: string }[];
   modules: string[];
 }
 export interface ApiProblem {
@@ -112,6 +113,7 @@ export type ImportStatus =
   | 'VALIDATING'
   | 'READY'
   | 'INVALID'
+  | 'RETURNED'
   | 'APPLYING'
   | 'APPLIED'
   | 'FAILED';
@@ -135,8 +137,16 @@ export interface ImportBatch {
   revisionOf?: string;
   appliedAt?: string;
   canApply: boolean;
+  requiresOverwriteConfirmation?: boolean;
+  fieldLabels?: Record<string, string>;
+  failureMessage?: string;
+  canReturn?: boolean;
+  returnReason?: string;
+  returnedAt?: string;
+  returnedBy?: string;
   canDownloadSource?: boolean;
   canDownloadFeedback?: boolean;
+  canDownloadFailedRows?: boolean;
   downloadBlockingReason?: string | null;
   blockingReason?: string;
   expectedRevision?: unknown;

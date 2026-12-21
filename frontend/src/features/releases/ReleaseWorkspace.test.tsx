@@ -1,10 +1,10 @@
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { ReleaseWorkspace } from './ReleaseWorkspace';
-import { renderApp, testUser } from '../../test/render';
+import { renderApp, testUser, setDateField } from '../../test/render';
 import { clearCsrf } from '../../api/client';
 
 const reviewer = { ...testUser, roles: ['REVIEWER'], modules: ['releases', 'expense', 'master'] };
@@ -61,7 +61,7 @@ afterEach(() => {
 afterAll(() => server.close());
 
 async function inspectMonth() {
-  fireEvent.change(screen.getByLabelText('发布期间'), { target: { value: '2025-12' } });
+  await setDateField('发布期间', '2025-12');
   await userEvent.click(screen.getByRole('button', { name: '检查月度完整性' }));
 }
 

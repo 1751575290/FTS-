@@ -7,14 +7,15 @@ import type { DataQuery, Page } from '../../api/types';
 import { EmptyState, ErrorState, LoadingState, PageHeader, PlainValue } from '../../components/States';
 import { formatTime } from '../../components/format';
 import { useUser } from '../auth/session';
+import { DateField } from '../../components/DateField';
 import { ReleaseAction } from './ReleaseAction';
 import { ReleaseDetails } from './ReleaseDetails';
 import type { Release, ReleaseChecklist } from './releaseTypes';
 
-export function ReleaseWorkspace() {
+export function ReleaseWorkspace({ embedded = false }: { embedded?: boolean }) {
   const user = useUser();
   const canPublish = user.roles.some((role) => role === 'ADMIN' || role === 'REVIEWER');
-  const [draft, setDraft] = useState({ companyId: user.companyIds[0] || '', period: '' });
+  const [draft, setDraft] = useState({ companyId: embedded ? '' : user.companyIds[0] || '', period: '' });
   const [scope, setScope] = useState(draft);
   const [page, setPage] = useState(1);
   const [action, setAction] = useState<'publish' | Release>();
@@ -55,11 +56,20 @@ export function ReleaseWorkspace() {
   };
   return (
     <>
-      <PageHeader
-        eyebrow="MONTHLY CLOSE"
-        title="月度发布"
-        description="核对完整性、固定数据与规则版本，发布后锁定月份。"
-      />
+      {embedded ? (
+        <Alert
+          type="info"
+          showIcon
+          title="按公司和月份统一核对"
+          description="请明确选择发布公司和期间。清单涵盖该公司本月配置的全部月结数据，发布后锁定该公司整月；历史快照保留，修订需按流程重开。"
+        />
+      ) : (
+        <PageHeader
+          eyebrow="MONTHLY CLOSE"
+          title="月度发布"
+          description="核对完整性、固定数据与规则版本，发布后锁定月份。"
+        />
+      )}
       <section className="surface">
         <form
           className="filter-grid"
@@ -77,6 +87,7 @@ export function ReleaseWorkspace() {
             发布公司
             <Select
               aria-label="发布公司"
+              placeholder="请选择发布公司"
               value={draft.companyId || undefined}
               options={user.companyIds.map((value) => ({ value, label: value }))}
               onChange={(companyId) => setDraft({ ...draft, companyId })}
@@ -84,12 +95,11 @@ export function ReleaseWorkspace() {
           </label>
           <label className="filter-field">
             发布期间
-            <input
+            <DateField
               aria-label="发布期间"
-              type="month"
               required
               value={draft.period}
-              onChange={(event) => setDraft({ ...draft, period: event.target.value })}
+              onChange={(period) => setDraft({ ...draft, period })}
             />
           </label>
           <Button type="primary" htmlType="submit" disabled={!draft.companyId || !draft.period}>

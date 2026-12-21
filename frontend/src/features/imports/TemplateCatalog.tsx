@@ -5,7 +5,10 @@ import { Link } from 'react-router-dom';
 import { api, apiUrl } from '../../api/client';
 import type { Template } from '../../api/types';
 import { ErrorState, LoadingState, PageHeader } from '../../components/States';
-export function TemplateCatalog() {
+export function TemplateCatalog({
+  embedded = false,
+  onUseTemplate,
+}: { embedded?: boolean; onUseTemplate?: (template: Template) => void } = {}) {
   const [selected, setSelected] = useState<string>();
   const templates = useQuery({
     queryKey: ['templates'],
@@ -18,11 +21,13 @@ export function TemplateCatalog() {
   });
   return (
     <>
-      <PageHeader
-        eyebrow="TEMPLATE CATALOG"
-        title="标准模板库"
-        description="固定字段、明确分区与版本，下载说明和独立的合成示例后填报。"
-      />
+      {!embedded && (
+        <PageHeader
+          eyebrow="TEMPLATE CATALOG"
+          title="标准模板库"
+          description="固定字段、明确分区与版本，下载说明和独立的合成示例后填报。"
+        />
+      )}
       {templates.error ? (
         <ErrorState error={templates.error} retry={() => templates.refetch()} />
       ) : (
@@ -64,7 +69,15 @@ export function TemplateCatalog() {
                     >
                       下载
                     </Button>
-                    <Link to={`/imports/new?templateId=${encodeURIComponent(template.id)}`}>使用此模板</Link>
+                    {onUseTemplate ? (
+                      <Button type="link" size="small" onClick={() => onUseTemplate(template)}>
+                        使用此模板
+                      </Button>
+                    ) : (
+                      <Link to={`/imports/new?templateId=${encodeURIComponent(template.id)}`}>
+                        使用此模板
+                      </Link>
+                    )}
                   </>
                 ),
               },

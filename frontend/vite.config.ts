@@ -8,8 +8,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (/node_modules\/.*zrender\//.test(id)) return 'chart-renderer';
-          if (/node_modules\/.*echarts\//.test(id)) return 'chart-engine';
+          if (/node_modules\/.*(?:@antv|@ant-design\/(?:plots|charts-util))\//.test(id)) return 'antd-charts';
           if (/node_modules\/.*(?:react-dom|scheduler|react-router|@tanstack)\//.test(id))
             return 'application-runtime';
         },

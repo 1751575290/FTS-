@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Button } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
@@ -7,7 +7,11 @@ import { ErrorState, PageHeader } from '../../components/States';
 import { useUser } from '../auth/session';
 import { SavedViews } from '../views/SavedViews';
 import { AnalyticsFilters } from './AnalyticsFilters';
+import { AnalysisTopics } from './AnalysisTopics';
+import { revenueDimensions } from './revenueDimensions';
 import { AnalysisMetrics } from './AnalysisMetrics';
+import { RevenueMetricCards } from './RevenueMetricCards';
+import { PendingImportNotice } from '../imports/PendingImportNotice';
 import { AnalysisEvidence } from './AnalysisEvidence';
 import { AnalysisResults } from './AnalysisResults';
 import {
@@ -20,9 +24,9 @@ import {
   type AnalyticsState,
 } from './analyticsTypes';
 const titles: Record<string, string> = {
-  revenue: '收入与成本',
-  expense: '费用分析',
-  investment: '投资与基金',
+  revenue: '收入、成本、毛利管理',
+  expense: '费用管理',
+  investment: '投资管理',
 };
 const dimensionTypes = new Set(['string', 'text', 'date', 'period']);
 export function AnalyticsWorkspace({
@@ -33,6 +37,7 @@ export function AnalyticsWorkspace({
   onDrilldown,
   onExitSnapshot,
   onStateChange,
+  navigation,
 }: {
   module: string;
   datasets: Dataset[];
@@ -41,15 +46,51 @@ export function AnalyticsWorkspace({
   onDrilldown: (dataset: string, query: DataQuery, analysis: AnalyticsState) => void;
   onExitSnapshot?: () => void;
   onStateChange?: (state: AnalyticsState) => void;
+  navigation?: ReactNode;
 }) {
   const user = useUser();
   const storageKey = `fts:analysis:${user.id}:${module}:${initialQuery?.releaseId || 'draft'}`;
-  const dimensionsFor = (metricIds: string[]) =>
-    (datasets.find((dataset) => dataset.id === primaryDataset(module, metricIds))?.fields || []).filter(
-      (field) => dimensionTypes.has(field.type),
-    );
-  const initial = () => {
-    if (initialState) return initialState;
+  const dimensionsFor = (metricIds: string[], focus = 'all') => {
+    const fields = (
+      datasets.find((dataset) => dataset.id === primaryDataset(module, metricIds))?.fields || []
+    ).filter((field) => dimensionTypes.has(field.type));
+    return module === 'revenue' ? revenueDimensions(fields, focus) : fields;
+  };
+  const normalizeState = (state: AnalyticsState): AnalyticsState => {
+    if (module !== 'revenue') return state;
+    // Legacy analysis tabs stored a subset of metrics. The unified dashboard
+    // always loads all four cards while retaining the selected card and source scope.
+    const metricIds = metricOptions.revenue.map((metric) => metric.key);
+    const available = dimensionsFor(metricIds);
+    const dimension = available.some((field) => field.key === state.applied.dimension)
+      ? state.applied.dimension
+      : available.find((field) => field.key === 'period')?.key || available[0]?.key || '';
+    const activeMetric =
+      state.activeMetric || (state.applied.metricIds.length === 1 ? state.applied.metricIds[0] : 'all');
+    const comparison =
+      ['grossProfit', 'grossMargin'].includes(activeMetric) ||
+      (activeMetric === 'cost' && dimension === 'accountName')
+        ? 'previous-year'
+        : state.applied.comparison;
+    return {
+      ...state,
+      applied: {
+        ...state.applied,
+        metricIds,
+        dimension,
+        comparison,
+        ...(!state.applied.periodMode &&
+          !state.applied.periodFrom &&
+          !state.applied.periodTo &&
+          !state.applied.releaseId &&
+          state.applied.versionIds === undefined && { periodMode: 'latest-year' as const }),
+      },
+      activeMetric,
+      chartMode: dimension === 'period' ? 'trend' : 'breakdown',
+    };
+  };
+  const initial = (): AnalyticsState => {
+    if (initialState) return normalizeState(initialState);
     const metricIds = metricOptions[module].map((metric) => metric.key);
     const dimensions = dimensionsFor(metricIds);
     const fallback: AnalyticsQuery = {
@@ -61,6 +102,11 @@ export function AnalyticsWorkspace({
       metricIds,
       dimension: dimensions.find((field) => field.key === 'period')?.key || dimensions[0]?.key || '',
       comparison: 'none',
+      ...(module === 'revenue' &&
+        !initialQuery?.periodFrom &&
+        !initialQuery?.periodTo &&
+        !initialQuery?.releaseId &&
+        initialQuery?.versionIds === undefined && { periodMode: 'latest-year' as const }),
       ...initialQuery,
     };
     try {
@@ -68,35 +114,94 @@ export function AnalyticsWorkspace({
         applied: AnalyticsQuery;
         mode: string;
         chartMode: string;
+        activeMetric?: string;
+        preferenceVersion?: number;
       } | null;
       if (
         stored &&
         Array.isArray(stored.applied?.metricIds) &&
+        stored.applied.metricIds.length > 0 &&
         stored.applied.metricIds.every((key) => metricOptions[module].some((option) => option.key === key)) &&
-        dimensionsFor(stored.applied.metricIds).some((field) => field.key === stored.applied.dimension)
-      )
-        return { ...stored, applied: { ...stored.applied, ...initialQuery } };
+        (module === 'revenue' ||
+          dimensionsFor(stored.applied.metricIds).some((field) => field.key === stored.applied.dimension))
+      ) {
+        // Retire hidden preferences on ordinary entry; explicit drilldown/release scopes
+        // retain their original conditions and remain visible in the applied summary.
+        const retireFilters =
+          module === 'revenue' && !stored.applied.releaseId && stored.applied.versionIds === undefined;
+        return normalizeState({
+          ...stored,
+          applied: {
+            ...stored.applied,
+            ...(retireFilters && { currency: undefined, comparison: 'none' }),
+            ...initialQuery,
+          },
+        });
+      }
     } catch {
       /* Invalid local preferences do not prevent analysis. */
     }
-    return { applied: fallback, mode: 'chart', chartMode: 'breakdown' };
+    return {
+      applied: fallback,
+      mode: 'chart',
+      chartMode: module === 'revenue' && fallback.dimension === 'period' ? 'trend' : 'breakdown',
+    };
   };
   const [stored] = useState(initial);
   const [draft, setDraft] = useState(stored.applied);
   const [applied, setApplied] = useState(stored.applied);
   const [mode, setMode] = useState(stored.mode);
-  const [chartMode, setChartMode] = useState(stored.chartMode);
-  const dimensions = dimensionsFor(draft.metricIds);
+  const [resetRevision, setResetRevision] = useState(0);
+  const [manualChartMode, setChartMode] = useState(stored.chartMode);
+  const chartMode =
+    module === 'revenue' ? (applied.dimension === 'period' ? 'trend' : 'breakdown') : manualChartMode;
+  const [activeMetric, setActiveMetric] = useState(
+    stored.activeMetric &&
+      (stored.activeMetric === 'all' || stored.applied.metricIds.includes(stored.activeMetric))
+      ? stored.activeMetric
+      : stored.applied.metricIds.length === 1
+        ? stored.applied.metricIds[0]
+        : 'all',
+  );
+  const dimensions = dimensionsFor(draft.metricIds, activeMetric);
+  const restoredDimension = dimensionsFor(draft.metricIds).find((field) => field.key === draft.dimension);
+  if (restoredDimension && !dimensions.some((field) => field.key === draft.dimension))
+    dimensions.push(restoredDimension);
+  const comparisonFor = (metric: string, dimension: string) =>
+    metric === 'grossProfit' || metric === 'grossMargin' || (metric === 'cost' && dimension === 'accountName')
+      ? 'previous-year'
+      : 'none';
+  const selectMetric = (metric: string) => {
+    const available = dimensionsFor(applied.metricIds, metric);
+    const projects = metric === 'grossProfit' || metric === 'grossMargin';
+    const dimension =
+      applied.dimension === 'none'
+        ? 'none'
+        : projects && !['projectName', 'projectRegion'].includes(applied.dimension)
+          ? available.find((field) => field.key === 'projectName')?.key || applied.dimension
+          : available.some((field) => field.key === applied.dimension)
+            ? applied.dimension
+            : available[0]?.key || applied.dimension;
+    const patch = { dimension, comparison: comparisonFor(metric, dimension) };
+    setActiveMetric(metric);
+    if (patch.dimension !== applied.dimension || patch.comparison !== applied.comparison) {
+      setApplied({ ...applied, ...patch });
+      setDraft({ ...draft, ...patch });
+    }
+  };
   useEffect(() => {
     try {
-      sessionStorage.setItem(storageKey, JSON.stringify({ applied, mode, chartMode }));
+      sessionStorage.setItem(
+        storageKey,
+        JSON.stringify({ applied, mode, chartMode, activeMetric, preferenceVersion: 4 }),
+      );
     } catch {
       /* In-memory navigation remains usable. */
     }
-  }, [storageKey, applied, mode, chartMode]);
+  }, [storageKey, applied, mode, chartMode, activeMetric]);
   useEffect(() => {
-    onStateChange?.({ applied, mode, chartMode });
-  }, [applied, mode, chartMode, onStateChange]);
+    onStateChange?.({ applied, mode, chartMode, activeMetric });
+  }, [applied, mode, chartMode, activeMetric, onStateChange]);
   const result = useQuery({
     queryKey: ['analytics', module, applied],
     queryFn: ({ signal }) =>
@@ -108,17 +213,53 @@ export function AnalyticsWorkspace({
     enabled: !!applied.dimension && !!applied.metricIds.length,
   });
   const data = result.data;
-  const drill = (datasetId: string, row?: AnalysisRecord, field = applied.dimension) => {
+  const resolveFilterPeriods = (query: AnalyticsQuery) =>
+    query.periodMode === 'latest-year' &&
+    !query.periodFrom &&
+    !query.periodTo &&
+    data?.scope.periodFrom &&
+    data.scope.periodTo
+      ? { ...query, periodFrom: data.scope.periodFrom, periodTo: data.scope.periodTo }
+      : query;
+  const filterDraft = resolveFilterPeriods(draft);
+  const filterApplied = resolveFilterPeriods(applied);
+  const sourceQuery = (
+    datasetId: string,
+    row?: AnalysisRecord,
+    field = applied.dimension,
+    previous = false,
+    forCard = false,
+  ): DataQuery | undefined => {
     if (!data) return;
     const dataset = datasets.find((candidate) => candidate.id === datasetId);
     if (!dataset) return;
-    const versionIds = data.sourceVersions
+    const scope = forCard ? data.metricScope || data.scope : data.scope;
+    const versionIds = (
+      previous
+        ? data.comparisonSourceVersions || []
+        : forCard
+          ? data.metricSourceVersions || data.sourceVersions
+          : data.sourceVersions
+    )
       .filter((version) => version.dataset === datasetId)
       .map((version) => version.versionId);
-    if (!applied.releaseId && !versionIds.length) return;
+    if ((previous || !applied.releaseId) && !versionIds.length) return;
     const filters = [...applied.filters];
-    if (row && dataset.fields?.some((candidate) => candidate.key === field))
-      filters.push({ field, operator: 'eq', value: row.dimension });
+    if (row && (field === 'projectRegion' || field === 'linkedCost')) {
+      if (
+        !row.dimensionFilters?.length ||
+        row.dimensionFilters.some(
+          (filter) => !dataset.fields?.some((candidate) => candidate.key === filter.field),
+        )
+      )
+        return;
+      filters.push(...row.dimensionFilters);
+    } else if (row && dataset.fields?.some((candidate) => candidate.key === field))
+      filters.push({
+        field,
+        operator: 'eq',
+        value: previous && field === 'period' ? row.comparison?.dimension : row.dimension,
+      });
     const sourceUnit =
       row?.sourceUnit !== undefined ? row.sourceUnit : row?.unit === '%' ? undefined : row?.unit;
     if (sourceUnit !== undefined && dataset.fields?.some((candidate) => candidate.key === 'unit'))
@@ -128,38 +269,56 @@ export function AnalyticsWorkspace({
     );
     if (row?.currency === null && reportingCurrencyField)
       filters.push({ field: reportingCurrencyField, operator: 'eq', value: null });
-    onDrilldown(
-      datasetId,
-      {
-        companyIds: data.scope.companyIds,
-        ...(!dataset.partitionFields?.includes('asOfDate') && {
-          periodFrom: data.scope.periodFrom,
-          periodTo: data.scope.periodTo,
-        }),
-        currency: row ? row.currency || undefined : applied.currency,
-        ...(applied.releaseId && { releaseId: applied.releaseId }),
-        ...(applied.versionIds !== undefined
+    return {
+      companyIds: scope.companyIds,
+      ...(!dataset.partitionFields?.includes('asOfDate') && {
+        periodFrom: previous ? data.comparisonScope?.periodFrom : scope.periodFrom,
+        periodTo: previous ? data.comparisonScope?.periodTo : scope.periodTo,
+      }),
+      currency: row ? row.currency || undefined : applied.currency,
+      ...(!previous && applied.releaseId && { releaseId: applied.releaseId }),
+      ...(previous
+        ? { versionIds }
+        : applied.versionIds !== undefined
           ? { versionIds: applied.versionIds }
           : !applied.releaseId && { versionIds }),
-        filters,
-        sort: [],
-        page: 1,
-        pageSize: 50,
-      },
-      { applied, mode, chartMode },
-    );
+      filters,
+      sort: [],
+      page: 1,
+      pageSize: 50,
+    };
   };
-  const rowDrill = (row: AnalysisRecord, field?: string) =>
+  const drill = (
+    datasetId: string,
+    row?: AnalysisRecord,
+    field = applied.dimension,
+    previous = false,
+    forCard = false,
+  ) => {
+    const query = sourceQuery(datasetId, row, field, previous, forCard);
+    if (query) onDrilldown(datasetId, query, { applied, mode, chartMode, activeMetric });
+  };
+  const exportOptions = datasets
+    .filter((dataset) => dataset.module === module)
+    .flatMap((dataset) => {
+      // Only offer datasets represented by the displayed analysis, including its pinned snapshot versions.
+      if (!data?.sourceVersions.some((version) => version.dataset === dataset.id)) return [];
+      const query = sourceQuery(dataset.id);
+      return query ? [{ dataset: dataset.id, label: dataset.name, query }] : [];
+    });
+  const rowDrill = (row: AnalysisRecord, field?: string, previous = false) =>
     drill(
       metricOptions[module].find((metric) => metric.key === row.metric)?.dataset ||
         primaryDataset(module, applied.metricIds),
       row,
       field,
+      previous,
     );
   const change = (query: AnalyticsQuery) => {
     const available = dimensionsFor(query.metricIds);
     setDraft({
       ...query,
+      ...(module === 'revenue' && { periodMode: 'selected' }),
       dimension: available.some((field) => field.key === query.dimension)
         ? query.dimension
         : available.find((field) => field.key === 'period')?.key || available[0]?.key || '',
@@ -186,24 +345,73 @@ export function AnalyticsWorkspace({
     setApplied(restored);
     setMode(preferences.mode === 'table' ? 'table' : 'chart');
     setChartMode(preferences.chartMode === 'trend' ? 'trend' : 'breakdown');
+    setActiveMetric(
+      metricIds.includes(preferences.activeMetric)
+        ? preferences.activeMetric
+        : metricIds.length === 1
+          ? metricIds[0]
+          : 'all',
+    );
+  };
+  const reset = () => {
+    const metricIds =
+      module !== 'revenue' && applied.versionIds !== undefined
+        ? applied.metricIds
+        : metricOptions[module].map((metric) => metric.key);
+    const fields = dimensionsFor(metricIds);
+    const dimension = fields.find((field) => field.key === 'period')?.key || fields[0]?.key || '';
+    // Resetting presentation must never exit a release or expand even an empty version pin.
+    const fixedScope = applied.releaseId || applied.versionIds !== undefined;
+    const next: AnalyticsQuery = {
+      companyIds: [],
+      filters: [],
+      ...(fixedScope && {
+        companyIds: applied.companyIds,
+        periodFrom: applied.periodFrom,
+        periodTo: applied.periodTo,
+        currency: applied.currency,
+        filters: applied.filters,
+        releaseId: applied.releaseId,
+        versionIds: applied.versionIds,
+        asOfDate: applied.asOfDate,
+      }),
+      sort: [],
+      page: 1,
+      pageSize: 100,
+      metricIds,
+      dimension,
+      comparison: 'none',
+      ...(module === 'revenue' && {
+        periodMode: fixedScope ? ('selected' as const) : ('latest-year' as const),
+      }),
+    };
+    setDraft(next);
+    setApplied(next);
+    setActiveMetric('all');
+    setResetRevision((revision) => revision + 1);
   };
   const { metricIds, dimension, comparison, asOfDate, ...query } = applied;
   return (
-    <>
+    <div className={module === 'revenue' ? 'revenue-analysis-workspace' : undefined}>
       <PageHeader
         eyebrow="FINANCIAL ANALYSIS"
         title={titles[module]}
         description={
           module === 'investment'
             ? '投资与基金快照分别展示；按截止日读取各主体最近快照，损益单独按期间统计。'
-            : '指标、图表与明细使用同一筛选范围和数据版本。'
+            : module === 'revenue'
+              ? '默认指标展示最新数据月，主图展示该年度；应用筛选后使用同一期间范围。'
+              : '指标、图表与明细使用同一筛选范围和数据版本。'
         }
         extra={
-          <Button loading={result.isFetching} onClick={() => result.refetch()}>
-            刷新分析
-          </Button>
+          <>
+            <Button loading={result.isFetching} onClick={() => result.refetch()}>
+              刷新分析
+            </Button>
+          </>
         }
       />
+      {navigation}
       {applied.releaseId && (
         <Alert
           type="info"
@@ -225,26 +433,50 @@ export function AnalyticsWorkspace({
           style={{ marginBottom: 16 }}
         />
       )}
-      <SavedViews
-        module={module}
-        configuration={{
-          query,
-          metricIds,
-          dimension,
-          comparison,
-          widgetPreferences: { workspace: 'analytics', mode, chartMode, asOfDate },
-        }}
-        accepts={(view) => !view.configuration.dataset && Array.isArray(view.configuration.metricIds)}
-        onRestore={restore}
-      />
+      {module !== 'revenue' && (
+        <SavedViews
+          module={module}
+          configuration={{
+            query,
+            metricIds,
+            dimension,
+            comparison,
+            widgetPreferences: { workspace: 'analytics', mode, chartMode, asOfDate, activeMetric },
+          }}
+          accepts={(view) => !view.configuration.dataset && Array.isArray(view.configuration.metricIds)}
+          onRestore={restore}
+        />
+      )}
+      {module !== 'revenue' && (
+        <AnalysisTopics module={module} datasets={datasets} draft={draft} onChange={change} />
+      )}
       <AnalyticsFilters
         module={module}
-        draft={draft}
-        applied={applied}
+        draft={filterDraft}
+        applied={filterApplied}
         dimensions={dimensions}
         onChange={change}
-        onApply={() => setApplied({ ...draft })}
+        onApply={() => {
+          const next =
+            module === 'revenue'
+              ? {
+                  ...filterDraft,
+                  periodMode: 'selected' as const,
+                  comparison: comparisonFor(activeMetric, filterDraft.dimension),
+                }
+              : { ...draft };
+          setDraft(next);
+          setApplied(next);
+        }}
+        onReset={reset}
+        amountOrder={module === 'revenue' && ['revenue', 'cost'].includes(activeMetric)}
       />
+      {module === 'revenue' &&
+        data &&
+        !data.sourceVersions.length &&
+        !applied.releaseId &&
+        applied.versionIds === undefined &&
+        data.readiness.status !== 'READY' && <PendingImportNotice module="revenue" dataset="revenue_cost" />}
       {!applied.dimension && (
         <Alert
           type="warning"
@@ -272,8 +504,20 @@ export function AnalyticsWorkspace({
               style={{ marginTop: 18 }}
             />
           )}
-          <AnalysisMetrics data={data} datasets={datasets} busy={result.isFetching} onSource={drill} />
+          {module === 'revenue' ? (
+            <RevenueMetricCards
+              data={data}
+              datasets={datasets}
+              busy={result.isFetching}
+              activeMetric={activeMetric}
+              onSelect={selectMetric}
+              onSource={(dataset) => drill(dataset, undefined, applied.dimension, false, true)}
+            />
+          ) : (
+            <AnalysisMetrics data={data} datasets={datasets} busy={result.isFetching} onSource={drill} />
+          )}
           <AnalysisResults
+            key={resetRevision}
             data={data}
             datasets={datasets}
             applied={applied}
@@ -284,10 +528,14 @@ export function AnalyticsWorkspace({
             setMode={setMode}
             setChartMode={setChartMode}
             onDrill={rowDrill}
+            exportOptions={exportOptions}
+            activeMetric={module === 'revenue' ? activeMetric : 'all'}
+            onMetricSelect={module === 'revenue' ? selectMetric : undefined}
+            sourceQuery={(row) => sourceQuery('revenue_cost', row)}
           />
-          {data && <AnalysisEvidence data={data} />}
+          {module !== 'revenue' && data && <AnalysisEvidence data={data} />}
         </>
       )}
-    </>
+    </div>
   );
 }

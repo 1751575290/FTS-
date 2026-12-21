@@ -1,4 +1,4 @@
-import type { DataQuery } from '../../api/types';
+import type { DataQuery, Filter } from '../../api/types';
 export const metricOptions: Record<string, { key: string; label: string; dataset: string }[]> = {
   revenue: [
     { key: 'revenue', label: '营业收入', dataset: 'revenue_cost' },
@@ -30,11 +30,28 @@ export interface AnalyticsQuery extends DataQuery {
   dimension: string;
   comparison: string;
   asOfDate?: string;
+  dimensionOrder?: 'asc' | 'desc';
+  periodMode?: 'latest-year' | 'selected';
 }
 export interface AnalyticsState {
   applied: AnalyticsQuery;
   mode: string;
   chartMode: string;
+  activeMetric?: string;
+}
+export interface MetricComparison {
+  status: string;
+  value?: string | null;
+  change?: string | null;
+  changeRate?: string | null;
+  reason?: string;
+  periodFrom?: string;
+  periodTo?: string;
+  version?: string;
+  currentValue?: string | null;
+  currentPeriodFrom?: string;
+  currentPeriodTo?: string;
+  currentVersion?: string;
 }
 export interface AnalysisRecord {
   metric: string;
@@ -44,6 +61,17 @@ export interface AnalysisRecord {
   sourceUnit?: string | null;
   value: string | null;
   status: string;
+  dimensionKey?: string;
+  dimensionFilters?: Filter[];
+  share?: string | null;
+  shareStatus?: string;
+  comparison?: {
+    status: string;
+    value?: string | null;
+    change?: string | null;
+    changeRate?: string | null;
+    dimension?: string | null;
+  };
 }
 export interface AnalyticsResult {
   version: string;
@@ -67,6 +95,7 @@ export interface AnalyticsResult {
     reasons: string[];
     groups: { currency: string | null; unit: string | null; value: string | null; status: string }[];
     comparison: { status: string; value: string | null; change: string | null; changeRate: string | null };
+    comparisons?: Record<string, MetricComparison>;
   }[];
   series: AnalysisRecord[];
   breakdowns: AnalysisRecord[];
@@ -79,6 +108,26 @@ export interface AnalyticsResult {
     asOfDate?: string;
   }[];
   ruleVersions: { companyId: string; ruleKey: string; versionId: string; version: number }[];
+  metricScope?: AnalyticsResult['scope'];
+  metricSourceVersions?: AnalyticsResult['sourceVersions'];
+  metricRuleVersions?: AnalyticsResult['ruleVersions'];
+  metricVersion?: string;
+  comparisonSourceVersions?: AnalyticsResult['sourceVersions'];
+  comparisonRuleVersions?: AnalyticsResult['ruleVersions'];
+  comparisonScope?: { periodFrom?: string; periodTo?: string };
+  cardComparisonSources?: Record<
+    string,
+    {
+      sourceVersions: AnalyticsResult['sourceVersions'];
+      ruleVersions: AnalyticsResult['ruleVersions'];
+      scope?: { periodFrom?: string; periodTo?: string };
+      currentSourceVersions?: AnalyticsResult['sourceVersions'];
+      currentRuleVersions?: AnalyticsResult['ruleVersions'];
+      currentScope?: { periodFrom?: string; periodTo?: string };
+    }
+  >;
+  lossProjects?: AnalysisRecord[];
+  lossProjectsStatus?: string;
 }
 export function primaryDataset(module: string, metrics: string[]) {
   if (module === 'revenue') return 'revenue_cost';

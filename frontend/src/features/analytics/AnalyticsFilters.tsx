@@ -1,11 +1,14 @@
 import { Button, Checkbox, Select, Tag } from 'antd';
+import { CloseCircleOutlined } from '@ant-design/icons';
 import type { Field } from '../../api/types';
-import { useUser } from '../auth/session';
+import { CompanySelect, CompanyScopeTag } from '../../components/CompanySelect';
+import { DateField } from '../../components/DateField';
+import { MonthRangeField } from '../../components/MonthRangeField';
 import { metricOptions, type AnalyticsQuery } from './analyticsTypes';
 const comparisonLabels: Record<string, string> = {
   none: '不比较',
   'previous-period': '环比 · 上一等长期间',
-  'previous-year': '同比 · 上年同期间',
+  'previous-year': '同比 · 上年同期',
 };
 export function AnalyticsFilters({
   module,
@@ -14,6 +17,8 @@ export function AnalyticsFilters({
   dimensions,
   onChange,
   onApply,
+  onReset,
+  amountOrder = false,
 }: {
   module: string;
   draft: AnalyticsQuery;
@@ -21,118 +26,154 @@ export function AnalyticsFilters({
   dimensions: Field[];
   onChange: (query: AnalyticsQuery) => void;
   onApply: () => void;
+  onReset: () => void;
+  amountOrder?: boolean;
 }) {
-  const user = useUser();
+  const labels: Record<string, string> = {
+    ...comparisonLabels,
+    ...(module === 'revenue' && { 'previous-period': '环比 · 月环比' }),
+  };
   const patch = (value: Partial<AnalyticsQuery>) => onChange({ ...draft, ...value });
   return (
-    <section className="surface">
+    <section className="surface analysis-filter-strip">
       <form
         onSubmit={(event) => {
           event.preventDefault();
           onApply();
         }}
       >
-        <div className="filter-grid">
-          <label className="filter-field wide">
+        <div className="filter-strip">
+          <label className="filter-field wide company-scope-field">
             公司范围
-            <Select
+            <CompanySelect
               aria-label="分析公司范围"
-              mode="multiple"
               value={draft.companyIds}
-              placeholder="全部授权公司"
-              options={user.companyIds.map((value) => ({ value, label: value }))}
               onChange={(companyIds) => patch({ companyIds })}
               disabled={!!draft.releaseId}
             />
           </label>
-          <label className="filter-field">
-            开始期间
-            <input
-              aria-label="分析开始期间"
-              type="month"
-              value={draft.periodFrom || ''}
-              onChange={(event) => patch({ periodFrom: event.target.value || undefined })}
+          <div className="filter-field" role="group" aria-label="分析期间范围">
+            <span>期间范围</span>
+            <MonthRangeField
+              labels={['分析开始期间', '分析结束期间']}
+              value={[draft.periodFrom || '', draft.periodTo || '']}
+              onChange={([periodFrom, periodTo]) =>
+                patch({ periodFrom: periodFrom || undefined, periodTo: periodTo || undefined })
+              }
               disabled={!!draft.releaseId}
             />
-          </label>
+          </div>
+          {module !== 'revenue' && (
+            <label className="filter-field">
+              报表币种
+              <Select
+                aria-label="分析报表币种"
+                allowClear
+                value={draft.currency}
+                placeholder="全部币种"
+                options={['CNY', 'USD', 'HKD', 'EUR', 'JPY'].map((value) => ({ value, label: value }))}
+                onChange={(currency) => patch({ currency })}
+              />
+            </label>
+          )}
           <label className="filter-field">
-            结束期间
-            <input
-              aria-label="分析结束期间"
-              type="month"
-              min={draft.periodFrom || undefined}
-              value={draft.periodTo || ''}
-              onChange={(event) => patch({ periodTo: event.target.value || undefined })}
-              disabled={!!draft.releaseId}
-            />
-          </label>
-          <label className="filter-field">
-            报表币种
+            {module === 'revenue' ? '聚合维度' : '分析维度'}
             <Select
-              aria-label="分析报表币种"
-              allowClear
-              value={draft.currency}
-              placeholder="全部币种"
-              options={['CNY', 'USD', 'HKD', 'EUR', 'JPY'].map((value) => ({ value, label: value }))}
-              onChange={(currency) => patch({ currency })}
-            />
-          </label>
-          <label className="filter-field">
-            分析维度
-            <Select
-              aria-label="分析维度"
-              value={draft.dimension}
+              aria-label={module === 'revenue' ? '聚合维度' : '分析维度'}
+              value={module === 'revenue' && draft.dimension === 'none' ? undefined : draft.dimension}
+              placeholder={module === 'revenue' ? '不聚合' : undefined}
+              allowClear={
+                module === 'revenue'
+                  ? { clearIcon: <CloseCircleOutlined aria-label="取消聚合维度" /> }
+                  : false
+              }
               options={dimensions.map((field) => ({ value: field.key, label: field.label }))}
-              onChange={(dimension) => patch({ dimension })}
+              onChange={(dimension) =>
+                patch({ dimension: dimension ?? (module === 'revenue' ? 'none' : '') })
+              }
+              onSelect={(dimension) => {
+                if (module === 'revenue' && dimension === draft.dimension) patch({ dimension: 'none' });
+              }}
             />
           </label>
-          <label className="filter-field wide">
-            比较基准
-            <Select
-              aria-label="比较基准"
-              value={draft.comparison}
-              options={[
-                { value: 'none', label: '不比较' },
-                { value: 'previous-period', label: '环比 · 上一等长期间' },
-                { value: 'previous-year', label: '同比 · 上年同期间' },
-              ]}
-              onChange={(comparison) => patch({ comparison })}
-            />
-          </label>
+          {amountOrder && (
+            <label className="filter-field">
+              金额排序
+              <Select
+                aria-label="金额排序"
+                value={draft.dimensionOrder || 'desc'}
+                disabled={draft.dimension === 'period' || draft.dimension === 'none'}
+                options={[
+                  { value: 'desc', label: '金额从大到小' },
+                  { value: 'asc', label: '金额从小到大' },
+                ]}
+                onChange={(dimensionOrder) => patch({ dimensionOrder })}
+              />
+            </label>
+          )}
+          {module !== 'revenue' && (
+            <label className="filter-field wide">
+              比较基准
+              <Select
+                aria-label="比较基准"
+                value={draft.comparison}
+                options={[
+                  { value: 'none', label: '不比较' },
+                  { value: 'previous-period', label: labels['previous-period'] },
+                  { value: 'previous-year', label: labels['previous-year'] },
+                ]}
+                onChange={(comparison) => patch({ comparison })}
+              />
+            </label>
+          )}
           {module === 'investment' && (
             <label className="filter-field">
               快照截止日
-              <input
+              <DateField
                 aria-label="快照截止日"
-                type="date"
+                picker="date"
                 value={draft.asOfDate || ''}
-                onChange={(event) => patch({ asOfDate: event.target.value || undefined })}
+                onChange={(asOfDate) => patch({ asOfDate: asOfDate || undefined })}
                 disabled={!!draft.releaseId}
               />
             </label>
           )}
-          <Button type="primary" htmlType="submit" disabled={!draft.metricIds.length || !draft.dimension}>
-            应用分析条件
-          </Button>
+          <div className="filter-strip-actions">
+            <Button onClick={onReset} title="恢复默认筛选并立即应用">
+              重置
+            </Button>
+            <Button
+              type="primary"
+              aria-label="应用分析条件"
+              htmlType="submit"
+              disabled={!draft.metricIds.length || !draft.dimension}
+            >
+              确定
+            </Button>
+          </div>
         </div>
-        <div className="metric-selector">
-          <span className="small muted">显示指标</span>
-          <Checkbox.Group
-            value={draft.metricIds}
-            options={metricOptions[module].map((metric) => ({ value: metric.key, label: metric.label }))}
-            onChange={(metricIds) => patch({ metricIds: metricIds as string[] })}
-          />
-        </div>
+        {module !== 'revenue' && (
+          <div className="metric-selector">
+            <span className="small muted">显示指标</span>
+            <Checkbox.Group
+              value={draft.metricIds}
+              options={metricOptions[module].map((metric) => ({ value: metric.key, label: metric.label }))}
+              onChange={(metricIds) => patch({ metricIds: metricIds as string[] })}
+            />
+          </div>
+        )}
       </form>
       <div className="applied-bar">
         <span>已应用</span>
-        <Tag>{applied.companyIds.join('、') || '全部授权公司'}</Tag>
+        <CompanyScopeTag ids={applied.companyIds} />
         <Tag>
           {applied.periodFrom || '起始不限'} ～ {applied.periodTo || '截止不限'}
         </Tag>
-        <Tag>{applied.currency || '分别列示各币种'}</Tag>
+        {(module !== 'revenue' || applied.currency) && <Tag>{applied.currency || '分别列示各币种'}</Tag>}
         <Tag>{dimensions.find((field) => field.key === applied.dimension)?.label || applied.dimension}</Tag>
-        <Tag>{comparisonLabels[applied.comparison] || applied.comparison}</Tag>
+        {(module !== 'revenue' || applied.comparison !== 'none') && (
+          <Tag>{labels[applied.comparison] || applied.comparison}</Tag>
+        )}
         {JSON.stringify(draft) !== JSON.stringify(applied) && (
           <span className="draft-indicator">条件已修改，请应用</span>
         )}

@@ -106,9 +106,11 @@ export function useBrowserState(
   dataset: string,
   fields: Field[],
   incoming?: Partial<DataQuery>,
+  restored?: BrowserState,
 ): [BrowserState, (action: BrowserAction) => void] {
   const key = `fts:rows:${dataset}`;
   const [storedState, setState] = useState<BrowserState>(() => {
+    if (restored) return restored;
     if (incoming) return stateFromQuery(incoming);
     try {
       const stored = JSON.parse(sessionStorage.getItem(key) || 'null') as BrowserState | null;

@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Descriptions, Drawer, Input, Modal, Progress, Select, Table, Tabs } from 'antd';
 import { ArrowLeftOutlined, DownloadOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
+import { RouteButton } from '../../components/RouteButton';
 import { api, apiUrl } from '../../api/client';
 import type { ImportBatch, ImportIssue, Page } from '../../api/types';
 import {
@@ -16,34 +17,46 @@ import {
 import { formatTime } from '../../components/format';
 import { canWrite, hasModule, useUser } from '../auth/session';
 import { moduleDetailDestination } from './moduleImportNavigation';
+import { ImportReview } from './ImportReview';
+import { ImportResultTable, type PreviewRow } from './ImportResultTable';
 
-interface PreviewRow {
-  id: string;
-  sheet: string;
-  row: number;
-  sourceValues: Record<string, unknown>;
-  normalizedValues: Record<string, unknown>;
-  issues?: unknown[];
-  hasErrors?: boolean;
-  hasWarnings?: boolean;
-}
 const processing = ['QUEUED', 'PARSING', 'VALIDATING', 'APPLYING'];
-export function ImportDetail({ batchId }: { batchId: string }) {
+export function ImportDetail({
+  batchId,
+  embedded = false,
+  active = true,
+  onRevision,
+  onOpenBatch,
+  onViewData,
+  initialTab = 'issues',
+  autoImportNew = false,
+}: {
+  batchId: string;
+  embedded?: boolean;
+  active?: boolean;
+  onRevision?: (batch: ImportBatch) => void;
+  onOpenBatch?: (id: string) => void;
+  onViewData?: () => void;
+  initialTab?: 'issues' | 'preview';
+  autoImportNew?: boolean;
+}) {
   const user = useUser();
   const navigate = useNavigate();
   const client = useQueryClient();
   const [confirm, setConfirm] = useState(false);
-  const [tab, setTab] = useState('issues');
+  const autoAttempted = useRef(false);
+  const [tab, setTab] = useState<string>(initialTab);
   const [issueDraft, setIssueDraft] = useState({ severity: '', code: '', sheet: '', row: '' });
   const [issueFilters, setIssueFilters] = useState(issueDraft);
   const [page, setPage] = useState(1);
-  const [previewPage, setPreviewPage] = useState(1);
   const [evidence, setEvidence] = useState<PreviewRow>();
   const [evidenceTarget, setEvidenceTarget] = useState<{ sheet: string; row: number }>();
   const batch = useQuery({
     queryKey: ['import', batchId],
     queryFn: ({ signal }) => api<ImportBatch>(`/imports/${batchId}`, { signal }),
-    refetchInterval: (query) => (processing.includes(query.state.data?.status || '') ? 1500 : false),
+    enabled: active,
+    refetchInterval: (query) =>
+      active && processing.includes(query.state.data?.status || '') ? 1500 : false,
   });
   const issues = useQuery({
     queryKey: ['import-issues', batchId, batch.data?.status, issueFilters, page],
@@ -51,17 +64,9 @@ export function ImportDetail({ batchId }: { batchId: string }) {
       api<Page<ImportIssue>>(apiUrl(`/imports/${batchId}/issues`, { ...issueFilters, page, pageSize: 50 }), {
         signal,
       }),
-    enabled: !!batch.data,
-    refetchInterval: processing.includes(batch.data?.status || '') ? 2500 : false,
-  });
-  const preview = useQuery({
-    queryKey: ['import-preview', batchId, batch.data?.status, previewPage],
-    queryFn: ({ signal }) =>
-      api<Page<PreviewRow>>(apiUrl(`/imports/${batchId}/preview`, { page: previewPage, pageSize: 50 }), {
-        signal,
-      }),
-    enabled: !!batch.data && tab === 'preview',
-    refetchInterval: processing.includes(batch.data?.status || '') ? 2500 : false,
+    enabled:
+      active && !!batch.data && ['READY', 'INVALID', 'APPLIED', 'RETURNED'].includes(batch.data.status),
+    refetchInterval: active && processing.includes(batch.data?.status || '') ? 2500 : false,
   });
   const sourceRow = useQuery({
     queryKey: ['import-source-row', batchId, batch.data?.status, evidenceTarget],
@@ -70,49 +75,77 @@ export function ImportDetail({ batchId }: { batchId: string }) {
         apiUrl(`/imports/${batchId}/preview`, { ...evidenceTarget, page: 1, pageSize: 1 }),
         { signal },
       ),
-    enabled: !!evidenceTarget,
+    enabled: active && !!evidenceTarget,
   });
   const apply = useMutation({
-    mutationFn: () =>
+    mutationFn: (overwriteConfirmed: boolean) =>
       api<ImportBatch>(`/imports/${batchId}/apply`, {
         method: 'POST',
-        body: JSON.stringify({ expectedRevision: batch.data?.expectedRevision }),
+        body: JSON.stringify({ expectedRevision: batch.data?.expectedRevision, overwriteConfirmed }),
       }),
     onSuccess: async (data) => {
       setConfirm(false);
+      setTab('preview');
       client.setQueryData(['import', batchId], data);
       await Promise.all([
         client.invalidateQueries({ queryKey: ['import', batchId] }),
         client.invalidateQueries({ queryKey: ['imports'] }),
+        client.invalidateQueries({ queryKey: ['import-preview', batchId] }),
         client.invalidateQueries({ queryKey: ['rows'] }),
         client.invalidateQueries({ queryKey: ['analytics'] }),
+        client.invalidateQueries({ queryKey: ['tax-data'] }),
       ]);
     },
   });
+  useEffect(() => {
+    const candidate = batch.data;
+    if (
+      !autoImportNew ||
+      !active ||
+      autoAttempted.current ||
+      !candidate ||
+      candidate.status !== 'READY' ||
+      candidate.requiresOverwriteConfirmation !== false ||
+      !candidate.canApply ||
+      !candidate.expectedRevision ||
+      candidate.errorRows > 0 ||
+      !canWrite(user) ||
+      candidate.partitions?.some((partition) => !!partition.activeVersionId)
+    )
+      return;
+    autoAttempted.current = true;
+    apply.mutate(false);
+  }, [autoImportNew, active, batch.data, user, apply.mutate]);
   if (batch.isPending) return <LoadingState />;
   if (batch.error) return <ErrorState error={batch.error} retry={() => batch.refetch()} />;
   const data = batch.data!;
   const destination =
     data.status === 'APPLIED' && hasModule(user, data.module)
-      ? moduleDetailDestination(data.module, data.dataset)
+      ? moduleDetailDestination(data.module, data.dataset, data.id)
       : undefined;
   const sourceDownloadBlocked = data.canDownloadSource === false;
   const feedbackDownloadBlocked = data.canDownloadFeedback === false;
   const downloadBlocked = sourceDownloadBlocked || feedbackDownloadBlocked;
   const allowed =
     canWrite(user) && data.status === 'READY' && data.canApply && data.expectedRevision !== undefined;
+  const partitions = (data.partitions || []).map((partition) => ({
+    ...partition,
+    ...((partition.key as Record<string, unknown>) || {}),
+  }));
   const partitionFields = Array.from(
-    new Set((data.partitions || []).flatMap((partition) => Object.keys(partition))),
-  );
-  const previewFields = Array.from(
-    new Set((preview.data?.items || []).flatMap((row) => Object.keys(row.normalizedValues || {}))),
-  );
+    new Set(partitions.flatMap((partition) => Object.keys(partition))),
+  ).filter((field) => !['key', 'keyHash', 'activeVersionId', 'revision'].includes(field));
+  const overwrites =
+    data.requiresOverwriteConfirmation === true ||
+    partitions.some((partition) => !!partition.activeVersionId);
   const displayedEvidence = evidenceTarget ? sourceRow.data?.items[0] : evidence;
   return (
     <>
-      <Link className="small" to="/imports">
-        <ArrowLeftOutlined /> 返回导入中心
-      </Link>
+      {!embedded && (
+        <Link className="small" to="/imports">
+          <ArrowLeftOutlined /> 返回导入记录
+        </Link>
+      )}
       <PageHeader
         eyebrow="IMPORT DETAIL"
         title={data.filename}
@@ -125,7 +158,13 @@ export function ImportDetail({ batchId }: { batchId: string }) {
                 onClick={() => {
                   void client.invalidateQueries({ queryKey: ['rows', data.dataset] });
                   void client.invalidateQueries({ queryKey: ['analytics', data.module] });
-                  navigate(destination.path);
+                  void client.invalidateQueries({ queryKey: ['tax-data'] });
+                  navigate(
+                    data.module === 'tax'
+                      ? `${destination.path}&view=${crypto.randomUUID()}`
+                      : destination.path,
+                  );
+                  onViewData?.();
                 }}
               >
                 查看已生效明细
@@ -139,27 +178,77 @@ export function ImportDetail({ batchId }: { batchId: string }) {
             >
               原始文件
             </Button>
+            {data.canDownloadFailedRows && (
+              <Button icon={<DownloadOutlined aria-hidden />} href={apiUrl(`/imports/${batchId}/failures`)}>
+                下载失败数据与原因
+              </Button>
+            )}
             <Button
               disabled={feedbackDownloadBlocked}
               aria-describedby={feedbackDownloadBlocked ? 'import-download-reason' : undefined}
               href={feedbackDownloadBlocked ? undefined : apiUrl(`/imports/${batchId}/feedback`)}
             >
-              下载纠错报告
+              下载校验报告
             </Button>
-            {canWrite(user) && (
-              <Link
-                className="ant-btn ant-btn-default"
-                to={`/imports/new?revisionOf=${encodeURIComponent(batchId)}&templateId=${encodeURIComponent(data.templateId)}`}
-              >
-                上传修订版本
-              </Link>
-            )}
-            <Button type="primary" disabled={!allowed} onClick={() => setConfirm(true)}>
-              确认生效
+            {canWrite(user) &&
+              (onRevision ? (
+                <Button onClick={() => onRevision(data)}>上传修订版本</Button>
+              ) : (
+                <RouteButton
+                  to={`/imports/new?revisionOf=${encodeURIComponent(batchId)}&templateId=${encodeURIComponent(data.templateId)}`}
+                >
+                  上传修订版本
+                </RouteButton>
+              ))}
+            <Button
+              type="primary"
+              disabled={!allowed}
+              loading={apply.isPending}
+              onClick={() => setConfirm(true)}
+            >
+              {overwrites ? '确认覆盖更新' : '确认导入'}
             </Button>
           </>
         }
       />
+      <ImportReview key={data.id} batch={data} />
+      {apply.error && !confirm && <ErrorState error={apply.error} />}
+      {data.status === 'APPLIED' && (
+        <Alert
+          type="success"
+          showIcon
+          title="导入成功"
+          description={'本次已导入 ' + data.totalRows + ' 条数据，可在下方查看成功明细。'}
+          style={{ marginBottom: 16 }}
+        />
+      )}
+      {data.status === 'READY' && (
+        <Alert
+          type={overwrites ? 'warning' : 'info'}
+          showIcon
+          title={overwrites ? '检测到已有数据或文件内重复，请核对后确认覆盖更新' : '校验通过，请确认导入'}
+          description="下方已标记重复数据和新增内容；覆盖范围内的新增内容也可能是原条目的修改。确认后全量更新文件包含的公司和期间，其他范围保留。"
+          style={{ marginBottom: 16 }}
+        />
+      )}
+      {data.status === 'INVALID' && (
+        <Alert
+          type="error"
+          showIcon
+          title="导入未成功，请修正错误后重新上传"
+          description="错误行已标记为导入失败，其余行仅校验通过，尚未入库。请下载失败数据与原因，在完整数据文件中修正后上传。"
+          style={{ marginBottom: 16 }}
+        />
+      )}
+      {data.status === 'FAILED' && (
+        <Alert
+          type="error"
+          showIcon
+          title="文件处理失败，未导入"
+          description={data.failureMessage || '未能完成解析，没有可确认的条目结果。请检查文件格式后重试。'}
+          style={{ marginBottom: 16 }}
+        />
+      )}
       {downloadBlocked && (
         <Alert
           id="import-download-reason"
@@ -181,7 +270,7 @@ export function ImportDetail({ batchId }: { batchId: string }) {
           <Progress
             percent={data.progress ?? 0}
             status={
-              data.status === 'FAILED' || data.status === 'INVALID'
+              data.status === 'FAILED' || data.status === 'INVALID' || data.status === 'RETURNED'
                 ? 'exception'
                 : data.status === 'APPLIED'
                   ? 'success'
@@ -201,14 +290,20 @@ export function ImportDetail({ batchId }: { batchId: string }) {
                 key: 'revision',
                 label: '修订自',
                 children: data.revisionOf ? (
-                  <Link to={`/imports/${data.revisionOf}`}>{data.revisionOf}</Link>
+                  onOpenBatch ? (
+                    <Button type="link" onClick={() => onOpenBatch(data.revisionOf!)}>
+                      {data.revisionOf}
+                    </Button>
+                  ) : (
+                    <Link to={`/imports/${data.revisionOf}`}>{data.revisionOf}</Link>
+                  )
                 ) : (
                   '首次导入'
                 ),
               },
             ]}
           />
-          {data.blockingReason && (
+          {data.blockingReason && data.status !== 'APPLIED' && (
             <Alert
               style={{ marginTop: 16 }}
               type={data.status === 'FAILED' ? 'error' : 'warning'}
@@ -231,8 +326,8 @@ export function ImportDetail({ batchId }: { batchId: string }) {
       <div className="metric-band">
         {[
           { label: '源数据行', value: data.totalRows },
-          { label: '通过校验', value: data.validRows },
-          { label: '阻断错误行', value: data.errorRows, danger: true },
+          { label: data.status === 'APPLIED' ? '导入成功' : '校验通过，未导入', value: data.validRows },
+          { label: '失败条目', value: data.errorRows, danger: true },
           { label: '警告行', value: data.warningRows },
         ].map((item) => (
           <div className="metric" key={item.label}>
@@ -245,34 +340,43 @@ export function ImportDetail({ batchId }: { batchId: string }) {
       </div>
       <section className="surface">
         <div className="surface-heading">
-          <h2>版本分区</h2>
-          <span className="section-note">确认生效时，以下分区同时切换版本</span>
+          <h2>导入范围</h2>
+          <span className="section-note">按公司和期间核对新增与覆盖范围</span>
         </div>
         <Table
           className="financial-table"
           rowKey={(partition) => JSON.stringify(partition)}
           size="small"
           pagination={false}
-          dataSource={data.partitions || []}
+          dataSource={partitions}
           scroll={{ x: 'max-content' }}
           locale={{ emptyText: <EmptyState description="尚未解析出分区" /> }}
-          columns={partitionFields.map((field) => ({
-            title:
-              (
-                {
-                  companyId: '公司',
-                  dataset: '数据集',
-                  period: '期间',
-                  ledger: '账簿',
-                  currency: '币种',
-                  fundId: '基金',
-                  asOfDate: '快照日期',
-                  currentVersion: '当前版本',
-                } as Record<string, string>
-              )[field] || field,
-            dataIndex: field,
-            render: (value) => <PlainValue value={value} />,
-          }))}
+          columns={[
+            {
+              title: '处理方式',
+              key: 'change',
+              render: (_, partition) => (partition.activeVersionId ? '覆盖更新' : '新增范围'),
+            },
+            ...partitionFields.map((field) => ({
+              title:
+                (
+                  {
+                    companyId: '公司',
+                    dataset: '数据集',
+                    period: '期间',
+                    ledger: '账簿',
+                    currency: '币种',
+                    fundId: '基金',
+                    asOfDate: '快照日期',
+                    currentVersion: '当前版本',
+                    rowCount: '上传条数',
+                    referenceSetId: '参考集',
+                  } as Record<string, string>
+                )[field] || field,
+              dataIndex: field,
+              render: (value: unknown) => <PlainValue value={value} />,
+            })),
+          ]}
         />
       </section>
       <Tabs
@@ -402,88 +506,64 @@ export function ImportDetail({ batchId }: { batchId: string }) {
           },
           {
             key: 'preview',
-            label: '源行预览',
+            label: '导入明细',
             children: (
-              <section className="surface">
-                {preview.error ? (
-                  <ErrorState error={preview.error} />
-                ) : (
-                  <Table<PreviewRow>
-                    className="financial-table"
-                    rowKey="id"
-                    size="small"
-                    loading={preview.isFetching}
-                    dataSource={preview.data?.items || []}
-                    scroll={{ x: 'max-content' }}
-                    pagination={{
-                      current: previewPage,
-                      pageSize: 50,
-                      total: preview.data?.total || 0,
-                      showSizeChanger: false,
-                      onChange: setPreviewPage,
-                    }}
-                    columns={[
-                      {
-                        title: '源位置',
-                        key: 'position',
-                        width: 150,
-                        render: (_, row) => `${row.sheet} / ${row.row}`,
-                      },
-                      ...previewFields.map((field) => ({
-                        title: field,
-                        key: field,
-                        width: 160,
-                        render: (_: unknown, row: PreviewRow) => (
-                          <PlainValue value={row.normalizedValues?.[field]} />
-                        ),
-                      })),
-                      {
-                        title: '校验问题',
-                        key: 'issues',
-                        width: 100,
-                        render: (_, row) =>
-                          row.hasErrors
-                            ? '有阻断错误'
-                            : row.hasWarnings
-                              ? '有警告'
-                              : row.issues?.length || '—',
-                      },
-                      {
-                        title: '来源',
-                        fixed: 'right',
-                        width: 100,
-                        render: (_, row) => (
-                          <Button
-                            type="link"
-                            size="small"
-                            onClick={() => {
-                              setEvidenceTarget(undefined);
-                              setEvidence(row);
-                            }}
-                          >
-                            查看源行
-                          </Button>
-                        ),
-                      },
-                    ]}
-                  />
-                )}
-              </section>
+              <ImportResultTable
+                batch={data}
+                active={active && tab === 'preview'}
+                onSource={(row) => {
+                  setEvidenceTarget(undefined);
+                  setEvidence(row);
+                }}
+              />
             ),
           },
+          ...(partitions.some((partition) => !!partition.activeVersionId)
+            ? [
+                {
+                  key: 'existing',
+                  label: '将覆盖的原数据',
+                  children: (
+                    <ImportResultTable
+                      batch={data}
+                      active={active && tab === 'existing'}
+                      existing
+                      onSource={(row) => {
+                        setEvidenceTarget(undefined);
+                        setEvidence(row);
+                      }}
+                    />
+                  ),
+                },
+              ]
+            : []),
         ]}
       />
       <Modal
-        title="确认此批次生效"
+        title={overwrites ? '确认覆盖更新' : '确认导入数据'}
         open={confirm}
         onCancel={() => setConfirm(false)}
-        onOk={() => apply.mutate()}
-        okText="生效此批次"
+        onOk={() => apply.mutate(overwrites)}
+        okText={overwrites ? '确认覆盖并导入' : '开始导入'}
         cancelText="继续核对"
         confirmLoading={apply.isPending}
       >
-        <p>本批次的 {data.partitions?.length || 0} 个分区将在同一事务中生效，历史版本继续保留。</p>
-        <p className="small muted">若期间已锁定或数据版本已变化，系统会拒绝本次操作，请刷新并重新核对。</p>
+        <p>
+          将导入 {data.totalRows} 条数据，涉及 {data.partitions?.length || 0} 个数据范围。历史版本继续保留。
+        </p>
+        {overwrites && (
+          <Alert
+            type="warning"
+            showIcon
+            title="请确认已核对重复明细和将覆盖的原数据。文件内重复行不会自动删除。"
+          />
+        )}
+        <p>
+          仅全量覆盖文件包含的公司、期间及对应数据分区；未出现的公司和期间保留。同一分区内请提供完整数据。
+        </p>
+        <p className="small muted">
+          若数据版本已变化，请重新上传完整文件并校验；若期间已锁定，需先重开该期间。
+        </p>
         {apply.error && <ErrorState error={apply.error} />}
       </Modal>
       <Drawer

@@ -4,23 +4,18 @@ import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
-import { renderApp } from '../../test/render';
+import { renderApp, waitForAnalysisReady } from '../../test/render';
 import { clearCsrf } from '../../api/client';
 import type { DataQuery, Dataset } from '../../api/types';
 import { AnalyticsWorkspace } from './AnalyticsWorkspace';
+import { clickPlot, plots, showPlotTooltip } from '../../test/plotHarness';
 
 // JSDOM has no chart layout. Keep our chart adapter real and trigger the registered
 // third-party click callback, then assert the actual workspace's emitted query.
-const chartClicks = vi.hoisted(() => new Map<HTMLElement, (event: { dataIndex: number }) => void>());
-vi.mock('echarts/core', () => ({
-  use: () => {},
-  init: (root: HTMLElement) => ({
-    setOption: () => {},
-    resize: () => {},
-    dispose: () => chartClicks.delete(root),
-    on: (_event: string, handler: (event: { dataIndex: number }) => void) => chartClicks.set(root, handler),
-  }),
-}));
+vi.mock('@ant-design/plots', async () => {
+  const { PlotHarness } = await import('../../test/plotHarness');
+  return { Column: PlotHarness, Line: PlotHarness };
+});
 const datasets: Dataset[] = [
   {
     id: 'revenue_cost',
@@ -70,7 +65,7 @@ const server = setupServer(
           comparison: { status: 'NOT_REQUESTED' },
         },
       ],
-      series: [],
+      series: rows.map((row) => ({ ...row, dimension: '2026-11' })),
       breakdowns: rows,
       table: rows,
       sourceVersions: [
@@ -85,7 +80,7 @@ afterEach(() => {
   server.resetHandlers();
   clearCsrf();
   vi.restoreAllMocks();
-  chartClicks.clear();
+  plots.clear();
   ratio = false;
   nullCurrency = false;
   sourceUnits = false;
@@ -105,16 +100,16 @@ it.each(['table', 'chart'])(
   async (mode) => {
     if (mode === 'chart') vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(900);
     renderApp(<Harness />);
-    await screen.findByText('分币种分析');
+    await waitForAnalysisReady();
     if (mode === 'table') {
       await userEvent.click(screen.getByText('等价表格'));
       const table = within(screen.getByRole('table', { name: '分析等价表格' }));
       await userEvent.click(table.getAllByRole('button', { name: '查看来源明细' })[0]);
     } else {
-      const chart = screen.getByRole('img', {
+      const chart = within(screen.getByRole('region', { name: '分析结果' })).getByRole('img', {
         name: '营业收入 · CNY · 元，精确数值和键盘下钻请使用等价表格',
       });
-      act(() => chartClicks.get(chart)!({ dataIndex: 0 }));
+      act(() => clickPlot(chart, 0));
     }
     expect(JSON.parse(screen.getByLabelText('下钻范围').textContent!)).toEqual({
       companyIds: ['C001'],
@@ -142,7 +137,7 @@ it.each(['table', 'chart'])(
 it('preserves a ratio currency without applying the derived percent unit to money source rows', async () => {
   ratio = true;
   renderApp(<Harness />);
-  await screen.findByText('分币种分析');
+  await waitForAnalysisReady();
   await userEvent.click(screen.getByText('等价表格'));
   await userEvent.click(
     within(screen.getByRole('table', { name: '分析等价表格' })).getAllByRole('button', {
@@ -165,7 +160,7 @@ it.each(['amountCurrency', 'currency'])(
       ),
     }));
     renderApp(<Harness catalog={catalog} />);
-    await screen.findByText('分币种分析');
+    await waitForAnalysisReady();
     await userEvent.click(screen.getByText('等价表格'));
     await userEvent.click(
       within(screen.getByRole('table', { name: '分析等价表格' })).getByRole('button', {
@@ -189,7 +184,7 @@ it.each(['table', 'chart'])(
     sourceUnits = true;
     if (mode === 'chart') vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(900);
     renderApp(<Harness />);
-    await screen.findByText('分币种分析');
+    await waitForAnalysisReady();
     if (mode === 'table') {
       await userEvent.click(screen.getByText('等价表格'));
       const table = within(screen.getByRole('table', { name: '分析等价表格' }));
@@ -198,13 +193,41 @@ it.each(['table', 'chart'])(
       expect(updatedTable.getByRole('columnheader', { name: '来源单位' })).toBeInTheDocument();
       expect(updatedTable.getByRole('cell', { name: '万元' })).toBeInTheDocument();
     } else {
-      const chart = screen.getByRole('img', {
+      const chart = within(screen.getByRole('region', { name: '分析结果' })).getByRole('img', {
         name: '毛利率 · CNY · % · 来源万元，精确数值和键盘下钻请使用等价表格',
       });
-      act(() => chartClicks.get(chart)!({ dataIndex: 0 }));
+      act(() => clickPlot(chart, 0));
     }
     const query = JSON.parse(screen.getByLabelText('下钻范围').textContent!);
     expect(query.currency).toBe('CNY');
     expect(query.filters).toContainEqual({ field: 'unit', operator: 'eq', value: '万元' });
   },
 );
+
+it('drills from a trend tooltip by period with its currency, unit and fixed source version', async () => {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(900);
+  const catalog = datasets.map((dataset) => ({
+    ...dataset,
+    fields: [...(dataset.fields || []), { key: 'period', label: '期间', type: 'period' }],
+  }));
+  renderApp(<Harness catalog={catalog} />);
+  await waitForAnalysisReady();
+  // Period aggregation automatically selects the trend without a presentation toggle.
+  const chart = within(screen.getByRole('region', { name: '分析结果' })).getByRole('img', {
+    name: '营业收入 · USD · 元，精确数值和键盘下钻请使用等价表格',
+  });
+  showPlotTooltip(chart, 0);
+  await userEvent.click(screen.getByRole('button', { name: '查看来源明细' }));
+  expect(JSON.parse(screen.getByLabelText('下钻范围').textContent!)).toEqual({
+    companyIds: ['C001'],
+    currency: 'USD',
+    versionIds: ['source-fixed'],
+    filters: [
+      { field: 'period', operator: 'eq', value: '2026-11' },
+      { field: 'unit', operator: 'eq', value: '元' },
+    ],
+    sort: [],
+    page: 1,
+    pageSize: 50,
+  });
+});

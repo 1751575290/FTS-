@@ -2,7 +2,8 @@ import { Button, Input, Select, Tag } from 'antd';
 import { SearchOutlined } from '@ant-design/icons';
 import type { FilterDraft } from './queryState';
 import type { Field } from '../../api/types';
-import { useUser } from '../auth/session';
+import { CompanySelect, CompanyScopeTag } from '../../components/CompanySelect';
+import { MonthRangeField } from '../../components/MonthRangeField';
 export function FilterBar({
   draft,
   applied,
@@ -20,49 +21,32 @@ export function FilterBar({
   busy: boolean;
   searchFields: Field[];
 }) {
-  const user = useUser();
   const changed = JSON.stringify(draft) !== JSON.stringify(applied);
   const patch = (value: Partial<FilterDraft>) => onChange({ ...draft, ...value });
   return (
     <section className="surface">
       <form
-        className="filter-grid"
+        className="filter-strip"
         onSubmit={(event) => {
           event.preventDefault();
           onApply();
         }}
       >
-        <label className="filter-field wide">
+        <label className="filter-field wide company-scope-field">
           公司范围
-          <Select
+          <CompanySelect
             aria-label="公司范围"
-            mode="multiple"
-            maxTagCount="responsive"
-            placeholder="全部授权公司"
             value={draft.companyIds}
             onChange={(companyIds) => patch({ companyIds })}
-            options={user.companyIds.map((value) => ({ value, label: value }))}
           />
         </label>
-        <label className="filter-field">
-          开始期间
-          <input
-            aria-label="开始期间"
-            type="month"
-            value={draft.periodFrom}
-            onChange={(event) => patch({ periodFrom: event.target.value })}
+        <div className="filter-field" role="group" aria-label="期间范围">
+          <span>期间范围</span>
+          <MonthRangeField
+            value={[draft.periodFrom, draft.periodTo]}
+            onChange={([periodFrom, periodTo]) => patch({ periodFrom, periodTo })}
           />
-        </label>
-        <label className="filter-field">
-          结束期间
-          <input
-            aria-label="结束期间"
-            type="month"
-            value={draft.periodTo}
-            min={draft.periodFrom || undefined}
-            onChange={(event) => patch({ periodTo: event.target.value })}
-          />
-        </label>
+        </div>
         <label className="filter-field">
           报表币种
           <Select
@@ -111,7 +95,7 @@ export function FilterBar({
       </form>
       <div className="applied-bar">
         <span>已应用范围</span>
-        <Tag>{applied.companyIds.length ? applied.companyIds.join('、') : '全部授权公司'}</Tag>
+        <CompanyScopeTag ids={applied.companyIds} />
         <Tag>
           {applied.periodFrom || '不限起期'} — {applied.periodTo || '不限止期'}
         </Tag>

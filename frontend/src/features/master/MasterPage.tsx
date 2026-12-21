@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Button, Drawer, Input, Select, Table, Tabs, Tag } from 'antd';
+import { Button, Drawer, Input, Menu, Select, Table, Tabs, Tag } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
 import { api, apiUrl } from '../../api/client';
 import type { MasterRecord, Page } from '../../api/types';
 import { EmptyState, ErrorState, PageHeader, PlainValue } from '../../components/States';
@@ -13,6 +13,7 @@ import { MasterEditor } from './MasterEditor';
 import { RuleEditor } from './RuleEditor';
 import { masterTypes } from './masterTypes';
 export function MasterPage({ type = 'companies' }: { type?: string }) {
+  const navigate = useNavigate();
   const user = useUser();
   const [companyId, setCompanyId] = useState(user.companyIds[0] || '');
   const [draft, setDraft] = useState('');
@@ -189,11 +190,19 @@ export function MasterPage({ type = 'companies' }: { type?: string }) {
       />
       <div className="master-layout">
         <aside className="surface master-tabs">
-          {Object.entries(masterTypes).map(([key, label]) => (
-            <NavLink key={key} to={`/master/${key}`} className={type === key ? 'active' : ''}>
-              {label}
-            </NavLink>
-          ))}
+          <Menu
+            mode="inline"
+            selectedKeys={[type]}
+            inlineIndent={12}
+            onClick={({ key, domEvent }) => {
+              if (!(domEvent.target instanceof Element && domEvent.target.closest('a')))
+                navigate(`/master/${key}`);
+            }}
+            items={Object.entries(masterTypes).map(([key, label]) => ({
+              key,
+              label: <NavLink to={`/master/${key}`}>{label}</NavLink>,
+            }))}
+          />
         </aside>
         <section className="surface">
           <div className="surface-heading">

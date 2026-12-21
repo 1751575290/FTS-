@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
@@ -63,6 +63,141 @@ afterEach(() => {
   clearCsrf();
 });
 afterAll(() => server.close());
+it('shows duplicate and new rows, then sends explicit overwrite consent before reporting success', async () => {
+  let applied = false;
+  let body: Record<string, unknown> = {};
+  server.use(
+    http.get('*/api/imports/batch-test', () =>
+      HttpResponse.json({
+        ...base,
+        status: applied ? 'APPLIED' : 'READY',
+        canApply: !applied,
+        errorRows: 0,
+        requiresOverwriteConfirmation: true,
+        fieldLabels: { amount: '金额' },
+        partitions: [
+          { key: { companyId: 'C001', period: '2025-12' }, rowCount: 2, activeVersionId: 'old-version' },
+        ],
+      }),
+    ),
+    http.get('*/api/imports/batch-test/preview', () =>
+      HttpResponse.json({
+        items: [
+          {
+            id: 'dup',
+            sheet: '数据',
+            row: 2,
+            sourceValues: { amount: '10.00' },
+            normalizedValues: { amount: '10.00' },
+            changeType: 'DUPLICATE',
+            replacesPartition: true,
+            importResult: applied ? 'SUCCESS' : 'PENDING',
+          },
+          {
+            id: 'new',
+            sheet: '数据',
+            row: 3,
+            sourceValues: { amount: '20.00' },
+            normalizedValues: { amount: '20.00' },
+            changeType: 'NEW',
+            replacesPartition: false,
+            importResult: applied ? 'SUCCESS' : 'PENDING',
+          },
+        ],
+        total: 2,
+        page: 1,
+        pageSize: 50,
+      }),
+    ),
+    http.get('*/api/imports/batch-test/existing', () =>
+      HttpResponse.json({ items: [], total: 0, page: 1, pageSize: 50 }),
+    ),
+    http.post('*/api/imports/batch-test/apply', async ({ request }) => {
+      body = (await request.json()) as Record<string, unknown>;
+      applied = true;
+      return HttpResponse.json({ ...base, status: 'APPLIED', canApply: false });
+    }),
+  );
+  renderApp(<ImportDetail batchId="batch-test" initialTab="preview" autoImportNew />);
+  expect(await screen.findByText('重复数据')).toBeInTheDocument();
+  expect(screen.getByText('新增内容')).toBeInTheDocument();
+  expect(applied).toBe(false);
+  await userEvent.click(screen.getByRole('button', { name: '确认覆盖更新' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByText('确认覆盖更新')).toBeInTheDocument();
+  await userEvent.click(within(dialog).getByRole('button', { name: '确认覆盖并导入' }));
+  await waitFor(() => expect(body).toEqual({ expectedRevision: 'opaque-test', overwriteConfirmed: true }));
+  expect((await screen.findAllByText('导入成功')).length).toBeGreaterThan(0);
+});
+it('automatically imports a newly uploaded valid batch when the server reports no replacement or duplicates', async () => {
+  let applied = false;
+  server.use(
+    http.get('*/api/imports/batch-test', () =>
+      HttpResponse.json({
+        ...base,
+        status: applied ? 'APPLIED' : 'READY',
+        canApply: !applied,
+        errorRows: 0,
+        requiresOverwriteConfirmation: false,
+      }),
+    ),
+    http.post('*/api/imports/batch-test/apply', async ({ request }) => {
+      expect(await request.json()).toEqual({ expectedRevision: 'opaque-test', overwriteConfirmed: false });
+      applied = true;
+      return HttpResponse.json({ ...base, status: 'APPLIED', canApply: false });
+    }),
+  );
+  renderApp(<ImportDetail batchId="batch-test" initialTab="preview" autoImportNew />);
+  await waitFor(() => expect(applied).toBe(true));
+  expect((await screen.findAllByText('导入成功')).length).toBeGreaterThan(0);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+it('filters failed rows on the server and displays original bad values with their reasons', async () => {
+  let filter = '';
+  server.use(
+    http.get('*/api/imports/batch-test', () =>
+      HttpResponse.json({
+        ...base,
+        status: 'INVALID',
+        canApply: false,
+        canDownloadSource: false,
+        canDownloadFeedback: false,
+        canDownloadFailedRows: true,
+        fieldLabels: { amount: '金额' },
+      }),
+    ),
+    http.get('*/api/imports/batch-test/preview', ({ request }) => {
+      filter = new URL(request.url).searchParams.get('result') || '';
+      return HttpResponse.json({
+        items: [
+          {
+            id: 'bad',
+            sheet: '数据',
+            row: 3,
+            sourceValues: { amount: '错误金额' },
+            normalizedValues: { amount: null },
+            hasErrors: true,
+            importResult: 'ERROR',
+            errors: [{ code: 'DECIMAL', message: '金额必须为数字', suggestion: '修改原始金额' }],
+          },
+        ],
+        total: 1,
+        page: 1,
+        pageSize: 50,
+      });
+    }),
+  );
+  renderApp(<ImportDetail batchId="batch-test" initialTab="preview" />);
+  expect(await screen.findByText('错误金额')).toBeInTheDocument();
+  expect(screen.getByText(/金额必须为数字/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('combobox', { name: '条目结果' }));
+  await userEvent.click(await screen.findByText('失败条目', { selector: '.ant-select-item-option-content' }));
+  await waitFor(() => expect(filter).toBe('errors'));
+  expect(screen.getByRole('link', { name: '下载失败数据与原因' })).toHaveAttribute(
+    'href',
+    '/api/imports/batch-test/failures',
+  );
+});
 it('opens an applied investment batch in its precise active dataset without a saved release or pinned version', async () => {
   server.use(
     http.get('*/api/imports/batch-test', () =>
@@ -174,12 +309,12 @@ it('blocks activation for an invalid batch and gives correction and feedback pat
   );
   renderApp(<ImportDetail batchId="batch-test" />);
   expect(await screen.findByText('科目编码与路径冲突')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '确认生效' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '确认导入' })).toBeDisabled();
   expect(screen.getByRole('link', { name: /原始文件/ })).toHaveAttribute(
     'href',
     '/api/imports/batch-test/source',
   );
-  expect(screen.getByRole('link', { name: '下载纠错报告' })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: '下载校验报告' })).toHaveAttribute(
     'href',
     '/api/imports/batch-test/feedback',
   );
@@ -220,13 +355,13 @@ it.each([
     expect(screen.queryByRole('link', { name: /原始文件/ })).not.toBeInTheDocument();
   }
   if (grants.canDownloadFeedback) {
-    expect(screen.getByRole('link', { name: '下载纠错报告' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '下载校验报告' })).toHaveAttribute(
       'href',
       '/api/imports/batch-test/feedback',
     );
   } else {
-    expect(screen.getByRole('button', { name: '下载纠错报告' })).toBeDisabled();
-    expect(screen.queryByRole('link', { name: '下载纠错报告' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '下载校验报告' })).toBeDisabled();
+    expect(screen.queryByRole('link', { name: '下载校验报告' })).not.toBeInTheDocument();
   }
   if (restricted) expect(screen.getByText('附属内容尚未确认公司范围，文件下载受限')).toBeInTheDocument();
 });
@@ -250,8 +385,8 @@ it('requires an explicit apply and sends the concurrency token before showing ac
     }),
   );
   renderApp(<ImportDetail batchId="batch-test" />);
-  await userEvent.click(await screen.findByRole('button', { name: '确认生效' }));
-  await userEvent.click(await screen.findByRole('button', { name: '生效此批次' }));
+  await userEvent.click(await screen.findByRole('button', { name: '确认导入' }));
+  await userEvent.click(await screen.findByRole('button', { name: '开始导入' }));
   expect(await screen.findByText('已生效')).toBeInTheDocument();
 });
 it('does not offer mutation actions to a viewer even when the batch is ready', async () => {
@@ -261,7 +396,7 @@ it('does not offer mutation actions to a viewer even when the batch is ready', a
     ),
   );
   renderApp(<ImportDetail batchId="batch-test" />, { ...testUser, roles: ['VIEWER'] });
-  expect(await screen.findByRole('button', { name: '确认生效' })).toBeDisabled();
+  expect(await screen.findByRole('button', { name: '确认导入' })).toBeDisabled();
 });
 it('drills from an issue to the exact source sheet and row', async () => {
   server.use(
@@ -355,7 +490,7 @@ it.each(['issues', 'preview'])('refreshes %s after validation reaches its final 
   );
   renderApp(<ImportDetail batchId="batch-test" />);
   await screen.findByText('校验中');
-  if (tab === 'preview') await userEvent.click(screen.getByRole('tab', { name: '源行预览' }));
+  if (tab === 'preview') await userEvent.click(screen.getByRole('tab', { name: '导入明细' }));
   expect(screen.queryByText(tab === 'issues' ? '终态校验错误' : '终态来源科目')).not.toBeInTheDocument();
   await screen.findByText('校验未通过', {}, { timeout: 3000 });
   expect(await screen.findByText(tab === 'issues' ? '终态校验错误' : '终态来源科目')).toBeInTheDocument();

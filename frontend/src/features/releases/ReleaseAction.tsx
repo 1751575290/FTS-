@@ -59,8 +59,8 @@ export function ReleaseAction({
       </p>
       <p className="small muted">
         {reopen
-          ? '重开允许提交修订导入；原有发布快照与其数据、规则版本继续保留。'
-          : '发布会固定本次已核对的数据与规则版本并锁定月份。若检查结果已变化，服务器将拒绝发布。'}
+          ? '重开针对该公司整月，允许提交修订导入；原有发布快照与其数据、规则版本继续保留。'
+          : '发布会固定本次已核对的数据与规则版本，并锁定该公司整月。请核对清单中的所有月结数据；若检查结果已变化，服务器将拒绝发布。'}
       </p>
       <Form form={form} layout="vertical" onFinish={(values) => action.mutate(values)}>
         <Form.Item

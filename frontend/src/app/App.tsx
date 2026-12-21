@@ -1,9 +1,10 @@
-import { lazy, Suspense } from 'react';
-import { Navigate, Route, Routes, useParams, useSearchParams } from 'react-router-dom';
+import { lazy, Suspense, useState } from 'react';
+import { Navigate, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { Result } from 'antd';
 import { AuthBoundary } from '../features/auth/AuthBoundary';
 import { LoginPage } from '../features/auth/LoginPage';
 import { hasModule, useUser } from '../features/auth/session';
+import type { Template } from '../api/types';
 const FinancialModule = lazy(() =>
   import('../features/analytics/FinancialModule').then((module) => ({ default: module.FinancialModule })),
 );
@@ -23,11 +24,17 @@ const ImportDetail = lazy(() =>
 const ImportList = lazy(() =>
   import('../features/imports/ImportList').then((module) => ({ default: module.ImportList })),
 );
+const ExportHistory = lazy(() =>
+  import('../features/datasets/ExportHistory').then((module) => ({ default: module.ExportHistory })),
+);
 const ImportWizard = lazy(() =>
   import('../features/imports/ImportWizard').then((module) => ({ default: module.ImportWizard })),
 );
 const TemplateCatalog = lazy(() =>
   import('../features/imports/TemplateCatalog').then((module) => ({ default: module.TemplateCatalog })),
+);
+const ImportDialog = lazy(() =>
+  import('../features/imports/ImportDialog').then((module) => ({ default: module.ImportDialog })),
 );
 import { masterTypes } from '../features/master/masterTypes';
 const MasterPage = lazy(() =>
@@ -36,23 +43,64 @@ const MasterPage = lazy(() =>
 const PrototypePage = lazy(() =>
   import('../features/prototypes/PrototypePage').then((module) => ({ default: module.PrototypePage })),
 );
+const TaxWorkspace = lazy(() =>
+  import('../features/prototypes/TaxWorkspace').then((module) => ({ default: module.TaxWorkspace })),
+);
 import { LoadingState } from '../components/States';
 const AppShell = lazy(() => import('./AppShell').then((module) => ({ default: module.AppShell })));
 import { ModuleGate } from './ModuleGate';
+import { firstSettingsPath } from './settingsNavigation';
+const SettingsLayout = lazy(() =>
+  import('./SettingsLayout').then((module) => ({ default: module.SettingsLayout })),
+);
+function SettingsHome() {
+  const destination = firstSettingsPath(useUser());
+  return destination ? (
+    <Navigate to={destination} replace />
+  ) : (
+    <Result status="403" title="未取得系统设置访问权限" />
+  );
+}
 function HomeRedirect() {
   const user = useUser();
-  const module = ['revenue', 'expense', 'investment', 'imports', 'master', 'releases', 'admin'].find((item) =>
-    hasModule(user, item),
-  );
-  return module ? (
-    <Navigate to={`/${module}`} replace />
+  const module = [
+    'revenue',
+    'expense',
+    'investment',
+    'tax',
+    'consolidation',
+    'entities',
+    'impairment',
+    'risk',
+    'imports',
+    'master',
+    'releases',
+  ].find((item) => hasModule(user, item));
+  const destination = module
+    ? ['imports', 'master'].includes(module)
+      ? '/settings'
+      : `/${module}`
+    : firstSettingsPath(user)
+      ? '/settings'
+      : undefined;
+  return destination ? (
+    <Navigate to={destination} replace />
   ) : (
     <Result status="403" title="尚未分配业务模块" subTitle="请联系管理员配置访问权限。" />
   );
 }
 function ImportRoute() {
   const { id } = useParams();
-  return <ImportDetail key={id} batchId={id!} />;
+  const location = useLocation();
+  const [params] = useSearchParams();
+  return (
+    <ImportDetail
+      key={id}
+      batchId={id!}
+      autoImportNew={location.state?.autoImportNew === true}
+      initialTab={params.get('tab') === 'preview' ? 'preview' : 'issues'}
+    />
+  );
 }
 function NewImportRoute() {
   const [params] = useSearchParams();
@@ -63,6 +111,24 @@ function NewImportRoute() {
       initialTemplate={params.get('templateId') || undefined}
       revisionOf={params.get('revisionOf') || undefined}
     />
+  );
+}
+function TemplateRoute() {
+  const [template, setTemplate] = useState<Template>();
+  return (
+    <>
+      <TemplateCatalog onUseTemplate={setTemplate} />
+      <Suspense fallback={<LoadingState />}>
+        {template && (
+          <ImportDialog
+            open
+            dataset={template.dataset}
+            templateId={template.id}
+            onClose={() => setTemplate(undefined)}
+          />
+        )}
+      </Suspense>
+    </>
   );
 }
 function MasterRoute() {
@@ -100,6 +166,7 @@ export function App() {
                 </ModuleGate>
               }
             />
+            <Route path="/exports" element={<ExportHistory />} />
             <Route
               path="/imports/new"
               element={
@@ -116,23 +183,52 @@ export function App() {
                 </ModuleGate>
               }
             />
+            <Route element={<SettingsLayout />}>
+              <Route path="/settings" element={<SettingsHome />} />
+              <Route
+                path="/templates"
+                element={
+                  <ModuleGate module="imports">
+                    <TemplateRoute />
+                  </ModuleGate>
+                }
+              />
+              <Route
+                path="/master/:type?"
+                element={
+                  <ModuleGate module="master">
+                    <MasterRoute />
+                  </ModuleGate>
+                }
+              />
+              <Route
+                path="/admin"
+                element={
+                  <ModuleGate module="admin">
+                    <AccessGate kind="users">
+                      <UserWorkspace />
+                    </AccessGate>
+                  </ModuleGate>
+                }
+              />
+              <Route
+                path="/audit"
+                element={
+                  <AccessGate kind="audit">
+                    <AuditWorkspace />
+                  </AccessGate>
+                }
+              />
+            </Route>
             <Route
-              path="/templates"
+              path="/tax"
               element={
-                <ModuleGate module="imports">
-                  <TemplateCatalog />
+                <ModuleGate module="tax">
+                  <TaxWorkspace />
                 </ModuleGate>
               }
             />
-            <Route
-              path="/master/:type?"
-              element={
-                <ModuleGate module="master">
-                  <MasterRoute />
-                </ModuleGate>
-              }
-            />
-            {['consolidation', 'entities', 'impairment', 'tax', 'risk'].map((module) => (
+            {['consolidation', 'entities', 'impairment', 'risk'].map((module) => (
               <Route
                 key={module}
                 path={`/${module}`}
@@ -149,24 +245,6 @@ export function App() {
                 <ModuleGate module="releases">
                   <ReleaseWorkspace />
                 </ModuleGate>
-              }
-            />
-            <Route
-              path="/admin"
-              element={
-                <ModuleGate module="admin">
-                  <AccessGate kind="users">
-                    <UserWorkspace />
-                  </AccessGate>
-                </ModuleGate>
-              }
-            />
-            <Route
-              path="/audit"
-              element={
-                <AccessGate kind="audit">
-                  <AuditWorkspace />
-                </AccessGate>
               }
             />
             <Route

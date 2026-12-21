@@ -45,6 +45,41 @@ export function AnalysisEvidence({ data }: { data: AnalyticsResult }) {
                 </>
               ),
             },
+            ...(data.comparisonSourceVersions?.length
+              ? [
+                  {
+                    key: 'comparison',
+                    label: `查看基期 ${data.comparisonSourceVersions.length} 个源数据版本 · ${data.comparisonScope?.periodFrom || ''} ～ ${data.comparisonScope?.periodTo || ''}`,
+                    children: (
+                      <>
+                        <Table
+                          size="small"
+                          rowKey="versionId"
+                          pagination={false}
+                          dataSource={data.comparisonSourceVersions}
+                          scroll={{ x: 700 }}
+                          columns={[
+                            { title: '数据集', dataIndex: 'dataset' },
+                            { title: '公司', dataIndex: 'companyId' },
+                            { title: '数据版本', dataIndex: 'versionId' },
+                          ]}
+                        />
+                        <Table
+                          size="small"
+                          rowKey="versionId"
+                          pagination={false}
+                          dataSource={data.comparisonRuleVersions || []}
+                          columns={[
+                            { title: '公司', dataIndex: 'companyId' },
+                            { title: '规则', dataIndex: 'ruleKey' },
+                            { title: '规则版本', dataIndex: 'version' },
+                          ]}
+                        />
+                      </>
+                    ),
+                  },
+                ]
+              : []),
           ]}
         />
       </div>

@@ -8,7 +8,21 @@ import type { ImportBatch, Page } from '../../api/types';
 import { EmptyState, ErrorState, PageHeader, StatusTag } from '../../components/States';
 import { formatTime } from '../../components/format';
 import { canWrite, useUser } from '../auth/session';
-export function ImportList() {
+import { DateField } from '../../components/DateField';
+import { RouteButton } from '../../components/RouteButton';
+export function ImportList({
+  embedded = false,
+  active = true,
+  onOpenBatch,
+  onNewImport,
+  onTemplates,
+}: {
+  embedded?: boolean;
+  active?: boolean;
+  onOpenBatch?: (id: string) => void;
+  onNewImport?: () => void;
+  onTemplates?: () => void;
+} = {}) {
   const user = useUser();
   const initial = { status: '', module: '', templateId: '', companyId: '', period: '' };
   const [draft, setDraft] = useState(initial);
@@ -18,7 +32,9 @@ export function ImportList() {
     queryKey: ['imports', filters, page],
     queryFn: ({ signal }) =>
       api<Page<ImportBatch>>(apiUrl('/imports', { ...filters, page, pageSize: 50 }), { signal }),
+    enabled: active,
     refetchInterval: (query) =>
+      active &&
       query.state.data?.items.some((batch) =>
         ['QUEUED', 'PARSING', 'VALIDATING', 'APPLYING'].includes(batch.status),
       )
@@ -27,23 +43,36 @@ export function ImportList() {
   });
   return (
     <>
-      <PageHeader
-        eyebrow="IMPORT CENTER"
-        title="导入中心"
-        description="从上传、校验到版本生效，追踪每一次财务数据变更。"
-        extra={
-          <>
-            <Link className="ant-btn ant-btn-default" to="/templates">
-              标准模板库
-            </Link>
+      {!embedded && (
+        <PageHeader
+          eyebrow="IMPORT HISTORY"
+          title="导入记录"
+          description="查看各功能的导入进度、校验结果和历史版本。日常导入可直接在对应功能页完成。"
+          extra={
+            <>
+              <RouteButton to="/templates">标准模板库</RouteButton>
+              {canWrite(user) && (
+                <RouteButton type="primary" to="/imports/new" icon={<PlusOutlined aria-hidden />}>
+                  新建导入
+                </RouteButton>
+              )}
+            </>
+          }
+        />
+      )}
+      {embedded && (
+        <div className="table-toolbar">
+          <span className="small muted">查看各功能的导入记录、校验结果和历史版本。</span>
+          <div className="table-toolbar-actions">
+            <Button onClick={onTemplates}>标准模板库</Button>
             {canWrite(user) && (
-              <Link className="ant-btn ant-btn-primary" to="/imports/new">
-                <PlusOutlined aria-hidden /> 新建导入
-              </Link>
+              <Button icon={<PlusOutlined aria-hidden />} onClick={onNewImport}>
+                新建导入
+              </Button>
             )}
-          </>
-        }
-      />
+          </div>
+        </div>
+      )}
       <section className="surface">
         <form
           className="filter-grid"
@@ -67,6 +96,7 @@ export function ImportList() {
                 ['VALIDATING', '校验中'],
                 ['READY', '待生效'],
                 ['INVALID', '校验未通过'],
+                ['RETURNED', '已打回'],
                 ['APPLIED', '已生效'],
                 ['FAILED', '处理失败'],
               ].map(([value, label]) => ({ value, label }))}
@@ -101,11 +131,10 @@ export function ImportList() {
           </label>
           <label className="filter-field">
             期间
-            <input
-              type="month"
+            <DateField
               aria-label="期间"
               value={draft.period}
-              onChange={(event) => setDraft({ ...draft, period: event.target.value })}
+              onChange={(period) => setDraft({ ...draft, period })}
             />
           </label>
           <label className="filter-field">
@@ -179,7 +208,13 @@ export function ImportList() {
                 width: 265,
                 render: (_, batch) => (
                   <div>
-                    <Link to={`/imports/${batch.id}`}>{batch.filename}</Link>
+                    {onOpenBatch ? (
+                      <Button type="link" size="small" onClick={() => onOpenBatch(batch.id)}>
+                        {batch.filename}
+                      </Button>
+                    ) : (
+                      <Link to={`/imports/${batch.id}`}>{batch.filename}</Link>
+                    )}
                     <div className="small muted" style={{ marginTop: 4 }}>
                       {batch.id}
                     </div>
@@ -215,7 +250,14 @@ export function ImportList() {
                 title: '操作',
                 width: 85,
                 fixed: 'right',
-                render: (_, batch) => <Link to={`/imports/${batch.id}`}>查看详情</Link>,
+                render: (_, batch) =>
+                  onOpenBatch ? (
+                    <Button type="link" size="small" onClick={() => onOpenBatch(batch.id)}>
+                      查看详情
+                    </Button>
+                  ) : (
+                    <Link to={`/imports/${batch.id}`}>查看详情</Link>
+                  ),
               },
             ]}
           />

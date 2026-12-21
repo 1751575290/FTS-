@@ -12,7 +12,7 @@ export const moduleNames: Record<string, string> = {
   revenue: '收入与成本',
   expense: '费用分析',
   investment: '投资与基金',
-  imports: '导入中心',
+  imports: '数据导入与记录',
   master: '主数据管理',
   releases: '月度发布',
   consolidation: '合并经营',

@@ -1,0 +1,143 @@
+import { useState } from 'react';
+import { Alert, Button, Radio, Select, Spin, Table } from 'antd';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../../api/client';
+import { ErrorState } from '../../components/States';
+import { AnalysisChart } from './AnalysisChart';
+import { ExportAction } from '../datasets/ExportAction';
+import { formatDecimal } from '../../components/format';
+import { statusLabels } from './analyticsTypes';
+import type { AnalysisRecord, AnalyticsQuery, AnalyticsResult } from './analyticsTypes';
+
+export function CostStructureTrend({
+  data,
+  applied,
+  onDrill,
+}: {
+  data: AnalyticsResult;
+  applied: AnalyticsQuery;
+  onDrill: (row: AnalysisRecord, field?: string) => void;
+}) {
+  const [selected, setSelected] = useState<string>();
+  const [mode, setMode] = useState('chart');
+  const categories = [
+    ...new Set(data.breakdowns.filter((row) => row.metric === 'cost').map((row) => row.dimension)),
+  ];
+  const versionIds = data.sourceVersions
+    .filter((version) => version.dataset === 'revenue_cost')
+    .map((version) => version.versionId);
+  const query: AnalyticsQuery = {
+    ...applied,
+    companyIds: data.scope.companyIds,
+    periodFrom: data.scope.periodFrom,
+    periodTo: data.scope.periodTo,
+    periodMode: 'selected',
+    versionIds,
+    metricIds: ['cost'],
+    dimension: 'period',
+    comparison: 'none',
+    filters: [
+      ...applied.filters,
+      {
+        field: 'accountName',
+        operator: 'eq',
+        value: selected === undefined ? null : categories[Number(selected)],
+      },
+    ],
+  };
+  const result = useQuery({
+    queryKey: ['cost-structure-trend', query],
+    queryFn: ({ signal }) =>
+      api<AnalyticsResult>('/analytics/revenue/query', {
+        method: 'POST',
+        body: JSON.stringify(query),
+        signal,
+      }),
+    enabled: selected !== undefined && versionIds.length > 0,
+  });
+  const consistent =
+    result.data &&
+    JSON.stringify([...result.data.ruleVersions].sort((a, b) => a.versionId.localeCompare(b.versionId))) ===
+      JSON.stringify([...data.ruleVersions].sort((a, b) => a.versionId.localeCompare(b.versionId)));
+  const drill = (row: AnalysisRecord) =>
+    onDrill(
+      {
+        ...row,
+        dimensionFilters: [
+          { field: 'accountName', operator: 'eq', value: categories[Number(selected)] },
+          { field: 'period', operator: 'eq', value: row.dimension },
+        ],
+      },
+      'linkedCost',
+    );
+  return (
+    <section className="cost-linked-trend" aria-label="成本构成联动趋势">
+      <div className="table-toolbar">
+        <h3>成本构成联动趋势</h3>
+        <Select
+          aria-label="选择成本构成"
+          placeholder="选择成本构成，查看其月度趋势"
+          allowClear
+          style={{ minWidth: 260 }}
+          value={selected}
+          onChange={setSelected}
+          options={categories.map((name, index) => ({ value: String(index), label: name ?? '未归属科目' }))}
+        />
+        <Radio.Group
+          aria-label="成本趋势展示形式"
+          value={mode}
+          onChange={(event) => setMode(event.target.value)}
+          optionType="button"
+          options={[
+            { label: '趋势图', value: 'chart' },
+            { label: '月度明细', value: 'table' },
+          ]}
+        />
+        <ExportAction
+          compact
+          options={
+            selected === undefined ? [] : [{ dataset: 'revenue_cost', label: '选中成本构成来源', query }]
+          }
+          disabled={!consistent || result.isFetching}
+        />
+      </div>
+      {selected === undefined ? (
+        <p className="small muted">选择一个成本构成项，在同公司、同期间、同数据版本下查看趋势。</p>
+      ) : result.error ? (
+        <ErrorState error={result.error} retry={() => result.refetch()} />
+      ) : result.isPending ? (
+        <Spin />
+      ) : !consistent ? (
+        <Alert type="warning" title="规则版本已变化，请刷新主分析后重新选择构成项" />
+      ) : mode === 'chart' ? (
+        <AnalysisChart
+          rows={result.data?.series || []}
+          names={{ cost: '成本月度趋势' }}
+          trend
+          onSelect={drill}
+        />
+      ) : (
+        <Table<AnalysisRecord>
+          size="small"
+          pagination={false}
+          rowKey={(row) => JSON.stringify([row.dimension, row.currency, row.sourceUnit])}
+          dataSource={result.data?.series || []}
+          columns={[
+            { title: '期间', dataIndex: 'dimension' },
+            { title: '币种／单位', render: (_, row) => `${row.currency} · ${row.unit}` },
+            { title: '成本金额', align: 'right', render: (_, row) => formatDecimal(row.value) },
+            { title: '状态', render: (_, row) => statusLabels[row.status] || row.status },
+            {
+              title: '追溯',
+              render: (_, row) => (
+                <Button type="link" size="small" onClick={() => drill(row)}>
+                  查看该月成本明细
+                </Button>
+              ),
+            },
+          ]}
+        />
+      )}
+    </section>
+  );
+}

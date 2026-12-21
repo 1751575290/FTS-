@@ -25,6 +25,8 @@ it('does not offer a completed export after the server denies current download p
   );
   renderApp(<ExportDialog jobId="export-test" onClose={() => {}} />);
   expect(await screen.findByText('导出已完成')).toBeInTheDocument();
+  expect(screen.getByRole('radio', { name: '导出' })).toBeChecked();
+  expect(screen.getByRole('radio', { name: '导入' })).toBeEnabled();
   expect(screen.queryByRole('link', { name: '下载导出文件' })).not.toBeInTheDocument();
   expect(screen.getByText('当前授权范围不能下载此导出文件')).toBeInTheDocument();
 });

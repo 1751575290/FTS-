@@ -1,10 +1,11 @@
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
-import { renderApp, testUser } from '../../test/render';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { renderApp, testUser, setDateField, waitForAnalysisReady } from '../../test/render';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { AppShell } from '../../app/AppShell';
 import { FinancialModule } from './FinancialModule';
 import type { DataQuery } from '../../api/types';
 import type { AnalyticsQuery } from './analyticsTypes';
@@ -12,6 +13,7 @@ const fields = [{ key: 'projectName', label: '项目名称', type: 'string' }];
 const server = setupServer(
   http.get('*/api/auth/csrf', () => HttpResponse.json({ token: 'test', headerName: 'X-CSRF-TOKEN' })),
   http.get('*/api/templates', () => HttpResponse.json([])),
+  http.get('*/api/imports', () => HttpResponse.json({ items: [], total: 0, page: 1, pageSize: 50 })),
   http.get('*/api/datasets', () =>
     HttpResponse.json([{ id: 'revenue_cost', name: '收入成本明细', module: 'revenue', fields }]),
   ),
@@ -60,6 +62,91 @@ const server = setupServer(
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
+it('returns from another workspace to the latest applied analysis instead of an older drill snapshot', async () => {
+  const snapshot = {
+    applied: {
+      companyIds: ['C001'],
+      periodFrom: '2025-01',
+      periodTo: '2025-12',
+      filters: [],
+      sort: [],
+      page: 1,
+      pageSize: 100,
+      metricIds: ['revenue'],
+      dimension: 'projectName',
+      comparison: 'none',
+    },
+    mode: 'table',
+    chartMode: 'breakdown',
+  };
+  renderApp(
+    <Routes>
+      <Route
+        path="/"
+        element={
+          <Navigate
+            to="/revenue"
+            state={{ analysis: { module: 'revenue', userId: testUser.id, snapshot } }}
+          />
+        }
+      />
+      <Route element={<AppShell />}>
+        <Route path="/revenue" element={<FinancialModule module="revenue" />} />
+        <Route path="/tax" element={<p>其他工作区</p>} />
+      </Route>
+    </Routes>,
+    { ...testUser, modules: [...testUser.modules, 'tax'] },
+  );
+  await waitForAnalysisReady();
+  await setDateField('分析开始期间', '2025-11');
+  await userEvent.click(screen.getByRole('button', { name: '应用分析条件' }));
+  await userEvent.click(
+    within(screen.getByRole('navigation', { name: '主导航' })).getByRole('link', { name: '税务管理' }),
+  );
+  await userEvent.click(
+    within(screen.getByRole('navigation', { name: '主导航' })).getByRole('link', {
+      name: '收入、成本、毛利',
+    }),
+  );
+  expect(await screen.findByLabelText('分析开始期间')).toHaveValue('2025-11');
+});
+it('keeps edited detail filters and pinned versions when returning through the sidebar', async () => {
+  const query = {
+    companyIds: ['C001'],
+    periodFrom: '2025-01',
+    periodTo: '2025-12',
+    filters: [{ field: 'projectName', operator: 'eq', value: '合成项目' }],
+    sort: [],
+    page: 1,
+    pageSize: 50,
+    versionIds: ['fixed-version'],
+  };
+  const url = `/revenue?tab=data&dataset=revenue_cost&query=${encodeURIComponent(JSON.stringify(query))}`;
+  renderApp(
+    <Routes>
+      <Route element={<AppShell />}>
+        <Route path="/revenue" element={<FinancialModule module="revenue" />} />
+        <Route path="/tax" element={<p>其他工作区</p>} />
+      </Route>
+    </Routes>,
+    { ...testUser, modules: [...testUser.modules, 'tax'] },
+    url,
+  );
+  await screen.findByText('固定版本明细');
+  await setDateField('开始期间', '2025-11');
+  await userEvent.click(screen.getByRole('button', { name: '查询' }));
+  await userEvent.click(
+    within(screen.getByRole('navigation', { name: '主导航' })).getByRole('link', { name: '税务管理' }),
+  );
+  await userEvent.click(
+    within(screen.getByRole('navigation', { name: '主导航' })).getByRole('link', {
+      name: '收入、成本、毛利',
+    }),
+  );
+  expect(await screen.findByLabelText('开始期间')).toHaveValue('2025-11');
+  expect(await screen.findByText('固定版本明细')).toBeInTheDocument();
+  expect(screen.getByText('分析下钻 · 已固定源数据版本')).toBeInTheDocument();
+});
 const importTemplates = [
   {
     id: 'revenue-approved-7',
@@ -117,6 +204,9 @@ function ImportEntryHarness({ module }: { module: string }) {
 function useImportCatalog() {
   server.use(
     http.get('*/api/templates', () => HttpResponse.json(importTemplates)),
+    http.get('*/api/templates/:id', ({ params }) =>
+      HttpResponse.json(importTemplates.find((template) => template.id === params.id)),
+    ),
     http.get('*/api/datasets', () =>
       HttpResponse.json([
         { id: 'revenue_cost', name: '收入成本明细', module: 'revenue', fields },
@@ -161,16 +251,62 @@ it.each([
     useImportCatalog();
     renderApp(<ImportEntryHarness module={module} />);
     await userEvent.click(await screen.findByRole('button', { name: '导入数据' }));
-    expect(screen.getByLabelText('当前导入路径')).toHaveTextContent(
-      `/imports/new?module=${module}&templateId=${templateId}`,
-    );
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('combobox', { name: '数据模板' })).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        `${importTemplates.find((template) => template.id === templateId)!.name} · v${importTemplates.find((template) => template.id === templateId)!.version}`,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('当前导入路径')).not.toHaveTextContent('/imports');
+    await userEvent.click(within(dialog).getByRole('button', { name: '关闭导入导出' }));
     await userEvent.click(screen.getByRole('tab', { name: '数据明细' }));
     await userEvent.click(await screen.findByRole('button', { name: '导入数据' }));
-    expect(screen.getByLabelText('当前导入路径')).toHaveTextContent(
-      `/imports/new?module=${module}&templateId=${templateId}`,
-    );
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByLabelText('当前导入路径')).toHaveTextContent('tab=data');
   },
 );
+it('exports the displayed analysis source scope in place, excluding unapplied filter edits', async () => {
+  let exported: unknown;
+  server.use(
+    http.post('*/api/exports', async ({ request }) => {
+      exported = await request.json();
+      return HttpResponse.json({ id: 'analysis-export', status: 'QUEUED' }, { status: 202 });
+    }),
+    http.get('*/api/exports/analysis-export', () =>
+      HttpResponse.json({
+        id: 'analysis-export',
+        dataset: 'revenue_cost',
+        status: 'READY',
+        totalRows: 1,
+        progress: 100,
+        canDownload: true,
+      }),
+    ),
+  );
+  renderApp(<ImportEntryHarness module="revenue" />);
+  await waitForAnalysisReady();
+  await setDateField('分析开始期间', '2026-12');
+  await userEvent.click(
+    within(screen.getByRole('region', { name: '分析结果' })).getByRole('button', { name: '导出来源明细' }),
+  );
+  expect(await screen.findByRole('link', { name: '下载导出文件' })).toHaveAttribute(
+    'href',
+    '/api/exports/analysis-export/download',
+  );
+  expect(exported).toEqual({
+    dataset: 'revenue_cost',
+    query: {
+      companyIds: ['C001'],
+      versionIds: ['fixed-version'],
+      filters: [],
+      sort: [],
+      page: 1,
+      pageSize: 50,
+    },
+  });
+  expect(screen.getByLabelText('当前导入路径')).not.toHaveTextContent('/exports');
+});
 it('uses the selected investment dataset and makes analysis imports choose an active template explicitly', async () => {
   useImportCatalog();
   renderApp(<ImportEntryHarness module="investment" />);
@@ -179,23 +315,23 @@ it('uses the selected investment dataset and makes analysis imports choose an ac
   expect(screen.queryByRole('menuitem', { name: /停用基金/ })).not.toBeInTheDocument();
   expect(screen.queryByRole('menuitem', { name: /费用新模板/ })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('menuitem', { name: '基金持仓模板 · v3' }));
-  expect(screen.getByLabelText('当前导入路径')).toHaveTextContent(
-    '/imports/new?module=investment&templateId=fund-approved-3',
-  );
+  let dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByText('基金持仓模板 · v3')).toBeInTheDocument();
+  await userEvent.click(within(dialog).getByRole('button', { name: '关闭导入导出' }));
   await userEvent.click(screen.getByRole('tab', { name: '数据明细' }));
   await userEvent.click(await screen.findByRole('button', { name: '导入数据' }));
-  expect(screen.getByLabelText('当前导入路径')).toHaveTextContent(
-    '/imports/new?module=investment&templateId=position-approved-5',
-  );
+  dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByText('投资持仓模板 · v5')).toBeInTheDocument();
+  await userEvent.click(within(dialog).getByRole('button', { name: '关闭导入导出' }));
   await userEvent.click(screen.getByRole('tab', { name: '数据明细' }));
   await userEvent.click(screen.getByRole('combobox', { name: '数据集' }));
   await userEvent.click(
     await screen.findByText('基金持仓明细', { selector: '.ant-select-item-option-content' }),
   );
   await userEvent.click(await screen.findByRole('button', { name: '导入数据' }));
-  expect(screen.getByLabelText('当前导入路径')).toHaveTextContent(
-    '/imports/new?module=investment&templateId=fund-approved-3',
-  );
+  dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByText('基金持仓模板 · v3')).toBeInTheDocument();
+  expect(screen.getByLabelText('当前导入路径')).not.toHaveTextContent('/imports');
 });
 it.each([
   { ...testUser, roles: ['VIEWER'] },
@@ -203,7 +339,7 @@ it.each([
 ])('hides module import actions without both write and imports permissions: %j', async (user) => {
   useImportCatalog();
   renderApp(<FinancialModule module="revenue" />, user);
-  await screen.findByText('模块导入测试');
+  await waitForAnalysisReady();
   expect(screen.queryByRole('link', { name: '导入数据' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '导入数据' })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('tab', { name: '数据明细' }));
@@ -274,15 +410,15 @@ it('opens active dataset details from import without reusing persisted release, 
     );
   }
   renderApp(<ActiveReturnHarness />);
-  await screen.findByText('模块导入测试');
+  await waitForAnalysisReady();
   await userEvent.click(screen.getByRole('button', { name: '查看已生效明细' }));
   expect(await screen.findByText('当前生效逐条明细')).toBeInTheDocument();
   expect(screen.queryByText(/已发布快照|已固定源数据版本/)).not.toBeInTheDocument();
 });
 it('navigates to the exact pinned dataset and restores original analysis filters and table mode on return', async () => {
   renderApp(<FinancialModule module="revenue" />);
-  expect(await screen.findByText('合成分析版本')).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('分析开始期间'), { target: { value: '2025-11' } });
+  expect(await waitForAnalysisReady()).toBeInTheDocument();
+  await setDateField('分析开始期间', '2025-11');
   await userEvent.click(screen.getByRole('button', { name: '应用分析条件' }));
   await userEvent.click(screen.getByText('等价表格'));
   await userEvent.click(
@@ -308,7 +444,7 @@ it('clears the release URL when leaving a published analysis snapshot', async ()
     );
   }
   renderApp(<LinkHarness />);
-  expect(await screen.findByText('合成分析版本')).toBeInTheDocument();
+  expect(await waitForAnalysisReady()).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: '载入固定快照' }));
   expect(await screen.findByText('已发布快照 · release-test')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: '退出发布快照' }));
@@ -335,25 +471,9 @@ it.each([
       dimension: 'projectName',
       comparison: 'previous-year',
     };
-    const { metricIds, dimension, comparison, ...query } = applied;
-    const saved = {
-      id: 'restored-analysis',
-      name: '恢复完整范围',
-      module: 'revenue',
-      version: 1,
-      configuration: {
-        query,
-        metricIds,
-        dimension,
-        comparison,
-        widgetPreferences: { workspace: 'analytics', mode: 'table', chartMode: 'trend' },
-      },
-    };
     let sourceQuery: DataQuery | undefined;
     const analysisQueries: AnalyticsQuery[] = [];
     server.use(
-      http.get('*/api/views', () => HttpResponse.json({ items: [saved], total: 1, page: 1, pageSize: 50 })),
-      http.get('*/api/views/restored-analysis', () => HttpResponse.json(saved)),
       http.post('*/api/analytics/revenue/query', async ({ request }) => {
         const requestQuery = (await request.json()) as AnalyticsQuery;
         analysisQueries.push(requestQuery);
@@ -369,7 +489,17 @@ it.each([
           version: '恢复范围分析',
           scope: requestQuery,
           readiness: { status: 'READY', reasons: [], groupsTruncated: false },
-          metrics: [],
+          metrics: requestQuery.metricIds.map((key) => ({
+            key,
+            value: '10.50',
+            currency: 'USD',
+            unit: key === 'grossMargin' ? '%' : '元',
+            status: 'READY',
+            groups: [],
+            reasons: [],
+            sourceDatasets: [],
+            definition: '合成口径',
+          })),
           series: [row],
           table: [row],
           breakdowns: [row],
@@ -409,22 +539,35 @@ it.each([
           <button onClick={() => navigate('/revenue?releaseId=R1&companyId=C001&period=2025-12')}>
             载入旧快照
           </button>
+          <button
+            onClick={() =>
+              navigate('/revenue', {
+                state: {
+                  analysis: {
+                    module: 'revenue',
+                    userId: testUser.id,
+                    snapshot: { applied, mode: 'table', chartMode: 'trend' },
+                  },
+                },
+              })
+            }
+          >
+            恢复完整范围
+          </button>
           <FinancialModule module="revenue" />
           <output aria-label="当前查询链接">{location.search}</output>
         </>
       );
     }
     const { client } = renderApp(<Harness />);
-    await screen.findByText('恢复范围分析');
+    await waitForAnalysisReady();
     await userEvent.click(screen.getByRole('button', { name: '载入旧快照' }));
     await screen.findByText('已发布快照 · R1');
-    await userEvent.click(screen.getByRole('combobox', { name: '个人视图' }));
-    await userEvent.click(
-      await screen.findByText('恢复完整范围', { selector: '.ant-select-item-option-content' }),
-    );
-    await waitFor(() => expect(analysisQueries.at(-1)).toEqual(applied));
+    await userEvent.click(screen.getByRole('button', { name: '恢复完整范围' }));
+    const unified = { ...applied, metricIds: ['revenue', 'cost', 'grossProfit', 'grossMargin'] };
+    await waitFor(() => expect(analysisQueries.at(-1)).toEqual(unified));
     expect(screen.getByRole('radio', { name: '等价表格' })).toBeChecked();
-    expect(screen.getByRole('radio', { name: '期间趋势' })).toBeChecked();
+    expect(screen.queryByRole('radio', { name: '期间趋势' })).not.toBeInTheDocument();
     if (navigation === 'drill')
       await userEvent.click(
         within(screen.getByRole('table', { name: '分析等价表格' })).getByRole('button', {
@@ -438,16 +581,22 @@ it.each([
     await userEvent.click(
       navigation === 'drill'
         ? screen.getByRole('button', { name: '返回原分析' })
-        : screen.getByRole('tab', { name: '分析工作台' }),
+        : screen.getByRole('tab', { name: '仪表盘' }),
     );
-    await screen.findByText('恢复范围分析');
+    await waitForAnalysisReady();
     expect(await screen.findByLabelText('分析开始期间')).toHaveValue('2025-11');
     expect(screen.getByLabelText('分析结束期间')).toHaveValue('2025-11');
-    expect(screen.getByRole('checkbox', { name: '营业成本' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: '营业收入' })).not.toBeChecked();
+    expect(screen.getByRole('button', { name: '按营业成本查看图表' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: '按营业收入查看图表' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
     expect(screen.getByRole('radio', { name: '等价表格' })).toBeChecked();
-    expect(screen.getByRole('radio', { name: '期间趋势' })).toBeChecked();
-    await waitFor(() => expect(analysisQueries.at(-1)).toEqual(applied));
+    expect(screen.queryByRole('radio', { name: '期间趋势' })).not.toBeInTheDocument();
+    await waitFor(() => expect(analysisQueries.at(-1)).toEqual(unified));
     // A released subset must remain pinned, just as an active source drill is pinned.
     if (navigation === 'drill') expect(sourceQuery?.versionIds).toEqual(['fixed-version']);
     const returnedParams = new URLSearchParams(screen.getByLabelText('当前查询链接').textContent!);
@@ -455,21 +604,26 @@ it.each([
     if (releaseId) expect(screen.getByText(`已发布快照 · ${releaseId}`)).toBeInTheDocument();
     else expect(screen.queryByText(/已发布快照 ·/)).not.toBeInTheDocument();
     if (!releaseId) {
-      fireEvent.change(screen.getByLabelText('分析开始期间'), { target: { value: '2025-09' } });
-      fireEvent.change(screen.getByLabelText('分析结束期间'), { target: { value: '2025-09' } });
+      await setDateField('分析开始期间', '2025-09');
+      await setDateField('分析结束期间', '2025-09');
       await userEvent.click(screen.getByRole('button', { name: '应用分析条件' }));
-      const latest = { ...applied, periodFrom: '2025-09', periodTo: '2025-09' };
+      const latest = {
+        ...unified,
+        periodFrom: '2025-09',
+        periodTo: '2025-09',
+        comparison: 'none',
+        periodMode: 'selected',
+      };
       await waitFor(() => expect(analysisQueries.at(-1)).toEqual(latest));
-      await userEvent.click(screen.getByText('维度构成'));
       await userEvent.click(screen.getByRole('tab', { name: '数据明细' }));
       await screen.findByText('返回回归明细');
       client.removeQueries({ queryKey: ['analytics'] });
-      await userEvent.click(screen.getByRole('tab', { name: '分析工作台' }));
-      await screen.findByText('恢复范围分析');
+      await userEvent.click(screen.getByRole('tab', { name: '仪表盘' }));
+      await waitForAnalysisReady();
       expect(screen.getByLabelText('分析开始期间')).toHaveValue('2025-09');
       expect(screen.getByLabelText('分析结束期间')).toHaveValue('2025-09');
       expect(screen.getByRole('radio', { name: '等价表格' })).toBeChecked();
-      expect(screen.getByRole('radio', { name: '维度构成' })).toBeChecked();
+      expect(screen.queryByRole('radio', { name: '维度构成' })).not.toBeInTheDocument();
       await waitFor(() => expect(analysisQueries.at(-1)).toEqual(latest));
       expect(screen.queryByText(/已发布快照 ·/)).not.toBeInTheDocument();
     }

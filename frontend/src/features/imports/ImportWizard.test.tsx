@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -32,6 +32,28 @@ afterEach(() => {
   clearCsrf();
 });
 afterAll(() => server.close());
+it('opens the result workflow immediately after upload and never supplies a default company', async () => {
+  const showBatch = vi.fn();
+  let sentCompany: FormDataEntryValue | null = null;
+  server.use(
+    http.post('*/api/imports', async ({ request }) => {
+      sentCompany = (await request.formData()).get('companyId');
+      return HttpResponse.json({ id: 'new-result', status: 'QUEUED' }, { status: 202 });
+    }),
+  );
+  renderApp(<ImportWizard initialTemplate="expense-v1" embedded onViewBatch={showBatch} />);
+  await screen.findByRole('link', { name: '下载模板与示例' });
+  expect(screen.queryByRole('combobox', { name: '默认公司' })).not.toBeInTheDocument();
+  await userEvent.upload(
+    screen.getByLabelText('选择 Excel 文件'),
+    new File(['synthetic'], 'result.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    }),
+  );
+  await userEvent.click(screen.getByRole('button', { name: '上传并导入' }));
+  await waitFor(() => expect(showBatch).toHaveBeenCalledWith('new-result'));
+  expect(sentCompany).toBeNull();
+});
 it('uploads a correction with its fixed template version and previous batch without auto-apply', async () => {
   server.use(
     http.post('http://localhost:3000/api/imports', async ({ request }) => {
@@ -50,7 +72,8 @@ it('uploads a correction with its fixed template version and previous batch with
       return HttpResponse.json({ id: 'batch-new', status: 'QUEUED' }, { status: 202 });
     }),
   );
-  renderApp(<ImportWizard initialTemplate="expense-v1" revisionOf="batch-old" />);
+  const showResult = vi.fn();
+  renderApp(<ImportWizard initialTemplate="expense-v1" revisionOf="batch-old" onViewBatch={showResult} />);
   expect(await screen.findByText('修订批次：batch-old')).toBeInTheDocument();
   await userEvent.upload(
     screen.getByLabelText('选择 Excel 文件'),
@@ -58,9 +81,8 @@ it('uploads a correction with its fixed template version and previous batch with
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     }),
   );
-  await userEvent.click(screen.getByRole('button', { name: '上传并校验' }));
-  expect(await screen.findByText('文件已接收，校验任务已创建')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: '查看校验进度' })).toHaveAttribute('href', '/imports/batch-new');
+  await userEvent.click(screen.getByRole('button', { name: '上传并导入' }));
+  await waitFor(() => expect(showResult).toHaveBeenCalledWith('batch-new'));
 });
 const fundTemplate = {
   ...template,
@@ -87,7 +109,8 @@ it('loads a scoped authorized template from the URL and returns to its current a
       return HttpResponse.json({ id: 'fund-batch', status: 'QUEUED' }, { status: 202 });
     }),
   );
-  renderApp(<ImportWizard module="investment" initialTemplate="fund-current-7" />);
+  const showResult = vi.fn();
+  renderApp(<ImportWizard module="investment" initialTemplate="fund-current-7" onViewBatch={showResult} />);
   expect(await screen.findByRole('link', { name: '返回投资与基金明细' })).toHaveAttribute(
     'href',
     '/investment?tab=data&dataset=fund_position&scope=active',
@@ -109,11 +132,8 @@ it('loads a scoped authorized template from the URL and returns to its current a
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     }),
   );
-  await userEvent.click(screen.getByRole('button', { name: '上传并校验' }));
-  expect(await screen.findByRole('link', { name: '查看校验进度' })).toHaveAttribute(
-    'href',
-    '/imports/fund-batch',
-  );
+  await userEvent.click(screen.getByRole('button', { name: '上传并导入' }));
+  await waitFor(() => expect(showResult).toHaveBeenCalledWith('fund-batch'));
 });
 it.each([
   { module: 'investment', initialTemplate: 'expense-v1', user: testUser },
@@ -143,7 +163,7 @@ it.each([
     );
     renderApp(<ImportWizard module={module} initialTemplate={initialTemplate} />, user);
     expect(await screen.findByText(/此入口的模板不可用|当前模块未获授权/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '上传并校验' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '上传并导入' })).toBeDisabled();
     expect(screen.queryByRole('link', { name: '返回投资与基金明细' })).not.toBeInTheDocument();
     await waitFor(() => expect(manifestRequested).toBe(false));
   },
@@ -155,5 +175,5 @@ it.each([
   renderApp(<ImportWizard module="expense" initialTemplate="expense-v1" />, user);
   await screen.findByText('导入财务数据');
   expect(screen.getByLabelText('选择 Excel 文件')).toBeDisabled();
-  expect(screen.getByRole('button', { name: '上传并校验' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '上传并导入' })).toBeDisabled();
 });

@@ -1,17 +1,22 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Alert, Button, Checkbox, Drawer, Popover, Table, Tag } from 'antd';
 import { DownloadOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/icons';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import type { DataQuery, DataResult, DataRow, ExportJob, Field } from '../../api/types';
-import { EmptyState, ErrorState } from '../../components/States';
+import { EmptyState, ErrorState, PageHeader } from '../../components/States';
 import { formatDecimal, isDecimalType } from '../../components/format';
-import { buildQuery, stateFromQuery, useBrowserState } from './queryState';
+import { buildQuery, stateFromQuery, useBrowserState, type BrowserState } from './queryState';
+import { useWorkspacePageState } from '../../app/WorkspacePageState';
 import { useUser } from '../auth/session';
 import { FilterBar } from './FilterBar';
 import { SourceDrawer } from './SourceDrawer';
 import { SavedViews } from '../views/SavedViews';
 import { ExportDialog } from './ExportDialog';
+import { InvestmentProjectTabs } from '../analytics/InvestmentProjectTabs';
+import { DataFieldGuide } from './DataFieldGuide';
+import { PendingImportNotice } from '../imports/PendingImportNotice';
 
 export function DataBrowser({
   datasetId,
@@ -19,19 +24,57 @@ export function DataBrowser({
   fields: datasetFields,
   module,
   initialQuery,
+  navigation,
 }: {
   datasetId: string;
   title?: string;
   fields: Field[];
   module?: string;
   initialQuery?: Partial<DataQuery>;
+  navigation?: ReactNode;
 }) {
   const user = useUser();
-  const [state, dispatch] = useBrowserState(`${user.id}:${datasetId}`, datasetFields, initialQuery);
+  const client = useQueryClient();
+  const location = useLocation();
+  const { remember } = useWorkspacePageState();
+  const restored = (
+    location.state as { workspaceRows?: { userId: string; datasetId: string; state: BrowserState } } | null
+  )?.workspaceRows;
+  const [state, dispatch] = useBrowserState(
+    `${user.id}:${datasetId}`,
+    datasetFields,
+    initialQuery,
+    restored?.userId === user.id && restored.datasetId === datasetId ? restored.state : undefined,
+  );
   const request = useMemo(() => buildQuery(state), [state]);
+  useEffect(() => {
+    if (!module || location.pathname !== `/${module}`) return;
+    const params = new URLSearchParams(location.search);
+    params.set('tab', 'data');
+    params.set('dataset', datasetId);
+    params.set('query', JSON.stringify(request));
+    params.delete('scope');
+    remember(location.pathname, {
+      href: `${location.pathname}?${params}`,
+      state: { ...location.state, workspaceRows: { userId: user.id, datasetId, state } },
+    });
+  }, [
+    module,
+    location.pathname,
+    location.search,
+    location.state,
+    datasetId,
+    user.id,
+    request,
+    state,
+    remember,
+  ]);
   const [sourceRow, setSourceRow] = useState<DataRow>();
   const [exportId, setExportId] = useState<string>();
   const [totalsOpen, setTotalsOpen] = useState(false);
+  const [projects, setProjects] = useState<DataRow[]>([]);
+  const [activeProject, setActiveProject] = useState('');
+  const projectDetails = ['investment_position', 'fund_project'].includes(datasetId);
   const result = useQuery({
     queryKey: ['rows', datasetId, request],
     queryFn: ({ signal }) =>
@@ -47,7 +90,10 @@ export function DataBrowser({
         method: 'POST',
         body: JSON.stringify({ dataset: datasetId, query: request }),
       }),
-    onSuccess: (job) => setExportId(job.id),
+    onSuccess: (job) => {
+      setExportId(job.id);
+      void client.invalidateQueries({ queryKey: ['exports'] });
+    },
   });
   const fields = result.data?.columns || [];
   const visibleFields = state.columns.length
@@ -63,20 +109,39 @@ export function DataBrowser({
         : '—';
   const readiness = result.data?.readiness as { status?: string; message?: string } | undefined;
   const hasPinnedVersions = state.versionIds !== undefined;
+  const refreshButton = (
+    <Button
+      icon={<ReloadOutlined />}
+      onClick={() => {
+        void result.refetch();
+        void client.invalidateQueries({ queryKey: ['imports', 'pending-notice'] });
+      }}
+    >
+      刷新数据
+    </Button>
+  );
   return (
     <div className="data-browser">
-      <header className="data-browser-heading">
-        <div>
-          <h1>{title}</h1>
-          <p>
-            {state.releaseId || hasPinnedVersions ? '固定版本' : '当前生效版本'} ·
-            逐条查询与核对，保留每条记录的来源
-          </p>
-        </div>
-        <Button icon={<ReloadOutlined />} onClick={() => result.refetch()}>
-          刷新数据
-        </Button>
-      </header>
+      {module === 'revenue' ? (
+        <PageHeader
+          eyebrow="FINANCIAL ANALYSIS"
+          title="收入、成本、毛利管理"
+          description="指标、图表与明细使用同一筛选范围和数据版本。"
+          extra={refreshButton}
+        />
+      ) : (
+        <header className="data-browser-heading">
+          <div>
+            <h1>{title}</h1>
+            <p>
+              {state.releaseId || hasPinnedVersions ? '固定版本' : '当前生效版本'} ·
+              逐条查询与核对，保留每条记录的来源
+            </p>
+          </div>
+          {refreshButton}
+        </header>
+      )}
+      {navigation}
       {(state.releaseId || hasPinnedVersions) && (
         <Alert
           showIcon
@@ -90,7 +155,7 @@ export function DataBrowser({
           style={{ marginBottom: 14 }}
         />
       )}
-      {module && (
+      {module && module !== 'revenue' && (
         <SavedViews
           module={module}
           configuration={{ dataset: datasetId, query: request, columns: state.columns }}
@@ -141,6 +206,24 @@ export function DataBrowser({
       {state.searchNotice && (
         <Alert type="warning" showIcon title={state.searchNotice} style={{ marginBottom: 16 }} />
       )}
+      {!result.error && projectDetails && (
+        <InvestmentProjectTabs
+          dataset={datasetId}
+          rows={projects}
+          active={activeProject}
+          fields={fields}
+          onChange={setActiveProject}
+          onSource={setSourceRow}
+          onClose={(id) => {
+            const next = projects.filter((row) => row.id !== id);
+            setProjects(next);
+            if (activeProject === id) setActiveProject(next.at(-1)?.id || '');
+          }}
+        />
+      )}
+      {module && result.data?.total === 0 && !state.releaseId && !hasPinnedVersions && (
+        <PendingImportNotice module={module} dataset={datasetId} />
+      )}
       {result.error ? (
         <ErrorState error={result.error} retry={() => result.refetch()} />
       ) : (
@@ -154,9 +237,12 @@ export function DataBrowser({
               <Tag>{state.releaseId ? '发布快照' : hasPinnedVersions ? '固定源版本' : '已生效数据'}</Tag>
             </div>
             <div className="table-toolbar-actions">
-              <Button onClick={() => setTotalsOpen(true)} disabled={!result.data}>
-                筛选合计
-              </Button>
+              <DataFieldGuide dataset={datasetId} fields={datasetFields} />
+              {module !== 'revenue' && (
+                <Button onClick={() => setTotalsOpen(true)} disabled={!result.data}>
+                  筛选合计
+                </Button>
+              )}
               <Popover
                 trigger="click"
                 title="显示字段"
@@ -263,11 +349,27 @@ export function DataBrowser({
                 key: 'source',
                 title: '数据追溯',
                 fixed: 'right',
-                width: 98,
+                width: projectDetails ? 190 : 98,
                 render: (_: unknown, row: DataRow) => (
-                  <Button type="link" size="small" onClick={() => setSourceRow(row)}>
-                    查看来源
-                  </Button>
+                  <>
+                    {projectDetails && (
+                      <Button
+                        type="link"
+                        size="small"
+                        onClick={() => {
+                          setProjects((current) =>
+                            current.some((item) => item.id === row.id) ? current : [...current, row],
+                          );
+                          setActiveProject(row.id);
+                        }}
+                      >
+                        项目详情
+                      </Button>
+                    )}
+                    <Button type="link" size="small" onClick={() => setSourceRow(row)}>
+                      查看来源
+                    </Button>
+                  </>
                 ),
               },
             ]}

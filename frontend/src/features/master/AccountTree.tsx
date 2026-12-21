@@ -62,7 +62,7 @@ export function AccountTree({
               {path.includes(record.id) && <span className="negative">层级循环，请核对上级编码</span>}
             </div>
             {expanded.includes(record.id) && !path.includes(record.id) && (
-              <div style={{ paddingLeft: 28, borderLeft: '1px solid #e7ebf3' }}>
+              <div style={{ paddingLeft: 28, borderLeft: '1px solid var(--line)' }}>
                 <AccountTree companyId={companyId} parentId={record.id} path={[...path, record.id]} />
               </div>
             )}
