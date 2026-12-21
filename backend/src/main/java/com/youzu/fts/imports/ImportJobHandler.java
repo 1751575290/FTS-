@@ -29,6 +29,11 @@ public class ImportJobHandler implements JobHandler {
         JsonNode snapshot=context.inLeaseTransaction(()->{var snapshots=jdbc.queryForList("SELECT payload FROM fts_import_reference_snapshot WHERE batch_id=?",context.resourceId());if(!snapshots.isEmpty())return json.read(snapshots.getFirst().get("payload"));var captured=validation.snapshot(user);jdbc.update("INSERT INTO fts_import_reference_snapshot(batch_id,payload,snapshot_hash) VALUES (?,?::jsonb,?)",context.resourceId(),captured.toString(),ImportJson.hash(captured.toString()));return captured;});
         var source=storage.verify((String)batch.get("source_path"),(String)batch.get("source_sha256"),((Number)batch.get("source_size")).longValue());JsonNode supplied=json.read(batch.get("supplied_context"));List<ImportValidation.Issue> global=new ArrayList<>();Map<String,String> metadata=new LinkedHashMap<>();Set<String> chartCodes=new HashSet<>();boolean[] validHeader={false};boolean[] legacy={false};int[] count={0},headers={0};var helpers=new TemplateWorkbookLayout.Helpers(definition);
         try {
+            if(RevenueSourceLayout.parse(source,definition,reader,validation,rows,context,supplied,snapshot)) {
+                storage.verify((String)batch.get("source_path"),(String)batch.get("source_sha256"),((Number)batch.get("source_size")).longValue());
+                // Auxiliary sheets are retained in the immutable original but never treated as authorized facts.
+                finish(context,definition.manifest(),true,null);return;
+            }
             var sheetNames=reader.read(source,name->Set.of("数据","_fts_metadata","说明","示例").contains(name),(sheet,row,cells)->{
                 if(sheet.equals("_fts_metadata")){if(!readMetadata(definition,row,cells,metadata,global))legacy[0]=true;return;}
                 if(!sheet.equals("数据")){helpers.accept(sheet,row,cells);return;}

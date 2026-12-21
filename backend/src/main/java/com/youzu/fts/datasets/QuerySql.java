@@ -24,6 +24,8 @@ final class QuerySql {
         Map.entry("category","category"),Map.entry("amount","amount"),
         Map.entry("originalAmount","original_amount"),Map.entry("fxRate","fx_rate"),Map.entry("unit","unit"));
     static String expression(DatasetCatalog.Definition definition,String key) {
+        if(definition.id().equals("revenue_cost") && key.equals("projectGroup")) return "LEFT(NULLIF(BTRIM(d.project_id),''),5)";
+        if(definition.id().equals("revenue_cost") && key.equals("projectCode")) return "NULLIF(BTRIM(d.project_id),'')";
         var field=definition.field(key);
         if(TYPED.containsKey(key)) return "d."+TYPED.get(key);
         String value="d.values_json->>'"+key+"'";
@@ -53,7 +55,7 @@ final class QuerySql {
             var filter=query.filters().get(index);
             if(filter==null || filter.field()==null || filter.operator()==null) invalid("筛选条件不完整");
             String expression=expression(definition,filter.field()); String parameter="filter"+index;
-            String type=definition.field(filter.field()).path("type").asText();
+            String type=definition.id().equals("revenue_cost") && java.util.Set.of("projectGroup","projectCode").contains(filter.field())?"string":definition.field(filter.field()).path("type").asText();
             switch(filter.operator()) {
                 case "eq" -> {
                     if(filter.value()==null) predicates.add(expression+" IS NULL");

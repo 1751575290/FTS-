@@ -55,6 +55,10 @@ public class AggregateReader {
         return readClassified(owner,dataset,query,field,dimension,classifications,false);
     }
     public Result readClassified(UUID owner,String dataset,DataQuery query,String field,String dimension,List<CompanyClassification> classifications,boolean dimensionAscending) {
+        return readClassified(owner,dataset,query,field,dimension,classifications,dimensionAscending,200);
+    }
+    public Result readClassified(UUID owner,String dataset,DataQuery query,String field,String dimension,List<CompanyClassification> classifications,boolean dimensionAscending,int groupLimit) {
+        if(groupLimit!=200 && groupLimit!=10000)throw new IllegalArgumentException("Invalid internal aggregate bound");
         var definition=catalog.dataset(dataset);
         var scope=scopes.resolveAs(owner,dataset,query,null);
         var sql=QuerySql.compile(definition,query,scope.companyIds(),scope.versionIds());
@@ -77,7 +81,7 @@ public class AggregateReader {
         String dimensionSql=dimension==null?null:dimension(definition,dimension);
         boolean snapshot=definition.manifest().path("partitionFields").toString().contains("\"asOfDate\"");
         String trendSql=snapshot?"d.as_of_date::text":"d.period";
-        var grouped=combinedGroups(sql,amount,dimensionSql,trendSql,dimensionAscending && !"period".equals(dimension));
+        var grouped=combinedGroups(sql,amount,dimensionSql,trendSql,dimensionAscending && !"period".equals(dimension),groupLimit);
         var totals=new ArrayList<Group>();var dimensions=new ArrayList<Group>();var trend=new ArrayList<Group>();
         for(var row:grouped) switch(row.kind()) {
             case "TOTAL" -> totals.add(row.group());
@@ -85,7 +89,9 @@ public class AggregateReader {
             case "TREND" -> trend.add(row.group());
             default -> throw new IllegalStateException("Unknown aggregate group kind");
         }
-        return new Result(scope,totals,limit(dimensions),limit(trend),dimensions.size()>200 || trend.size()>200);
+        if(groupLimit>200 && (dimensions.size()>groupLimit || trend.size()>groupLimit))
+            throw new ApiException(422,"ANALYSIS_GROUP_LIMIT","分析分组过多，请缩小公司或期间范围后排序");
+        return new Result(scope,totals,limit(dimensions,groupLimit),limit(trend,groupLimit),dimensions.size()>groupLimit || trend.size()>groupLimit);
     }
     public long unclassified(UUID owner,String dataset,DataQuery query,String field,List<String> known) {
         var definition=catalog.dataset(dataset);var scope=scopes.resolveAs(owner,dataset,query,null);
@@ -102,13 +108,24 @@ public class AggregateReader {
         return jdbc.query("SELECT currency,unit,MAX(value) AS value,SUM(n) AS n,SUM(missing) AS missing FROM (SELECT d.currency,d.unit,SUM("+amount+") AS value,COUNT(*) AS n,COUNT(*)-COUNT("+amount+")+COUNT(*) FILTER (WHERE "+amount+"<0 OR "+dimensionSql+" IS NULL) AS missing FROM fts_data_row d WHERE "+sql.where()+" GROUP BY d.currency,d.unit,"+dimensionSql+") complete_groups GROUP BY currency,unit",sql.parameters(),(rs,n)->group(rs,false));
     }
     private String dimension(DatasetCatalog.Definition definition,String key) {
+        if(definition.id().equals("revenue_cost") && key.equals("projectGroup"))return QuerySql.expression(definition,"projectGroup");
         if(definition.id().equals("revenue_cost") && key.equals("projectRegion"))
-            return "jsonb_build_array("+QuerySql.expression(definition,"projectName")+","+QuerySql.expression(definition,"mappedRegion")+")::text";
+            return "jsonb_build_array("+QuerySql.expression(definition,"projectCode")+","+QuerySql.expression(definition,"mappedRegion")+")::text";
         if(Set.of("decimal","integer").contains(definition.field(key).path("type").asText())) throw new ApiException(400,"INVALID_DIMENSION","分类维度不能为金额或数量");
         return QuerySql.expression(definition,key);
     }
+    public Map<String,String> projectLabels(UUID owner,DataQuery query,boolean merged) {
+        var definition=catalog.dataset("revenue_cost");var scope=scopes.resolveAs(owner,"revenue_cost",query,null);
+        var sql=QuerySql.compile(definition,query,scope.companyIds(),scope.versionIds());
+        String key=merged?QuerySql.expression(definition,"projectGroup"):"NULLIF(BTRIM(d.project_id),'')";
+        var labels=new HashMap<String,String>();
+        jdbc.query("SELECT "+key+" AS code,COALESCE(MIN(NULLIF(d.project_name,'')) FILTER (WHERE BTRIM(d.project_id)="+key+"),MIN(NULLIF(d.project_name,''))) AS name FROM fts_data_row d WHERE "+sql.where()+" GROUP BY "+key,sql.parameters(),rs->{
+            String code=rs.getString("code");if(code!=null)labels.put(code,rs.getString("name"));
+        });
+        return labels;
+    }
     private record GroupRow(String kind,Group group) {}
-    private List<GroupRow> combinedGroups(QuerySql.Compiled sql,String amount,String dimension,String trend,boolean dimensionAscending) {
+    private List<GroupRow> combinedGroups(QuerySql.Compiled sql,String amount,String dimension,String trend,boolean dimensionAscending,int groupLimit) {
         String dimensionSelect=dimension==null?"":dimension+" AS group_dimension,";
         String baseDimensions="d.currency,d.unit,"+(dimension==null?"":dimension+",")+trend;
         String groupKind=dimension==null
@@ -133,10 +150,10 @@ public class AggregateReader {
                 FROM rolled
             )
             SELECT group_kind,currency,unit,group_dimension,group_trend,value,n,missing
-            FROM ranked WHERE group_kind='TOTAL' OR group_rank<=201
+            FROM ranked WHERE group_kind='TOTAL' OR group_rank<=%d
             ORDER BY group_kind,group_rank
             """.formatted(dimensionSelect,trend,amount,amount,sql.where(),baseDimensions,
-                groupKind,dimension==null?"NULL::text":"group_dimension",sets,dimensionAscending?"ASC":"DESC");
+                groupKind,dimension==null?"NULL::text":"group_dimension",sets,dimensionAscending?"ASC":"DESC",groupLimit+1);
         return jdbc.query(query,sql.parameters(),(rs,index)->{
             String kind=rs.getString("group_kind");
             String key=kind.equals("TOTAL")?null:rs.getString(kind.equals("DIMENSION")?"group_dimension":"group_trend");
@@ -146,5 +163,5 @@ public class AggregateReader {
     private Group group(ResultSet rs,boolean dimension) throws SQLException {
         return new Group(dimension?rs.getString("dimension"):null,rs.getString("currency"),rs.getString("unit"),rs.getBigDecimal("value"),rs.getLong("n"),rs.getLong("missing"));
     }
-    private static List<Group> limit(List<Group> groups) { return groups.size()>200?List.copyOf(groups.subList(0,200)):groups; }
+    private static List<Group> limit(List<Group> groups,int bound) { return groups.size()>bound?List.copyOf(groups.subList(0,bound)):groups; }
 }

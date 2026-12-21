@@ -37,6 +37,9 @@ public class AnalyticsService {
         if(query.periodMode()!=null && (!module.equals("revenue") || !Set.of("latest-year","selected").contains(query.periodMode())))
             throw new ApiException(400,"INVALID_PERIOD_MODE","不支持的默认期间模式");
         var selected=query.metricIds()==null || query.metricIds().isEmpty()?METRICS.get(module):query.metricIds();
+        if(query.dimensionSort()!=null && (!module.equals("revenue") || !Set.of("none","value","change","changeRate","dimension").contains(query.dimensionSort()) || query.dimensionSortMetric()==null || !selected.contains(query.dimensionSortMetric())))
+            throw new ApiException(400,"INVALID_DIMENSION_SORT","排序字段或排序指标无效");
+        if(query.dimensionSort()==null && query.dimensionSortMetric()!=null)throw new ApiException(400,"INVALID_DIMENSION_SORT","排序指标需同时指定排序字段");
         if(selected.size()>12 || selected.stream().anyMatch(m->m==null || !METRICS.get(module).contains(m))) throw new ApiException(400,"INVALID_METRIC","不支持的指标");
         if(query.versionIds()!=null && ((module.equals("expense") && selected.contains("expenseRatio")) || (module.equals("investment") && selected.stream().map(m->m.equals("fundCarryingValue")?"fund":m.equals("investmentPnl")?"pnl":"position").distinct().count()>1)))
             throw new ApiException(400,"MULTI_DATASET_FIXED_SCOPE","固定源版本仅支持单数据集分析；跨数据集指标请使用发布快照");
@@ -55,12 +58,17 @@ public class AnalyticsService {
         String dimension=query.dimension()==null?switch(module) { case "revenue"->"projectName";case "expense"->"departmentName";default->primary.equals("investment_pnl")?"accountName":primary.equals("fund_position")?"fundName":"category"; }:query.dimension();
         if(!(module.equals("revenue") && Set.of("projectRegion","none").contains(dimension)) && Set.of("decimal","integer").contains(catalog.dataset(primary).field(dimension).path("type").asText())) throw new ApiException(400,"INVALID_DIMENSION","请选择非数值维度");
         LocalDate asOf=asOf(query);
+        if(query.expandedProjects()!=null && (!module.equals("revenue") || !dimension.equals("projectName") || query.expandedProjects().size()>20 || query.expandedProjects().stream().anyMatch(code->code==null || code.isBlank() || code.length()>5) || new HashSet<>(query.expandedProjects()).size()!=query.expandedProjects().size()))
+            throw new ApiException(400,"INVALID_PROJECT_EXPANSION","项目展开仅支持合并地区维度下最多20个不同项目编码");
         var context=new AnalyticsContext(access.currentUser().id(),query.data(),selection.companyIds(),dimension,asOf,reader,catalog,rules);
         context.dimensionAscending="asc".equals(query.dimensionOrder());
+        context.projectCodes=module.equals("revenue");
+        context.completeRanking=query.dimensionSort()!=null;
         var metrics=calculate(module,context,new LinkedHashSet<>(selected));
         metrics.forEach(metric->{metric.periodDimension=dimension.equals("period");metric.dimensionAscending=context.dimensionAscending;});
         var cardQuery=latestMonth==null?query:query.withPeriods(latestMonth,latestMonth);
         var cardContext=latestMonth==null?context:new AnalyticsContext(context.owner,cardQuery.data(),context.companies,dimension,asOf(cardQuery),reader,catalog,rules);
+        cardContext.projectCodes=context.projectCodes;
         var cardMetrics=latestMonth==null?metrics:calculate(module,cardContext,new LinkedHashSet<>(selected));
         AnalyticsContext previous=null;
         var cardSources=new LinkedHashMap<String,Object>();
@@ -104,12 +112,24 @@ public class AnalyticsService {
             result.put("metricSourceVersions",List.copyOf(cardContext.sourceVersions.values()));
             result.put("metricRuleVersions",List.copyOf(cardContext.ruleVersions.values()));
         }
-        result.put("series",metrics.stream().flatMap(m->m.rows(m.trend,true).stream()).toList());
-        var table=metrics.stream().flatMap(m->m.rows(m.dimensions,true).stream()).toList();result.put("breakdowns",table);result.put("table",table);
-        if(module.equals("revenue") && dimension.equals("projectRegion")) RevenueDimensions.describe(table);
+        var series=metrics.stream().flatMap(m->m.rows(m.trend,true).stream()).toList();
+        boolean seriesTruncated=false;
+        if(module.equals("revenue") && query.dimensionSort()!=null) {
+            var orderedSeries=RevenueOrdering.chronological(series);series=orderedSeries.rows();seriesTruncated=orderedSeries.truncated();
+        }
+        result.put("series",series);
+        var table=metrics.stream().flatMap(m->m.rows(m.dimensions,true).stream()).toList();
+        if(module.equals("revenue") && Set.of("projectName","projectRegion").contains(dimension))
+            RevenueDimensions.describe(table,dimension.equals("projectName"),reader.projectLabels(context.owner,query.data(),dimension.equals("projectName")));
+        boolean displayTruncated=false;
+        if(module.equals("revenue") && query.dimensionSort()!=null) {
+            var ordered=RevenueOrdering.apply(table,query);table=ordered.rows();displayTruncated=ordered.truncated()||seriesTruncated;
+            result.put("readiness",Map.of("status",readiness,"reasons",reasons,"groupsTruncated",context.truncated||displayTruncated,"missingCoverage",List.copyOf(context.missingCoverage.values())));
+        }
+        result.put("breakdowns",table);result.put("table",table);
         if(module.equals("revenue") && Set.of("projectName","projectRegion").contains(dimension)) {
             var profit=metrics.stream().filter(metric->metric.key.equals("grossProfit")).findFirst();
-            boolean complete=!context.truncated && profit.isPresent() && Set.of("READY","MIXED_CURRENCY").contains(profit.get().status());
+            boolean complete=!context.truncated && !displayTruncated && profit.isPresent() && Set.of("READY","MIXED_CURRENCY").contains(profit.get().status());
             result.put("lossProjectsStatus",complete?"READY":"PENDING");
             result.put("lossProjects",complete?table.stream().filter(row->row.get("metric").equals("grossProfit") && row.get("value")!=null && new BigDecimal((String)row.get("value")).signum()<0).toList():List.of());
         }
@@ -117,6 +137,24 @@ public class AnalyticsService {
         result.put("comparisonSourceVersions",previous==null?List.of():List.copyOf(previous.sourceVersions.values()));
         result.put("comparisonRuleVersions",previous==null?List.of():List.copyOf(previous.ruleVersions.values()));
         if(previous!=null) result.put("comparisonScope",Map.of("periodFrom",previous.query.periodFrom(),"periodTo",previous.query.periodTo()));
+        if(query.expandedProjects()!=null && !query.expandedProjects().isEmpty()) {
+            var childFilters=new ArrayList<>(query.data().filters());
+            childFilters.add(new DataQuery.Filter("projectGroup","in",query.expandedProjects()));
+            var childQuery=new AnalyticsQuery(query.companyIds(),query.periodFrom(),query.periodTo(),query.currency(),query.releaseId(),childFilters,query.sort(),query.page(),query.pageSize(),selected,"projectRegion",comparison,query.asOfDate(),query.versionIds(),query.dimensionOrder(),"selected",query.dimensionSort(),query.dimensionSortMetric(),null);
+            var children=query(module,childQuery);
+            @SuppressWarnings("unchecked") var childRows=(List<Map<String,Object>>)children.get("table");
+            // Child contribution shares keep the complete parent query denominator.
+            for(var row:childRows) {
+                var metric=metrics.stream().filter(m->m.key.equals(row.get("metric"))).findFirst().orElseThrow();
+                var total=metric.totals.get(new MetricResult.Key(null,(String)row.get("currency"),(String)row.get("sourceUnit")));
+                if(!metric.ratio && total!=null && row.get("value")!=null && metric.reasons.isEmpty() && total.missing()==0) {
+                    var share=FinancialMath.percent(new BigDecimal((String)row.get("value")),total.amount());
+                    row.put("share",MetricResult.decimal(share));row.put("shareStatus",share==null?"UNDEFINED":"READY");
+                } else {row.remove("share");row.remove("shareStatus");}
+            }
+            result.put("projectChildren",childRows);
+            result.put("projectChildrenTruncated",((Map<?,?>)children.get("readiness")).get("groupsTruncated"));
+        }
         return result;
     }
     private List<MetricResult> calculate(String module,AnalyticsContext context,Set<String> selected) {
@@ -155,6 +193,8 @@ public class AnalyticsService {
         var previousData=new DataQuery(current.companies,from.minusMonths(shift).toString(),to.minusMonths(shift).toString(),query.currency(),null,query.filters(),List.of(),1,50);
         var previous=new AnalyticsContext(current.owner,previousData,current.companies,current.dimension,current.asOfDate==null?null:current.asOfDate.minusMonths(shift),reader,catalog,rules);
         previous.dimensionAscending=current.dimensionAscending;
+        previous.projectCodes=current.projectCodes;
+        previous.completeRanking=current.completeRanking;
         var prior=calculate(module,previous,selected);
         // Card totals stay on the selected range; monthly changes compare only its closing month.
         var cardCurrent=current;var cardPrevious=previous;
@@ -187,7 +227,9 @@ public class AnalyticsService {
     }
     private AnalyticsContext monthContext(AnalyticsContext current,AnalyticsQuery query,YearMonth month) {
         var data=new DataQuery(current.companies,month.toString(),month.toString(),query.currency(),null,query.filters(),List.of(),1,50);
-        return new AnalyticsContext(current.owner,data,current.companies,current.dimension,month.atEndOfMonth(),reader,catalog,rules);
+        var context=new AnalyticsContext(current.owner,data,current.companies,current.dimension,month.atEndOfMonth(),reader,catalog,rules);
+        context.projectCodes=current.projectCodes;
+        return context;
     }
     private Map<String,Object> comparisonValue(MetricResult metric,MetricResult old,AnalyticsContext previous) {
         var value=new LinkedHashMap<String,Object>();

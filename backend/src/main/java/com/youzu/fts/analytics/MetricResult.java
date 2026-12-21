@@ -97,7 +97,7 @@ final class MetricResult {
             item.put("sourceUnit",group.unit());
             item.put("value",groupStatus(group,value).equals("READY")?decimal(value.amount()):null);
             if(withDimension) { item.put("metric",key);item.put("dimension",group.dimension()); }
-            if(data==dimensions && (key.equals("revenue") || key.equals("cost"))) {
+            if(data==dimensions && (key.equals("revenue") || key.equals("cost") || key.equals("grossProfit"))) {
                 var total=totals.get(new Key(null,group.currency(),group.unit()));
                 boolean complete=groupStatus(group,value).equals("READY") && total!=null && groupStatus(group,total).equals("READY");
                 BigDecimal share=complete

@@ -40,12 +40,15 @@ public class WorkbookRows {
         } catch(java.util.zip.ZipException error){throw invalid("INVALID_XLSX","文件不是有效XLSX工作簿");}
     }
     public List<String> read(Path source,Predicate<String> select,Consumer consumer) throws Exception {
+        return read(source,select,name->name.equals("数据"),consumer);
+    }
+    public List<String> read(Path source,Predicate<String> select,Predicate<String> factSheet,Consumer consumer) throws Exception {
         inspect(source);List<String> names=new ArrayList<>();
         try(var pack=OPCPackage.open(source.toFile(),PackageAccess.READ)) {
             XSSFReader reader=new XSSFReader(pack);reader.setUseReadOnlySharedStringsTable(true);SharedStrings shared=reader.getSharedStringsTable();
             var sheets=(XSSFReader.SheetIterator)reader.getSheetsData();
             while(sheets.hasNext()) {try(InputStream input=sheets.next()) {String name=sheets.getSheetName();names.add(name);if(!select.test(name))continue;
-                var parser=XMLHelper.newXMLReader();parser.setContentHandler(new SheetHandler(name,shared,consumer));parser.parse(new InputSource(input));
+                var parser=XMLHelper.newXMLReader();parser.setContentHandler(new SheetHandler(name,shared,consumer,factSheet.test(name)));parser.parse(new InputSource(input));
             }}
         } catch(SAXException error){if(error.getException() instanceof RuntimeException runtime)throw runtime;if(error.getCause() instanceof RuntimeException runtime)throw runtime;throw error;}
         return names;
@@ -55,10 +58,11 @@ public class WorkbookRows {
         private int row,column;private String address,type,raw,formula;private Map<String,String> formulaAttributes;private List<Cell> cells;
         private String element;private final StringBuilder text=new StringBuilder(),inline=new StringBuilder();
         private int rows;
-        SheetHandler(String sheet,SharedStrings shared,Consumer consumer){this.sheet=sheet;this.shared=shared;this.consumer=consumer;}
+        private final boolean factSheet;
+        SheetHandler(String sheet,SharedStrings shared,Consumer consumer,boolean factSheet){this.sheet=sheet;this.shared=shared;this.consumer=consumer;this.factSheet=factSheet;}
         @Override public void startElement(String uri,String local,String q,Attributes attrs) throws SAXException {
             switch(local) {
-                case "row" -> {row=Integer.parseInt(attrs.getValue("r"));rows++;int maximum=sheet.equals("数据")?dataRows+1:sheet.equals("_fts_evidence")?1_048_576:sheet.equals("_fts_lineage")?dataRows+1:1000;if(row>maximum||rows>maximum)throw new SAXException(invalid("ROW_LIMIT","工作表行数超出限制"));cells=new ArrayList<>();}
+                case "row" -> {row=Integer.parseInt(attrs.getValue("r"));rows++;int maximum=factSheet?dataRows+1:sheet.equals("_fts_evidence")?1_048_576:sheet.equals("_fts_lineage")?dataRows+1:1000;if(row>maximum||rows>maximum)throw new SAXException(invalid("ROW_LIMIT","工作表行数超出限制"));cells=new ArrayList<>();}
                 case "c" -> {address=attrs.getValue("r");column=CellReference.convertColStringToIndex(address.replaceAll("[0-9]", ""))+1;if(column>256)throw new SAXException(invalid("COLUMN_LIMIT","工作表列数超出256列限制"));type=attrs.getValue("t");if(type==null)type="n";raw=null;formula=null;formulaAttributes=new LinkedHashMap<>();inline.setLength(0);}
                 case "v","t","f" -> {element=local;text.setLength(0);if(local.equals("f"))for(int i=0;i<attrs.getLength();i++)formulaAttributes.put(attrs.getQName(i),attrs.getValue(i));}
                 default -> {}

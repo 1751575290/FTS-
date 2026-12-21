@@ -248,8 +248,39 @@ class WorkflowHttpIntegrationTest {
     @Test void exportResumesExpiredLeaseUsesPinnedFullFilterAndRechecksDownloadAccess() throws Exception {
         var export=reviewer.ok("POST","/exports",exportBody(),202);String id=export.path("id").asText();var abandoned=jobs.claim();assertThat(abandoned).isNotNull();jdbc.update("UPDATE fts_job SET lease_until=now()-interval '1 second' WHERE id=?",abandoned.jobId());version(partition,"expense","A",List.of("99.00"));runWorker();
         var ready=reviewer.ok("GET","/exports/"+id,null,200);assertThat(ready.path("status").asText()).isEqualTo("READY");assertThat(ready.path("totalRows").asInt()).isEqualTo(2);assertThat(jdbc.queryForObject("SELECT attempts FROM fts_job WHERE resource_id=?",Integer.class,UUID.fromString(id))).isEqualTo(2);
-        var download=reviewer.send("GET","/exports/"+id+"/download",null);assertThat(download.statusCode()).isEqualTo(200);try(var workbook=new XSSFWorkbook(new ByteArrayInputStream(download.body()))){var data=workbook.getSheet("数据");assertThat(data.getLastRowNum()).isEqualTo(2);int column=-1;for(var cell:data.getRow(0))if(cell.getStringCellValue().equals("amount"))column=cell.getColumnIndex();assertThat(column).isGreaterThanOrEqualTo(0);assertThat(data.getRow(1).getCell(column).getStringCellValue()).isEqualTo("0.20");assertThat(data.getRow(2).getCell(column).getStringCellValue()).isEqualTo("0.10");assertThat(workbook.getSheet("导出说明").getLastRowNum()).isGreaterThan(3);}
+        var download=reviewer.send("GET","/exports/"+id+"/download",null);assertThat(download.statusCode()).isEqualTo(200);try(var workbook=new XSSFWorkbook(new ByteArrayInputStream(download.body()))){var data=workbook.getSheet("数据明细");assertThat(data.getLastRowNum()).isEqualTo(2);int column=-1;for(var cell:data.getRow(0))if(cell.getStringCellValue().equals("缩小金额-本位币"))column=cell.getColumnIndex();assertThat(column).isGreaterThanOrEqualTo(0);assertThat(data.getRow(1).getCell(column).getStringCellValue()).isEqualTo("0.20");assertThat(data.getRow(2).getCell(column).getStringCellValue()).isEqualTo("0.10");assertThat(workbook.getSheet("导出说明").getLastRowNum()).isGreaterThan(3);}
         assertThat(other.send("GET","/exports/"+id+"/download",null).statusCode()).isEqualTo(404);jdbc.update("DELETE FROM fts_user_company WHERE user_id=?",owner);assertThat(reviewer.send("GET","/exports/"+id+"/download",null).statusCode()).isEqualTo(403);
+    }
+    @Test void exportOpensAllFilteredDetailsWithBusinessHeadersBeyondPageAndChartLimits() throws Exception {
+        var amounts=new ArrayList<String>();
+        for(int index=0;index<205;index++)amounts.add(new BigDecimal(index).movePointLeft(2).toPlainString());
+        version(partition,"expense","A",amounts);
+        version(partition("expense","A","2025-11",null,"L"),"expense","A",List.of("999.00"));
+        var query=Map.of("companyIds",List.of("A"),"periodFrom","2025-12","periodTo","2025-12",
+            "filters",List.of(Map.of("field","departmentId","operator","eq","value","D2")),
+            "sort",List.of(Map.of("field","amount","direction","desc")),"page",2,"pageSize",1);
+        var export=reviewer.ok("POST","/exports",Map.of("dataset","expense","query",query),202);
+        assertThat(export.path("totalRows").asInt()).isEqualTo(203);
+        runWorker();
+        var download=reviewer.send("GET","/exports/"+export.path("id").asText()+"/download",null);
+        assertThat(download.statusCode()).isEqualTo(200);
+        try(var workbook=new XSSFWorkbook(new ByteArrayInputStream(download.body()))){
+            assertThat(workbook.getSheetName(0)).isEqualTo("数据明细");
+            assertThat(workbook.getActiveSheetIndex()).isZero();
+            var sheet=workbook.getSheetAt(0);
+            assertThat(sheet.getLastRowNum()).isEqualTo(203);
+            var headers=new ArrayList<String>();for(var cell:sheet.getRow(0))headers.add(cell.getStringCellValue());
+            assertThat(headers).contains("财务组织编码","年月","缩小金额-本位币","来源工作表","原表行号");
+            assertThat(headers).doesNotContain("amount","_rowId");
+            int amount=headers.indexOf("缩小金额-本位币"),company=headers.indexOf("财务组织编码"),period=headers.indexOf("年月");
+            assertThat(sheet.getRow(1).getCell(amount).getStringCellValue()).isEqualTo("2.04");
+            assertThat(sheet.getRow(203).getCell(amount).getStringCellValue()).isEqualTo("0.02");
+            for(int row=1;row<=203;row++){
+                assertThat(sheet.getRow(row).getCell(company).getStringCellValue()).isEqualTo("A");
+                assertThat(sheet.getRow(row).getCell(period).getStringCellValue()).isEqualTo("2025-12");
+            }
+            assertThat(workbook.getSheetName(workbook.getNumberOfSheets()-1)).isEqualTo("导出说明");
+        }
     }
     @Test void partiallyRevokedMultiCompanyExportsDoNotConsumeHistoryPages() throws Exception {
         jdbc.update("INSERT INTO fts_user_company VALUES (?,'B')",owner);
@@ -280,7 +311,7 @@ class WorkflowHttpIntegrationTest {
     @Test void exportMetadataRetainsEveryVersionWhenTheManifestExceedsOneExcelCell() throws Exception {
         var expected=new ArrayList<String>();expected.add(version.toString());for(int index=0;index<300;index++)expected.add(version(partition("expense","A","2025-12",null,"LEDGER_"+index),"expense","A",List.of("0.01")).toString());
         var export=reviewer.ok("POST","/exports",exportBody(),202);String id=export.path("id").asText();runWorker();var download=reviewer.send("GET","/exports/"+id+"/download",null);assertThat(download.statusCode()).isEqualTo(200);
-        try(var workbook=new XSSFWorkbook(new ByteArrayInputStream(download.body()))){var metadata=new StringBuilder();for(var row:workbook.getSheet("导出说明"))if(row.getCell(1)!=null)metadata.append(row.getCell(1).getStringCellValue());String text=metadata.toString();assertThat(expected.stream().allMatch(text::contains)).as("Every pinned partition version must remain in the exported metadata").isTrue();assertThat(workbook.getSheet("数据").getLastRowNum()).isEqualTo(302);}
+        try(var workbook=new XSSFWorkbook(new ByteArrayInputStream(download.body()))){var metadata=new StringBuilder();for(var row:workbook.getSheet("导出说明"))if(row.getCell(1)!=null)metadata.append(row.getCell(1).getStringCellValue());String text=metadata.toString();assertThat(expected.stream().allMatch(text::contains)).as("Every pinned partition version must remain in the exported metadata").isTrue();assertThat(workbook.getSheet("数据明细").getLastRowNum()).isEqualTo(302);}
     }
     @Test void exhaustedExpiredExportLeaseTerminatesTheResourceInsteadOfLeavingItQueued() throws Exception {
         var export=reviewer.ok("POST","/exports",exportBody(),202);UUID id=UUID.fromString(export.path("id").asText());var crashed=jobs.claim();jdbc.update("UPDATE fts_job SET attempts=max_attempts,lease_until=now()-interval '1 second' WHERE id=?",crashed.jobId());runWorker();

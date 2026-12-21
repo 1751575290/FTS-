@@ -65,6 +65,55 @@ class ImportHttpIntegrationTest {
         assertThat(request("POST","/auth/login",Map.of("username","importer","password","Synthetic-import-2026!")).statusCode()).isEqualTo(200);
         csrf=json(request("GET","/auth/csrf",null)).path("token").asText();
     }
+    @Test void originalRevenueWorkbookUsesDeclaredLayoutPreservesEvidenceAndAllowsLargeFactSheet() throws Exception {
+        jdbc.update("INSERT INTO fts_user_module VALUES (?,'revenue')",owner);
+        var batch=finished(originalRevenue(1001,false),"revenue_cost-v1");
+        assertThat(batch.path("status").asText()).isEqualTo("READY");
+        assertThat(batch.path("totalRows").asInt()).isEqualTo(1001);
+        String id=batch.path("id").asText();
+        var preview=json(request("GET","/imports/"+id+"/preview",null));
+        var first=preview.path("items").get(0);
+        assertThat(first.toString()).contains("2025-12","基准账簿","70.07","7","CNY");
+        var raw=jdbc.queryForObject("SELECT raw_values::text FROM fts_import_row WHERE batch_id=? AND row_number=2",String.class,UUID.fromString(id));
+        assertThat(raw).contains("202512","ROUND(R2*T2,2)","#N/A");
+        assertThat(request("GET","/imports/"+id+"/source",null).statusCode()).isEqualTo(403);
+        assertThat(apply(batch).statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT sum(amount) FROM fts_data_row WHERE batch_id=?",java.math.BigDecimal.class,UUID.fromString(id))).isEqualByComparingTo("70140.07");
+    }
+    @Test void originalRevenueMissingCompanyStaysInvalidWithDownloadableFailures() throws Exception {
+        jdbc.update("INSERT INTO fts_user_module VALUES (?,'revenue')",owner);
+        var batch=awaitFinished(json(upload(originalRevenue(2,true),"revenue_cost-v1",UUID.randomUUID().toString(),Map.of("companyId","A"))).path("id").asText());
+        assertThat(batch.path("status").asText()).isEqualTo("INVALID");
+        assertThat(batch.path("totalRows").asInt()).isEqualTo(2);
+        assertThat(batch.path("errorRows").asInt()).isEqualTo(1);
+        assertIssue(batch,"REQUIRED_FIELD");
+        assertThat(request("GET","/imports/"+batch.path("id").asText()+"/failures",null).statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_data_row",Integer.class)).isZero();
+    }
+    private byte[] originalRevenue(int count,boolean missingCompany) throws Exception {
+        try(var book=new XSSFWorkbook();var output=new ByteArrayOutputStream()) {
+            for(int i=0;i<5;i++)book.createSheet("附表"+i).createRow(0).createCell(0).setCellValue("仅作来源证据");
+            var sheet=book.createSheet("合成收入主表");var header=sheet.createRow(0);int c=0;
+            for(var name:catalog.template("revenue_cost-v1").manifest().path("sourceLayouts").get(0).path("headerSignature"))header.createCell(c++).setCellValue(name.asText());
+            for(int i=1;i<=count;i++) {
+                var row=sheet.createRow(i);
+                row.createCell(0).setCellValue("202512");if(!(missingCompany&&i==count))row.createCell(2).setCellValue("A");
+                row.createCell(3).setCellValue("合成公司");row.createCell(4).setCellValue("660201");row.createCell(5).setCellValue("收入");
+                row.createCell(6).setCellValue("N/A");row.createCell(15).setCellValue("USD");row.createCell(17).setCellValue(10.01);row.createCell(19).setCellValue(7);
+                var amount=row.createCell(18);amount.setCellFormula("ROUND(R"+(i+1)+"*T"+(i+1)+",2)");amount.getCTCell().setV("70.07");
+                row.createCell(20).setCellErrorValue(org.apache.poi.ss.usermodel.FormulaError.NA.getCode());
+            }
+            book.write(output);return output.toByteArray();
+        }
+    }
+    @Test void originalRevenueRejectsWrongHeaderExtraContentAndMissingAmountCache() throws Exception {
+        jdbc.update("INSERT INTO fts_user_module VALUES (?,'revenue')",owner);
+        var source=originalRevenue(1,false);
+        assertIssue(finished(mutate(source,book->book.getSheetAt(5).getRow(0).getCell(0).setCellValue("错误表头")),"revenue_cost-v1"),"SOURCE_HEADER_MISMATCH");
+        assertIssue(finished(mutate(source,book->book.getSheetAt(5).getRow(1).createCell(23).setCellValue("不能丢弃")),"revenue_cost-v1"),"UNMAPPED_COLUMN");
+        assertIssue(finished(mutate(source,book->book.getSheetAt(5).getRow(1).getCell(18).getCTCell().unsetV()),"revenue_cost-v1"),"FORMULA_CACHE_MISSING");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_data_row",Integer.class)).isZero();
+    }
     @Test void duplicatePreflightRequiresExplicitOverwriteAndPreservesUnmentionedScopes() throws Exception {
         var original=ready(List.of(expense("A","660201","10.10"),expense("B","660201","20.20")));
         assertThat(apply(original).statusCode()).isEqualTo(200);
