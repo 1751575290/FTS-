@@ -112,6 +112,9 @@ function WorkspaceShell() {
   const view = params.get('tab');
   const financial = ['revenue', 'expense', 'investment'].includes(selected?.module || '');
   const tax = selected?.module === 'tax';
+  const taxCheck = tax && params.has('query');
+  const taxPage = location.pathname + location.search;
+  const home = pages[0]?.path || location.pathname;
   const taxSection =
     taxSections.find((item) => item.key === params.get('section')) ||
     taxSections.find(
@@ -218,13 +221,24 @@ function WorkspaceShell() {
             <Breadcrumb
               className="topbar-location"
               items={[
-                { title: <Link to={pages[0]?.path || location.pathname}>工作台</Link> },
+                {
+                  title: (
+                    <Link
+                      to={home === '/tax' ? (tax ? taxPage : recall(home)?.href || home) : home}
+                      state={home === '/tax' ? recall(home)?.state : undefined}
+                    >
+                      工作台
+                    </Link>
+                  ),
+                },
                 ...(inSettings
                   ? [{ title: '系统设置' }, ...(settingsPage ? [{ title: settingsPage.label }] : [])]
                   : [
                       {
                         title: selected ? (
-                          <Link to={selected.path}>{selected.label}</Link>
+                          <Link to={tax ? taxPage : selected.path} state={tax ? location.state : undefined}>
+                            {selected.label}
+                          </Link>
                         ) : location.pathname.startsWith('/releases') ? (
                           '月度发布'
                         ) : location.pathname.startsWith('/imports') ? (
@@ -243,7 +257,7 @@ function WorkspaceShell() {
                       },
                     ]
                   : []),
-                ...(tax ? [{ title: taxSection.label }] : []),
+                ...(tax ? [{ title: taxCheck ? '月结核对' : taxSection.label }] : []),
               ]}
             />
           </nav>

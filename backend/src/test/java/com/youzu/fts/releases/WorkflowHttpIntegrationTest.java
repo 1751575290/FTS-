@@ -25,6 +25,7 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -75,10 +76,14 @@ class WorkflowHttpIntegrationTest {
     UUID version(UUID part,String dataset,String company,List<String> amounts) throws Exception {
         return version(part,dataset,company,amounts,java.util.Collections.nCopies(amounts.size(),null));
     }
-    UUID version(UUID part,String dataset,String company,List<String> amounts,List<String> categories) throws Exception {
-        UUID batch=UUID.randomUUID(),id=UUID.randomUUID();var def=catalog.dataset(dataset);
+    UUID createVersion(UUID part,String dataset,String company,int rowCount,UUID batch) throws Exception {
+        UUID id=UUID.randomUUID();var def=catalog.dataset(dataset);
         jdbc.update("INSERT INTO fts_import_batch(id,owner_id,template_id,template_version,dataset,module,filename,source_path,source_sha256,source_size,status,company_ids,idempotency_key) VALUES (?,?,?,?,?,?,'synthetic.xlsx','synthetic','synthetic',1,'APPLIED',?::jsonb,?)",batch,owner,def.manifest().path("id").asText(),def.version(),dataset,def.module(),mapper.writeValueAsString(List.of(company)),batch.toString());
-        jdbc.update("INSERT INTO fts_partition_version(id,partition_id,batch_id,row_count) VALUES (?,?,?,?)",id,part,batch,amounts.size());
+        jdbc.update("INSERT INTO fts_partition_version(id,partition_id,batch_id,row_count) VALUES (?,?,?,?)",id,part,batch,rowCount);
+        return id;
+    }
+    UUID version(UUID part,String dataset,String company,List<String> amounts,List<String> categories) throws Exception {
+        UUID batch=UUID.randomUUID(),id=createVersion(part,dataset,company,amounts.size(),batch);
         var context=jdbc.queryForMap("SELECT period,as_of_date,ledger FROM fts_data_partition WHERE id=?",part);
         for(int index=0;index<amounts.size();index++) {
             String department=index<2?"D1":"D2";var values=new java.util.LinkedHashMap<String,Object>();values.put("companyId",company);values.put("period",context.get("period"));values.put("asOfDate",context.get("as_of_date")==null?null:context.get("as_of_date").toString());values.put("departmentId",department);values.put("category",categories.get(index));values.put("amount",amounts.get(index));values.put("unit","元");values.put("amountCurrency","CNY");String json=mapper.writeValueAsString(values);
@@ -91,6 +96,90 @@ class WorkflowHttpIntegrationTest {
         jdbc.update("INSERT INTO fts_rule_version(id,company_id,rule_key,version,status,configuration,reason,created_by) VALUES (?,'A',?,?,?,?::jsonb,'合成规则',?)",id,key,v,status,mapper.writeValueAsString(configuration),owner);return id;
     }
     void readyRules() throws Exception {fxRule=rule("fx-policy","ACTIVE",Map.of("confirmed",true));rule("monthly-requirements","ACTIVE",Map.of("requiredDatasets",List.of("expense"),"requiredRules",List.of("fx-policy")));}
+    UUID taxVersion(String dataset,List<Map<String,String>> rows) throws Exception {
+        UUID part=partition(dataset,"A","2025-12",null,null),batch=UUID.randomUUID();
+        UUID id=createVersion(part,dataset,"A",rows.size(),batch);
+        int number=2;
+        for(var row:rows) {
+            var fields=new java.util.LinkedHashMap<>(Map.of("companyId","A","period","2025-12","category","合成地区",
+                "sourceFile","synthetic.xlsx","sourceSheet","原表","sourceCell","A2","sourcePeriod","2025","basis","原表源值"));
+            fields.putAll(row);
+            var json=mapper.writeValueAsString(fields);
+            jdbc.update("""
+                INSERT INTO fts_data_row(id,dataset,company_id,period,currency,unit,values_json,source_values_json,batch_id,sheet_name,row_number,partition_version_id)
+                VALUES (?,?,'A','2025-12',?,?,?::jsonb,?::jsonb,?,'数据',?,?)
+                """,UUID.randomUUID(),dataset,row.get("currency"),row.get("unit"),json,json,batch,number++,id);
+        }
+        jdbc.update("UPDATE fts_data_partition SET active_version_id=?,revision=revision+1 WHERE id=?",id,part);
+        return id;
+    }
+    @Test void taxSourceRowsPublishAndReplayWithoutInventingMonetaryAmounts() throws Exception {
+        readyRules();
+        jdbc.update("INSERT INTO fts_user_module VALUES (?,'tax')",owner);
+        var cases=taxVersion("tax_case",List.of(Map.of("caseId","T1","description","合成事项","status","待处理")));
+        var observations=taxVersion("tax_observation",List.of(
+            Map.of("report","payments","metric","inflow","value","10.25","currency","CNY","unit","元"),
+            Map.of("report","research","metric","staffRatio","value","0","unit","%"),
+            Map.of("report","risk-overview","metric","riskCount","value","2","unit","项")));
+        var check=checklist();
+        assertThat(check.path("ready").asBoolean()).as(check.path("blockingReasons").toString()).isTrue();
+        assertThat(checklistDataset(check,"tax_case").path("required").asBoolean()).isFalse();
+        var release=reviewer.ok("POST","/releases",publishBody(check),201);
+        assertThat(release.path("manifest").toString()).contains(cases.toString(),observations.toString());
+        var replay=reviewer.ok("POST","/tax/tax_observation/query",Map.of("releaseId",release.path("id").asText()),200);
+        assertThat(replay.path("total").asInt()).isEqualTo(3);
+        assertThat(replay.path("items").toString()).contains("10.25");
+    }
+    @ParameterizedTest @ValueSource(strings={"value","currency","unit"})
+    void taxUnconfirmedObservationsBlockPublicationWithAnActionableReason(String field) throws Exception {
+        readyRules();
+        jdbc.update("INSERT INTO fts_user_module VALUES (?,'tax')",owner);
+        var row=new java.util.HashMap<>(Map.of("report","payments","metric","inflow","value","10","currency","CNY","unit","元"));
+        if(field.equals("unit"))row.put(field,"未确认");else row.remove(field);
+        taxVersion("tax_observation",List.of(row));
+        var check=checklist();
+        assertThat(check.path("blockingReasons").toString()).contains("税务指标源值",Map.of("value","源表数值","currency","原表币种","unit","原表单位").get(field));
+        assertThat(checklistDataset(check,"tax_observation").path("status").asText()).isEqualTo("PENDING");
+        assertThat(reviewer.send("POST","/releases",publishBody(check)).statusCode()).isEqualTo(422);
+    }
+    @ParameterizedTest
+    @CsvSource({"payments,inflow,%,,金额", "payments,inflow,项,CNY,金额", "research,staffRatio,万元,CNY,百分比",
+        "risk-overview,completion,项,,百分比", "risk-details,categoryCount,人,,事项数量",
+        "payments,staffRatio,%,,专题", "invoice,unknownMetric,元,CNY,专题"})
+    void taxUnitsMustMatchTheApprovedReportAndMetric(String report,String metric,String unit,String currency,String expected) throws Exception {
+        readyRules();
+        jdbc.update("INSERT INTO fts_user_module VALUES (?,'tax')",owner);
+        var row=new java.util.HashMap<>(Map.of("report",report,"metric",metric,"value","100","unit",unit));
+        if(currency!=null)row.put("currency",currency);
+        taxVersion("tax_observation",List.of(row,
+            Map.of("report","payments","metric","outflow","value","10","unit","万元","currency","CNY")));
+        var check=checklist();
+        assertThat(check.path("blockingReasons").toString()).contains("税务指标源值",expected);
+        assertThat(checklistDataset(check,"tax_observation").path("status").asText()).isEqualTo("PENDING");
+        assertThat(reviewer.send("POST","/releases",publishBody(check)).statusCode()).isEqualTo(422);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_month_release",Long.class)).isZero();
+    }
+    @Test void invalidRuleActivationCannotSupersedeTheLastConfirmedVersion() throws Exception {
+        var rule="revenue-classification";
+        var body=new java.util.HashMap<String,Object>(Map.of("id",rule,"companyId","A","name","合成分类","reason","核对"));
+        body.put("data",Map.of("status","ACTIVE","revenueCategories",List.of("收入"),"costCategories",List.of("成本"),"revenueSign",1,"costSign",1));
+        var original=maintainer.ok("POST","/master/rules",body,201);
+        body.put("expectedVersion",1);
+        body.put("data",Map.of("status","ACTIVE","revenueCategories",List.of("收入"),"costCategories",List.of("收入"),"revenueSign",1,"costSign",1));
+        var error=maintainer.ok("PUT","/master/rules/"+rule,body,422);
+        assertThat(error.toString()).contains("INVALID_RULE_CONFIGURATION","收入");
+        var history=maintainer.ok("GET","/master/rules/"+rule+"/versions?companyId=A",null,200);
+        assertThat(history.path("total").asInt()).isOne();
+        assertThat(jdbc.queryForList("SELECT id::text FROM fts_rule_version WHERE company_id='A' AND rule_key=?",String.class,rule))
+            .containsExactly(original.path("versionId").asText());
+    }
+    @Test void invalidRuleCreationFailsOnlyOnActivation() throws Exception {
+        var body=new java.util.HashMap<String,Object>(Map.of("id","investment-pnl","companyId","A","name","合成损益","reason","核对"));
+        body.put("data",Map.of("status","ACTIVE","accountCodes",List.of("6001","600101"),"sign",1));
+        maintainer.ok("POST","/master/rules",body,422);
+        body.put("data",Map.of("status","PENDING","accountCodes",List.of("6001","600101"),"sign",1));
+        assertThat(maintainer.ok("POST","/master/rules",body,201).path("version").asInt()).isOne();
+    }
     JsonNode checklist() throws Exception{return reviewer.ok("GET","/releases/checklist?companyId=A&period=2025-12",null,200);}
     Map<String,Object> publishBody(JsonNode checklist){return Map.of("companyId","A","period","2025-12","note","合成发布","expectedVersions",checklist.path("expectedVersions").asText());}
     // Guessing requirements or treating an empty dataset as complete must fail.
@@ -224,6 +313,127 @@ class WorkflowHttpIntegrationTest {
         var view=reviewer.ok("POST","/views",currentScopeViewBody(),201);jdbc.update("INSERT INTO fts_user_company VALUES (?,'B')",owner);var loaded=reviewer.ok("GET","/views/"+view.path("id").asText(),null,200);var query=loaded.path("configuration").path("query");assertThat(query.path("companyIds").toString()).isEqualTo("[\"A\"]");assertThat(reviewer.ok("POST","/datasets/expense/query",query,200).path("total").asInt()).isEqualTo(3);
     }
     Map<String,Object> exportBody(){return Map.of("dataset","expense","query",Map.of("companyIds",List.of("A"),"periodFrom","2025-12","periodTo","2025-12","filters",List.of(Map.of("field","departmentId","operator","eq","value","D1")),"pageSize",1,"sort",List.of(Map.of("field","amount","direction","desc"))));}
+    @Test void browserVersionsPinTheDisplayedRowsBeforeExportCreation() throws Exception {
+        var displayed=reviewer.ok("POST","/datasets/expense/query",Map.of(),200);
+        var empty=reviewer.ok("POST","/datasets/expense/query",Map.of("periodFrom","2026-01"),200);
+        assertThat(displayed.path("versionIds").toString()).isEqualTo(mapper.writeValueAsString(List.of(version)));
+        assertThat(empty.path("versionIds").toString()).isEqualTo("[]");
+        version(partition,"expense","A",List.of("99"));
+        var job=reviewer.ok("POST","/exports",Map.of("dataset","expense","query",Map.of("versionIds",displayed.get("versionIds"))),202);
+        assertThat(job.path("totalRows").asInt()).isEqualTo(3);
+        var noRows=reviewer.ok("POST","/exports",Map.of("dataset","expense","query",Map.of("versionIds",empty.get("versionIds"))),202);
+        assertThat(noRows.path("totalRows").asInt()).isZero();
+    }
+    private Map<String,Object> revenueSource(String metric) throws Exception {
+        jdbc.update("INSERT INTO fts_user_module VALUES (?,'revenue')",owner);
+        var part=partition("revenue_cost","A","2025-12",null,"L");
+        var facts=version(part,"revenue_cost","A",List.of("-200.00","-100.00","180.00"),List.of("销售","服务","支出"));
+        var category=rule("revenue-classification","ACTIVE",Map.of("revenueCategories",List.of("销售","服务"),"costCategories",List.of("支出"),"revenueSign",-1,"costSign",1));
+        var cost=rule("cost-source","ACTIVE",Map.of("dataset","revenue_cost"));
+        return new java.util.LinkedHashMap<>(Map.of("versionIds",List.of(facts),"revenueSource",Map.of("metric",metric,"ruleVersionIds",List.of(category,cost))));
+    }
+    @Test void revenueSourceUsesExactClassificationsAndRuleSignsEvenAfterRuleReplacement() throws Exception {
+        var query=revenueSource("revenue");
+        rule("revenue-classification","ACTIVE",Map.of("revenueCategories",List.of("支出"),"costCategories",List.of("销售","服务"),"revenueSign",1,"costSign",-1));
+        query.put("pageSize",1);
+        var result=reviewer.ok("POST","/datasets/revenue_cost/query",query,200);
+        assertThat(result.path("total").asInt()).isEqualTo(2);
+        assertThat(result.at("/items/0/values/amount").asText()).isEqualTo("-200.00");
+        assertThat(result.at("/items/0/values/sourceKind").asText()).isEqualTo("营业收入");
+        assertThat(result.at("/items/0/values/metricContribution").isTextual()).isTrue();
+        assertThat(new BigDecimal(result.at("/items/0/values/metricContribution").asText())).isEqualByComparingTo("200");
+        assertThat(new BigDecimal(result.at("/totals/metricContribution").asText())).isEqualByComparingTo("300");
+        query.put("filters",List.of(Map.of("field","category","operator","eq","value","服务")));
+        var filtered=reviewer.ok("POST","/datasets/revenue_cost/query",query,200);
+        assertThat(new BigDecimal(filtered.at("/totals/metricContribution").asText())).isEqualByComparingTo("100");
+    }
+    @Test void isolatedCostOnlyIncludesCostAndRejectsMissingOrUnpinnedClassifications() throws Exception {
+        var query=revenueSource("cost");
+        var result=reviewer.ok("POST","/datasets/revenue_cost/query",query,200);
+        assertThat(result.path("total").asInt()).isEqualTo(1);
+        assertThat(new BigDecimal(result.at("/totals/metricContribution").asText())).isEqualByComparingTo("180");
+        var source=query.get("revenueSource");
+        assertThat(reviewer.send("POST","/datasets/revenue_cost/query",Map.of("revenueSource",source)).statusCode()).isEqualTo(400);
+        query.put("revenueSource",Map.of("metric","cost","ruleVersionIds",List.of()));
+        assertThat(reviewer.send("POST","/datasets/revenue_cost/query",query).statusCode()).isEqualTo(400);
+    }
+    @Test void releasedGrossSourceRejectsSubstitutingALaterClassification() throws Exception {
+        var query=revenueSource("grossProfit");
+        readyRules();
+        var release=reviewer.ok("POST","/releases",publishBody(checklist()),201);
+        query.remove("versionIds");
+        query.put("releaseId",release.path("id").asText());
+        var newer=rule("revenue-classification","ACTIVE",Map.of("revenueCategories",List.of("支出"),"costCategories",List.of("销售","服务"),"revenueSign",1,"costSign",-1));
+        var result=reviewer.ok("POST","/datasets/revenue_cost/query",query,200);
+        assertThat(new BigDecimal(result.at("/totals/metricContribution").asText())).isEqualByComparingTo("120");
+        var cost=jdbc.queryForObject("SELECT id FROM fts_rule_version WHERE rule_key='cost-source'",UUID.class);
+        query.put("revenueSource",Map.of("metric","grossProfit","ruleVersionIds",List.of(newer,cost)));
+        assertThat(reviewer.send("POST","/datasets/revenue_cost/query",query).statusCode()).isEqualTo(400);
+    }
+    @Test void revenueSourceAppliesCompanySpecificFieldsAndSeparatesCurrencies() throws Exception {
+        var query=revenueSource("revenue");
+        var codeRule=UUID.randomUUID();
+        var config=Map.of("classificationField","accountCode","revenueCategories",List.of("6001"),"costCategories",List.of("6401"),"revenueSign",1,"costSign",1);
+        jdbc.update("INSERT INTO fts_rule_version(id,company_id,rule_key,version,status,configuration,reason,created_by) VALUES (?,'B','revenue-classification',1,'ACTIVE',?::jsonb,'合成规则',?)",codeRule,mapper.writeValueAsString(config),owner);
+        var part=partition("revenue_cost","B","2025-12",null,"L");
+        var batch=UUID.randomUUID();var bVersion=createVersion(part,"revenue_cost","B",2,batch);
+        for(int row=1;row<=2;row++) {
+            String code=row==1?"6001":"6401";
+            var json=mapper.writeValueAsString(Map.of("accountCode",code,"category","销售","amount","10"));
+            jdbc.update("""
+                INSERT INTO fts_data_row(id,dataset,company_id,ledger,period,currency,account_code,category,amount,unit,values_json,source_values_json,batch_id,sheet_name,row_number,partition_version_id)
+                VALUES (?,'revenue_cost','B','L','2025-12','USD',?,'销售',10,'元',?::jsonb,?::jsonb,?,'数据',?,?)
+                """,UUID.randomUUID(),code,json,json,batch,row,bVersion);
+        }
+        jdbc.update("UPDATE fts_data_partition SET active_version_id=? WHERE id=?",bVersion,part);
+        query.put("versionIds",jdbc.queryForList("SELECT active_version_id FROM fts_data_partition WHERE dataset='revenue_cost'",UUID.class));
+        query.put("revenueSource",Map.of("metric","revenue","ruleVersionIds",jdbc.queryForList("SELECT id FROM fts_rule_version WHERE rule_key='revenue-classification'",UUID.class)));
+        assertThat(reviewer.send("POST","/datasets/revenue_cost/query",query).statusCode()).isEqualTo(403);
+        jdbc.update("INSERT INTO fts_user_company VALUES (?,'B')",owner);
+        var result=reviewer.ok("POST","/datasets/revenue_cost/query",query,200);
+        assertThat(result.path("total").asInt()).isEqualTo(3);
+        assertThat(result.at("/totals/metricContribution").isNull()).isTrue();
+        assertThat(result.at("/totalsByCurrency/0/currency").asText()).isEqualTo("CNY");
+        assertThat(new BigDecimal(result.at("/totalsByCurrency/0/totals/metricContribution").asText())).isEqualByComparingTo("300");
+        assertThat(result.at("/totalsByCurrency/1/currency").asText()).isEqualTo("USD");
+        assertThat(new BigDecimal(result.at("/totalsByCurrency/1/totals/metricContribution").asText())).isEqualByComparingTo("10");
+    }
+    @Test void grossSourceMissingACostRowMustNotInventFullMargin() throws Exception {
+        var query=revenueSource("grossMargin");
+        query.put("filters",List.of(Map.of("field","category","operator","eq","value","销售")));
+        var result=reviewer.ok("POST","/datasets/revenue_cost/query",query,200);
+        assertThat(result.path("total").asInt()).isEqualTo(1);
+        assertThat(result.at("/totals/metricContribution").isNull()).isTrue();
+        assertThat(result.at("/totals/grossMargin").isNull()).isTrue();
+        assertThat(result.at("/readiness/status").asText()).isEqualTo("PARTIAL_DATA");
+    }
+    @Test void grossContributionsReconcileToTheMarginAndStreamToTheWorkbookWithoutChangingSourceValues() throws Exception {
+        var query=revenueSource("grossMargin");
+        var result=reviewer.ok("POST","/datasets/revenue_cost/query",query,200);
+        assertThat(result.path("total").asInt()).isEqualTo(3);
+        assertThat(result.at("/items/2/values/sourceKind").asText()).isEqualTo("营业成本");
+        assertThat(new BigDecimal(result.at("/items/2/values/metricContribution").asText())).isEqualByComparingTo("-180");
+        assertThat(new BigDecimal(result.at("/totals/metricContribution").asText())).isEqualByComparingTo("120");
+        assertThat(new BigDecimal(result.at("/totals/grossMargin").asText())).isEqualByComparingTo("40");
+        var job=reviewer.ok("POST","/exports",Map.of("dataset","revenue_cost","query",query),202);
+        runWorker();
+        var download=reviewer.send("GET","/exports/"+job.path("id").asText()+"/download",null);
+        assertThat(download.statusCode()).isEqualTo(200);
+        try(var workbook=new XSSFWorkbook(new ByteArrayInputStream(download.body()))) {
+            assertThat(workbook.getSheetName(0)).isEqualTo("数据明细");
+            var data=workbook.getSheetAt(0);
+            assertThat(data.getPaneInformation().isFreezePane()).isTrue();
+            assertThat(data.getCTWorksheet().isSetAutoFilter()).isTrue();
+            var columns=new java.util.HashMap<String,Integer>();
+            for(var cell:data.getRow(0)) columns.put(cell.getStringCellValue(),cell.getColumnIndex());
+            assertThat(data.getLastRowNum()).isEqualTo(3);
+            assertThat(columns).containsKeys("指标分类","毛利贡献","人民币金额","来源记录ID","原表行号");
+            assertThat(data.getRow(3).getCell(columns.get("来源记录ID")).getStringCellValue()).isEqualTo(result.at("/items/2/id").asText());
+            assertThat(data.getRow(3).getCell(columns.get("指标分类")).getStringCellValue()).isEqualTo("营业成本");
+            assertThat(new BigDecimal(data.getRow(3).getCell(columns.get("毛利贡献")).getStringCellValue())).isEqualByComparingTo("-180");
+            assertThat(data.getRow(3).getCell(columns.get("人民币金额")).getStringCellValue()).isEqualTo("180.00");
+        }
+    }
     void runWorker(){var worker=new DurableWorker(jobs,handlers,1000);try{worker.poll();}finally{beanFactory.destroyBean(worker);}}
     @Test void exportHistoryIsPaginatedPrivateAndHidesRevokedScopes() throws Exception {
         var first=reviewer.ok("POST","/exports",exportBody(),202);

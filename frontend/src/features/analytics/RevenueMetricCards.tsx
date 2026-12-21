@@ -1,5 +1,11 @@
-import { Button, Tag, Tooltip, theme } from 'antd';
-import { ArrowDownOutlined, ArrowUpOutlined } from '@ant-design/icons';
+import { Button, Tag, Tooltip, Popover, theme } from 'antd';
+import {
+  ArrowDownOutlined,
+  ArrowUpOutlined,
+  CheckCircleFilled,
+  QuestionCircleOutlined,
+  RightOutlined,
+} from '@ant-design/icons';
 import { useId } from 'react';
 import type { Dataset } from '../../api/types';
 import { formatDecimal, formatPercentage } from '../../components/format';
@@ -74,7 +80,7 @@ export function RevenueMetricCards({
   activeMetric: string;
   busy: boolean;
   onSelect: (metric: string) => void;
-  onSource: (dataset: string) => void;
+  onSource: (dataset: string, metric: string) => void;
 }) {
   const descriptionId = useId();
   return (
@@ -83,6 +89,7 @@ export function RevenueMetricCards({
         {data?.metrics.map((metric) => (
           <div
             key={metric.key}
+            data-metric={metric.key}
             className={`revenue-metric-card${activeMetric === metric.key ? ' is-selected' : ''}`}
           >
             <Button
@@ -95,15 +102,24 @@ export function RevenueMetricCards({
             >
               <span className="metric-label">
                 <span>{metricNames[metric.key] || metric.label}</span>
-                <Tag color={metric.status === 'READY' ? undefined : 'gold'}>
-                  {statusLabels[metric.status] || metric.status}
-                </Tag>
+                {activeMetric === metric.key ? (
+                  <CheckCircleFilled style={{ color: 'var(--accent)' }} />
+                ) : null}
+                {metric.status !== 'READY' && (
+                  <Tag color="gold">{statusLabels[metric.status] || metric.status}</Tag>
+                )}
               </span>
-              <span className="small muted">{revenuePeriodLabel(data?.metricScope || data?.scope)}</span>
+              <span className="visually-hidden">{revenuePeriodLabel(data?.metricScope || data?.scope)}</span>
               <span className="metric-value compact numeric">
-                {metric.unit === '%' ? formatPercentage(metric.value) : formatDecimal(metric.value)}
+                <span title={metric.value ?? undefined}>
+                  {metric.unit === '%' ? formatPercentage(metric.value) : formatDecimal(metric.value)}
+                </span>
                 <span className="revenue-metric-unit">
-                  {metric.currency || '—'} · {metric.unit || '单位待确认'}
+                  {metric.unit === '%'
+                    ? '%'
+                    : metric.currency === 'CNY'
+                      ? metric.unit
+                      : [metric.currency, metric.unit].filter(Boolean).join(' · ')}
                 </span>
               </span>
               {metric.value === null &&
@@ -144,7 +160,7 @@ export function RevenueMetricCards({
             <div className="revenue-card-footer">
               <Tooltip title={metric.definition} trigger={['hover', 'focus']}>
                 <span className="small muted" tabIndex={0}>
-                  指标口径 ⓘ
+                  <QuestionCircleOutlined /> 指标口径
                 </span>
               </Tooltip>
               {metric.sourceDatasets.map((dataset) => (
@@ -159,14 +175,27 @@ export function RevenueMetricCards({
                       (version) => version.dataset === dataset,
                     )
                   }
-                  onClick={() => onSource(dataset)}
+                  onClick={() => onSource(dataset, metric.key)}
                 >
-                  查看来源
+                  查看来源 <RightOutlined style={{ fontSize: 9 }} />
                 </Button>
               ))}
             </div>
             {metric.reasons.length > 0 && (
-              <div className="small muted revenue-card-reasons">{metric.reasons.join('；')}</div>
+              <Popover
+                trigger="click"
+                content={
+                  <div className="revenue-coverage-detail">
+                    {metric.reasons.map((r) => (
+                      <p key={r}>{r}</p>
+                    ))}
+                  </div>
+                }
+              >
+                <Button type="link" size="small">
+                  查看 {metric.reasons.length} 项原因
+                </Button>
+              </Popover>
             )}
           </div>
         ))}

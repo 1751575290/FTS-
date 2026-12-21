@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Button, Descriptions, Drawer, Input, Modal, Progress, Select, Table, Tabs } from 'antd';
 import { ArrowLeftOutlined, DownloadOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -29,7 +29,6 @@ export function ImportDetail({
   onOpenBatch,
   onViewData,
   initialTab = 'issues',
-  autoImportNew = false,
 }: {
   batchId: string;
   embedded?: boolean;
@@ -38,13 +37,11 @@ export function ImportDetail({
   onOpenBatch?: (id: string) => void;
   onViewData?: () => void;
   initialTab?: 'issues' | 'preview';
-  autoImportNew?: boolean;
 }) {
   const user = useUser();
   const navigate = useNavigate();
   const client = useQueryClient();
   const [confirm, setConfirm] = useState(false);
-  const autoAttempted = useRef(false);
   const [tab, setTab] = useState<string>(initialTab);
   const [issueDraft, setIssueDraft] = useState({ severity: '', code: '', sheet: '', row: '' });
   const [issueFilters, setIssueFilters] = useState(issueDraft);
@@ -89,35 +86,16 @@ export function ImportDetail({
       client.setQueryData(['import', batchId], data);
       await Promise.all([
         client.invalidateQueries({ queryKey: ['import', batchId] }),
-        client.invalidateQueries({ queryKey: ['imports'] }),
-        client.invalidateQueries({ queryKey: ['data-versions'] }),
-        client.invalidateQueries({ queryKey: ['data-version'] }),
         client.invalidateQueries({ queryKey: ['import-preview', batchId] }),
-        client.invalidateQueries({ queryKey: ['rows'] }),
-        client.invalidateQueries({ queryKey: ['analytics'] }),
-        client.invalidateQueries({ queryKey: ['tax-data'] }),
       ]);
     },
   });
   useEffect(() => {
-    const candidate = batch.data;
-    if (
-      !autoImportNew ||
-      !active ||
-      autoAttempted.current ||
-      !candidate ||
-      candidate.status !== 'READY' ||
-      candidate.requiresOverwriteConfirmation !== false ||
-      !candidate.canApply ||
-      !candidate.expectedRevision ||
-      candidate.errorRows > 0 ||
-      !canWrite(user) ||
-      candidate.partitions?.some((partition) => !!partition.activeVersionId)
-    )
-      return;
-    autoAttempted.current = true;
-    apply.mutate(false);
-  }, [autoImportNew, active, batch.data, user, apply.mutate]);
+    if (!active || batch.data?.status !== 'APPLIED') return;
+    // Activation can complete on the worker or through explicit review in this dialog.
+    for (const key of ['imports', 'audit', 'rows', 'analytics', 'tax-data', 'data-versions', 'data-version'])
+      void client.invalidateQueries({ queryKey: [key] });
+  }, [active, batchId, batch.data?.status, client]);
   if (batch.isPending) return <LoadingState />;
   if (batch.error) return <ErrorState error={batch.error} retry={() => batch.refetch()} />;
   const data = batch.data!;
@@ -140,6 +118,8 @@ export function ImportDetail({
   const overwrites =
     data.requiresOverwriteConfirmation === true ||
     partitions.some((partition) => !!partition.activeVersionId);
+  const masterKind =
+    data.dataset === 'account_chart' ? '科目' : data.dataset === 'fund_master' ? '基金' : undefined;
   const displayedEvidence = evidenceTarget ? sourceRow.data?.items[0] : evidence;
   return (
     <>
@@ -226,10 +206,24 @@ export function ImportDetail({
       )}
       {data.status === 'READY' && (
         <Alert
-          type={overwrites ? 'warning' : 'info'}
+          type={overwrites || data.failureMessage ? 'warning' : 'info'}
           showIcon
-          title={overwrites ? '检测到已有数据或文件内重复，请核对后确认覆盖更新' : '校验通过，请确认导入'}
-          description="下方已标记重复数据和新增内容；覆盖范围内的新增内容也可能是原条目的修改。确认后全量更新文件包含的公司和期间，其他范围保留。"
+          title={
+            overwrites && masterKind
+              ? `请核对参考集和已有${masterKind}，再确认覆盖更新`
+              : overwrites
+                ? '检测到已有数据或文件内重复，请核对后确认覆盖更新'
+                : data.failureMessage
+                  ? '自动导入未生效'
+                  : '校验通过，请确认导入'
+          }
+          description={
+            overwrites && masterKind
+              ? `在「导入明细」中筛选「覆盖范围内」，核对将被更新的${masterKind}编码、原名称和版本。`
+              : overwrites
+                ? '下方已标记重复数据和新增内容。确认后全量更新文件包含的公司和期间，其他范围保留。'
+                : data.failureMessage
+          }
           style={{ marginBottom: 16 }}
         />
       )}
@@ -343,7 +337,11 @@ export function ImportDetail({
       <section className="surface">
         <div className="surface-heading">
           <h2>导入范围</h2>
-          <span className="section-note">按公司和期间核对新增与覆盖范围</span>
+          <span className="section-note">
+            {masterKind
+              ? '按公司和参考集核对范围，同编码主数据请查看导入明细'
+              : '按公司和期间核对新增与覆盖范围'}
+          </span>
         </div>
         <Table
           className="financial-table"
@@ -357,13 +355,21 @@ export function ImportDetail({
             {
               title: '处理方式',
               key: 'change',
-              render: (_, partition) => (partition.activeVersionId ? '覆盖更新' : '新增范围'),
+              render: (_, partition) =>
+                masterKind
+                  ? partition.activeVersionId
+                    ? '替换参考集'
+                    : '新增参考集'
+                  : partition.activeVersionId
+                    ? '覆盖更新'
+                    : '新增范围',
             },
             ...partitionFields.map((field) => ({
               title:
                 (
                   {
                     companyId: '公司',
+                    reportingCompanyId: '报送公司',
                     dataset: '数据集',
                     period: '期间',
                     ledger: '账簿',
@@ -557,14 +563,22 @@ export function ImportDetail({
           <Alert
             type="warning"
             showIcon
-            title="请确认已核对重复明细和将覆盖的原数据。文件内重复行不会自动删除。"
+            title={
+              masterKind
+                ? `即使是新增参考集，同一公司的同编码${masterKind}也会被更新。请核对原名称和版本。`
+                : '请确认已核对重复明细和将覆盖的原数据。文件内重复行不会自动删除。'
+            }
           />
         )}
         <p>
-          仅全量覆盖文件包含的公司、期间及对应数据分区；未出现的公司和期间保留。同一分区内请提供完整数据。
+          {masterKind
+            ? '请提供完整参考集。替换参考集时，本次遗漏且未被其他参考集引用的原有编码可能会停用。'
+            : '仅全量覆盖文件包含的公司、期间及对应数据分区；未出现的公司和期间保留。同一分区内请提供完整数据。'}
         </p>
         <p className="small muted">
-          若数据版本已变化，请重新上传完整文件并校验；若期间已锁定，需先重开该期间。
+          {masterKind
+            ? '若主数据或参考集版本已变化，请重新上传完整文件并校验。'
+            : '若数据版本已变化，请重新上传完整文件并校验；若期间已锁定，需先重开该期间。'}
         </p>
         {apply.error && <ErrorState error={apply.error} />}
       </Modal>

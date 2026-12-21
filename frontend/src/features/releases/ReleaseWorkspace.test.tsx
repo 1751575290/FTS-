@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { ReleaseWorkspace } from './ReleaseWorkspace';
+import { ReleaseDetails } from './ReleaseDetails';
 import { renderApp, testUser, setDateField } from '../../test/render';
 import { clearCsrf } from '../../api/client';
 
@@ -64,6 +65,65 @@ async function inspectMonth() {
   await setDateField('发布期间', '2025-12');
   await userEvent.click(screen.getByRole('button', { name: '检查月度完整性' }));
 }
+
+it('routes the tax checklist directly to imported data pinned to the checked version', async () => {
+  const partition = { partitionId: 'tax-part', dataset: 'tax_case', companyId: 'C001', versionId: 'tax-1' };
+  server.use(
+    http.get('*/api/releases/checklist', () =>
+      HttpResponse.json({
+        ...readyChecklist,
+        datasets: [
+          { id: 'tax_case', name: '事项台账', module: 'tax', status: 'READY', partitions: [partition] },
+        ],
+        currentVersions: { partitions: [partition] },
+      }),
+    ),
+    http.get('*/api/releases', () => HttpResponse.json({ items: [], total: 0, page: 1, pageSize: 50 })),
+  );
+  renderApp(<ReleaseWorkspace />, { ...reviewer, modules: [...reviewer.modules, 'tax'] });
+  await inspectMonth();
+  const target = new URL(
+    (await screen.findByRole('link', { name: '查看数据' })).getAttribute('href')!,
+    location.origin,
+  );
+  expect(target.pathname).toBe('/tax');
+  expect(target.searchParams.get('dataMode')).toBe('actual');
+  expect(target.searchParams.get('dataset')).toBe('tax_case');
+  expect(JSON.parse(target.searchParams.get('query')!)).toMatchObject({
+    companyIds: ['C001'],
+    periodFrom: '2025-12',
+    periodTo: '2025-12',
+    versionIds: ['tax-1'],
+  });
+});
+
+it('offers only included tax datasets from a historical release, with its immutable release id', async () => {
+  const part = { partitionId: 'f1', versionId: 'v1', dataset: 'tax_observation', companyId: 'C001' };
+  server.use(
+    http.get('*/api/releases/release-synthetic', () =>
+      HttpResponse.json({
+        ...release,
+        status: 'HISTORICAL',
+        manifest: { partitions: [part] },
+      }),
+    ),
+  );
+  renderApp(<ReleaseDetails id={release.id} onClose={() => {}} />, {
+    ...reviewer,
+    modules: [...reviewer.modules, 'tax'],
+  });
+  const link = await screen.findByRole('link', { name: '税务指标源值' });
+  expect(screen.queryByRole('link', { name: '税务事项台账' })).not.toBeInTheDocument();
+  const target = new URL(link.getAttribute('href')!, location.origin);
+  expect(target.searchParams.get('dataset')).toBe('tax_observation');
+  expect(target.searchParams.get('dataMode')).toBe('actual');
+  expect(JSON.parse(target.searchParams.get('query')!)).toMatchObject({
+    companyIds: ['C001'],
+    periodFrom: '2025-12',
+    periodTo: '2025-12',
+    releaseId: 'release-synthetic',
+  });
+});
 
 it('publishes the checked opaque version and requires a reason to reopen the immutable release', async () => {
   let published = false;

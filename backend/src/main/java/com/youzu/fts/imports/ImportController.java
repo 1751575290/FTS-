@@ -23,7 +23,11 @@ import org.springframework.web.multipart.MultipartFile;
 public class ImportController {
     private final ImportService imports;private final ImportApplyService apply;private final ImportReviewService review;private final ImportPreviewService preview;private final FeedbackWorkbook feedback;
     public ImportController(ImportService imports,ImportApplyService apply,ImportReviewService review,ImportPreviewService preview,FeedbackWorkbook feedback){this.imports=imports;this.apply=apply;this.review=review;this.preview=preview;this.feedback=feedback;}
-    @PostMapping public ResponseEntity<?> upload(@RequestParam MultipartFile file,@RequestParam String templateId,@RequestParam int templateVersion,@RequestParam(required=false) String companyId,@RequestParam(required=false) String period,@RequestParam(required=false) UUID revisionOf,@RequestHeader(value="Idempotency-Key",required=false) String key) throws Exception{return ResponseEntity.accepted().body(imports.upload(file,templateId,templateVersion,companyId,period,revisionOf,key));}
+    @PostMapping public ResponseEntity<?> upload(@RequestParam MultipartFile file,@RequestParam String templateId,@RequestParam int templateVersion,
+        @RequestParam(required=false) String companyId,@RequestParam(required=false) String period,@RequestParam(required=false) UUID revisionOf,
+        @RequestHeader(value="Idempotency-Key",required=false) String key,@RequestParam(defaultValue="false") boolean autoApplyNew) throws Exception{
+        return ResponseEntity.accepted().body(imports.upload(file,templateId,templateVersion,companyId,period,revisionOf,key,autoApplyNew));
+    }
     @GetMapping public Object list(@RequestParam(required=false) String status,@RequestParam(required=false) String module,@RequestParam(required=false) String templateId,@RequestParam(required=false) String companyId,@RequestParam(required=false) String period,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="50") int pageSize){return imports.list(status,module,templateId,companyId,period,new Paging(page,pageSize));}
     @GetMapping("/{id}") public Object detail(@PathVariable UUID id){return imports.detail(id);}
     public record ApplyRequest(String expectedRevision,boolean overwriteConfirmed) {}

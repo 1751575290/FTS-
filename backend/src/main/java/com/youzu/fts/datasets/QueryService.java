@@ -28,23 +28,40 @@ public class QueryService {
     private final ObjectMapper mapper;
     private final DatasetCatalog catalog;
     private final QueryScope scopes;
+    private final RevenueSources revenueSources;
     private final AccessPolicy access;
     private final TransactionTemplate readTransaction;
-    public QueryService(NamedParameterJdbcTemplate named,JdbcTemplate jdbc,ObjectMapper mapper,DatasetCatalog catalog,QueryScope scopes,AccessPolicy access,PlatformTransactionManager transactions) {
+    public QueryService(NamedParameterJdbcTemplate named,JdbcTemplate jdbc,ObjectMapper mapper,DatasetCatalog catalog,QueryScope scopes,AccessPolicy access,PlatformTransactionManager transactions,RevenueSources revenueSources) {
+        this.revenueSources=revenueSources;
         this.named=named;this.jdbc=jdbc;this.mapper=mapper;this.catalog=catalog;this.scopes=scopes;this.access=access;
         readTransaction=new TransactionTemplate(transactions);readTransaction.setReadOnly(true);
     }
     public Map<String,Object> query(String dataset,DataQuery query) { return queryAs(access.currentUser().id(),dataset,query,null); }
+    private record DetailSql(String fromWhere,String projection,String order,Map<String,Object> parameters) {}
+    private DetailSql detailSql(QuerySql.Compiled sql,QueryScope.Selection selection,DataQuery query) {
+        var parameters=new LinkedHashMap<>(sql.parameters());
+        boolean traced=query.revenueSource()!=null;
+        if(traced) parameters.put("classifications",revenueSources.classifications(selection,query));
+        String fromWhere=" FROM fts_data_row d "+(traced?RevenueSources.JOIN:"")+" WHERE "+sql.where();
+        return new DetailSql(fromWhere,traced?RevenueSources.PROJECTION:"",sql.order(),parameters);
+    }
     public Map<String,Object> queryAs(UUID owner,String dataset,DataQuery query,List<UUID> pinnedVersions) {
         var definition=catalog.dataset(dataset); var selection=scopes.resolveAs(owner,dataset,query,pinnedVersions);
         var sql=QuerySql.compile(definition,query,selection.companyIds(),selection.versionIds());
-        var parameters=new LinkedHashMap<>(sql.parameters()); parameters.put("limit",query.pageSize()); parameters.put("offset",((long)query.page()-1)*query.pageSize());
-        var summary=summarize(definition,sql);
+        var details=detailSql(sql,selection,query);
+        boolean traced=query.revenueSource()!=null;
+        var summary=traced?revenueSources.summary(query.revenueSource().metric(),details.fromWhere(),details.parameters()):summarize(definition,sql);
+        var parameters=details.parameters();parameters.put("limit",query.pageSize());parameters.put("offset",((long)query.page()-1)*query.pageSize());
         // Sort and page compact identities before reading/converting wide immutable JSON payloads.
-        var rows=named.query("WITH page AS MATERIALIZED (SELECT d.id FROM fts_data_row d WHERE "+sql.where()+" ORDER BY "+sql.order()+" LIMIT :limit OFFSET :offset) SELECT d.id,d.batch_id,d.sheet_name,d.row_number,d.values_json::text FROM page JOIN fts_data_row d ON d.id=page.id ORDER BY "+sql.order(),parameters,(rs,index)->row(rs));
+        var rows=named.query("""
+            WITH page AS MATERIALIZED (SELECT d.id%s %s ORDER BY %s LIMIT :limit OFFSET :offset)
+            SELECT page.*,d.batch_id,d.sheet_name,d.row_number,d.values_json::text
+            FROM page JOIN fts_data_row d ON d.id=page.id ORDER BY %s
+            """.formatted(details.projection(),details.fromWhere(),details.order(),details.order()),parameters,(rs,index)->row(rs,traced));
         var result=new LinkedHashMap<String,Object>();
         result.put("items",rows);result.put("total",summary.total());result.put("page",query.page());result.put("pageSize",query.pageSize());
         result.put("columns",definition.fields());result.put("totals",summary.totals());result.put("totalsByCurrency",summary.groups());
+        result.put("versionIds",selection.versionIds());
         result.put("version",selection.fingerprint());result.put("readiness",summary.readiness());return result;
     }
     public Aggregate aggregateAs(UUID owner,String dataset,DataQuery query,String dimension) {
@@ -64,10 +81,12 @@ public class QueryService {
     public long streamAs(UUID owner,String dataset,DataQuery query,List<UUID> pinnedVersions,Consumer<Map<String,Object>> consumer) {
         var selection=scopes.resolveAs(owner,dataset,query,pinnedVersions);
         var sql=QuerySql.compile(catalog.dataset(dataset),query,selection.companyIds(),selection.versionIds());
+        var details=detailSql(sql,selection,query);
+        String select="SELECT d.id,d.batch_id,d.sheet_name,d.row_number,d.values_json::text"+details.projection();
         long[] count={0};
-        readTransaction.executeWithoutResult(status->named.execute("SELECT d.id,d.batch_id,d.sheet_name,d.row_number,d.values_json::text FROM fts_data_row d WHERE "+sql.where()+" ORDER BY "+sql.order(),new MapSqlParameterSource(sql.parameters()),statement->{
+        readTransaction.executeWithoutResult(status->named.execute(select+details.fromWhere()+" ORDER BY "+details.order(),new MapSqlParameterSource(details.parameters()),statement->{
             statement.setFetchSize(500);
-            try(var result=statement.executeQuery()) { while(result.next()) { consumer.accept(row(result)); count[0]++; } }
+            try(var result=statement.executeQuery()) { while(result.next()) { consumer.accept(row(result,query.revenueSource()!=null)); count[0]++; } }
             return null;
         }));
         return count[0];
@@ -87,7 +106,7 @@ public class QueryService {
         result.put("cellEvidence",row.get("raw_values")==null?Map.of():json(row.get("raw_values")));
         return result;
     }
-    private record Summary(long total,Map<String,Object> totals,List<Map<String,Object>> groups,Map<String,Object> readiness) {}
+    record Summary(long total,Map<String,Object> totals,List<Map<String,Object>> groups,Map<String,Object> readiness) {}
     private record SummaryGroup(int kind,long count,long missing,Map<String,Object> monetaryGroup) {}
     private Summary summarize(DatasetCatalog.Definition definition,QuerySql.Compiled sql) {
         // Aggregate facts in parallel once at the combined currency grain, then independently roll
@@ -135,10 +154,15 @@ public class QueryService {
         var item=new LinkedHashMap<String,Object>();item.put("currency",rs.getString(currencyColumn));item.put("unit",rs.getString("unit"));item.put("kind",kind);
         var totals=new LinkedHashMap<String,Object>();totals.put(key,decimal(rs.getBigDecimal(amountColumn)));item.put("totals",totals);return item;
     }
-    private Map<String,Object> row(ResultSet rs) throws SQLException {
-        return Map.of("id",rs.getObject("id"),"batchId",rs.getObject("batch_id"),"sheet",rs.getString("sheet_name"),"row",rs.getInt("row_number"),"values",json(rs.getString("values_json")));
+    private Map<String,Object> row(ResultSet rs,boolean traced) throws SQLException {
+        var values=json(rs.getString("values_json"));
+        if(traced) {
+            values.put("sourceKind",rs.getBoolean("is_income")?"营业收入":"营业成本");
+            values.put("metricContribution",decimal(rs.getBigDecimal("contribution")));
+        }
+        return Map.of("id",rs.getObject("id"),"batchId",rs.getObject("batch_id"),"sheet",rs.getString("sheet_name"),"row",rs.getInt("row_number"),"values",values);
     }
-    private Object json(Object value) {
+    private Map<String,Object> json(Object value) {
         if(value==null) return Map.of();
         try { return mapper.readValue(value.toString(),new TypeReference<Map<String,Object>>(){}); }
         catch(java.io.IOException ex) { throw new ApiException(500,"INVALID_STORED_DATA","存储的数据无法读取"); }

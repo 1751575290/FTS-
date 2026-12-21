@@ -1,7 +1,7 @@
 import { useCallback, useRef } from 'react';
 import { Alert, Button, Space, Tabs } from 'antd';
 import { useQuery } from '@tanstack/react-query';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../../api/client';
 import type { DataQuery, Dataset } from '../../api/types';
 import { ErrorState, LoadingState, PageHeader } from '../../components/States';
@@ -14,6 +14,7 @@ import { useWorkspacePageState } from '../../app/WorkspacePageState';
 export function FinancialModule({ module }: { module: string }) {
   const [params, setParams] = useSearchParams();
   const location = useLocation();
+  const navigate = useNavigate();
   const user = useUser();
   const { remember } = useWorkspacePageState();
   const origin = (
@@ -104,6 +105,17 @@ export function FinancialModule({ module }: { module: string }) {
       next.delete('switched');
       next.delete('scope');
     }
+    if (
+      tab === 'analysis' &&
+      module === 'revenue' &&
+      dataTab &&
+      incoming?.revenueSource &&
+      origin?.module === 'expense' &&
+      origin.userId === user.id
+    ) {
+      navigate('/expense?' + next, { state: location.state });
+      return;
+    }
     if (tab === 'data' && !dataTab) {
       const current = latestAnalysis.current;
       navigateWithAnalysis(next, current?.locationKey === location.key ? current.snapshot : initialState);
@@ -169,6 +181,10 @@ export function FinancialModule({ module }: { module: string }) {
             next.set('tab', 'data');
             next.set('dataset', dataset);
             next.set('query', JSON.stringify(query));
+            if (module === 'expense' && dataset === 'revenue_cost') {
+              navigate('/revenue?' + next, { state: { analysis: { module, userId: user.id, snapshot } } });
+              return;
+            }
             navigateWithAnalysis(next, snapshot);
           }}
         />

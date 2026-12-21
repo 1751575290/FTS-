@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Button, Drawer, Input, Result, Select, Table, Tag } from 'antd';
 import { useQuery } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
 import { api, apiUrl } from '../../api/client';
 import type { Page } from '../../api/types';
 import { EmptyState, ErrorState, PageHeader } from '../../components/States';
@@ -13,15 +14,41 @@ interface AuditEvent {
   action: string;
   module: string;
   companyId: string | null;
+  companyIds?: string[];
   targetType: string;
   targetId: string;
   occurredAt: string;
   details: unknown;
 }
+const importActions: Record<string, string> = {
+  IMPORT_UPLOADED: '上传批次',
+  IMPORT_APPLIED: '批次生效',
+  IMPORT_RETURNED: '打回批次',
+};
 export function AuditWorkspace() {
+  const [params, setParams] = useSearchParams();
+  const importId = params.get('importId') || '';
+  return (
+    <AuditEvents
+      key={importId}
+      importId={importId}
+      clearBatch={() => {
+        const next = new URLSearchParams(params);
+        next.delete('importId');
+        setParams(next);
+      }}
+    />
+  );
+}
+function AuditEvents({ importId, clearBatch }: { importId: string; clearBatch: () => void }) {
   const user = useUser();
   const allowed = canReadAudit(user);
-  const [draft, setDraft] = useState({ companyId: '', module: '', action: '' });
+  const [draft, setDraft] = useState({
+    companyId: '',
+    module: importId ? 'imports' : '',
+    action: '',
+    importId,
+  });
   const [scope, setScope] = useState(draft);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<AuditEvent>();
@@ -30,6 +57,7 @@ export function AuditWorkspace() {
     queryFn: ({ signal }) =>
       api<Page<AuditEvent>>(apiUrl('/audit-events', { ...scope, page, pageSize: 50 }), { signal }),
     enabled: allowed,
+    refetchOnMount: 'always',
   });
   if (!allowed) return <Result status="403" title="当前角色无权查看审计记录" />;
   return (
@@ -37,7 +65,7 @@ export function AuditWorkspace() {
       <PageHeader
         eyebrow="AUDIT TRAIL"
         title="操作审计"
-        description="服务器按公司与模块权限筛选记录；全局用户操作仅向有管理权限的账号展示。"
+        description="导入记录需核验批次的全部公司及所属业务模块权限。全局用户操作仅向有管理权限的账号展示。"
       />
       <section className="surface">
         <form
@@ -63,6 +91,7 @@ export function AuditWorkspace() {
             审计模块
             <Select
               aria-label="审计模块"
+              disabled={!!importId}
               allowClear
               value={draft.module || undefined}
               placeholder="全部授权模块"
@@ -88,6 +117,14 @@ export function AuditWorkspace() {
           <Tag>{scope.companyId || '全部授权公司'}</Tag>
           <Tag>{moduleNames[scope.module] || '全部授权模块'}</Tag>
           <Tag>{scope.action || '全部操作'}</Tag>
+          {importId && (
+            <>
+              <Tag>导入批次 {importId}</Tag>
+              <Button type="link" size="small" onClick={clearBatch}>
+                清除批次筛选
+              </Button>
+            </>
+          )}
           {JSON.stringify(scope) !== JSON.stringify(draft) && (
             <span className="draft-indicator">条件已修改，请查询</span>
           )}
@@ -115,10 +152,23 @@ export function AuditWorkspace() {
             columns={[
               { title: '发生时间', dataIndex: 'occurredAt', render: formatTime, width: 175 },
               { title: '操作人', dataIndex: 'actorId', width: 180 },
-              { title: '操作类型', dataIndex: 'action', width: 180 },
+              {
+                title: '操作类型',
+                dataIndex: 'action',
+                width: 180,
+                render: (value: string) => importActions[value] || value,
+              },
               { title: '模块', dataIndex: 'module', render: (value: string) => moduleNames[value] || value },
-              { title: '公司', dataIndex: 'companyId', render: (value) => value || '全局操作' },
-              { title: '目标类型', dataIndex: 'targetType' },
+              {
+                title: '公司',
+                dataIndex: 'companyId',
+                render: (value, event) => event.companyIds?.join('、') || value || '全局操作',
+              },
+              {
+                title: '目标类型',
+                dataIndex: 'targetType',
+                render: (value) => (value === 'import' ? '导入批次' : value),
+              },
               { title: '目标编码', dataIndex: 'targetId' },
               {
                 title: '依据',

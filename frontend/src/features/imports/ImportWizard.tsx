@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Alert, Button, Select, Steps, Table, Tag, Upload } from 'antd';
 import { ArrowLeftOutlined, FileExcelOutlined, UploadOutlined } from '@ant-design/icons';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, apiUrl } from '../../api/client';
 import type { ImportBatch, Template } from '../../api/types';
@@ -26,6 +26,7 @@ export function ImportWizard({
 }) {
   const user = useUser();
   const navigate = useNavigate();
+  const client = useQueryClient();
   const writable = canWrite(user) && hasModule(user, 'imports');
   const invalidModule = module !== undefined && (!isFinancialModule(module) || !hasModule(user, module));
   const [templateId, setTemplateId] = useState(initialTemplate);
@@ -71,6 +72,7 @@ export function ImportWizard({
       body.append('file', file);
       body.append('templateId', templateId);
       body.append('templateVersion', String(selectedManifest.version));
+      body.append('autoApplyNew', 'true');
       if (period) body.append('period', period);
       if (revisionOf) body.append('revisionOf', revisionOf);
       return api<ImportBatch>('/imports', {
@@ -80,8 +82,9 @@ export function ImportWizard({
       });
     },
     onSuccess: (batch) => {
+      void client.invalidateQueries({ queryKey: ['imports'] });
       if (onViewBatch) onViewBatch(batch.id);
-      else navigate(`/imports/${batch.id}?tab=preview`, { state: { autoImportNew: true } });
+      else navigate(`/imports/${batch.id}?tab=preview`);
     },
   });
   const instructions = selectedManifest?.instructions;
@@ -100,7 +103,7 @@ export function ImportWizard({
       <PageHeader
         eyebrow="FIXED TEMPLATE IMPORT"
         title="导入财务数据"
-        description="新增数据校验通过后自动导入；重复数据或覆盖更新需核对确认。"
+        description="上传完成后可关闭窗口。新增数据校验通过后在后台自动导入，重复数据或覆盖更新需核对确认。"
       />
       <Steps
         className="workflow-steps"

@@ -43,7 +43,10 @@ const base: AnalyticsResult = {
   table: [],
   breakdowns: [],
   sourceVersions: [source],
-  ruleVersions: [],
+  ruleVersions: [
+    { companyId: 'C001', ruleKey: 'cost-source', versionId: 'cost-1', version: 1 },
+    { companyId: 'C001', ruleKey: 'revenue-classification', versionId: 'mapping-1', version: 1 },
+  ],
 };
 function response(q: AnalyticsQuery): AnalyticsResult {
   const year = q.periodFrom!.slice(0, 4);
@@ -146,6 +149,7 @@ it('links annual trend hover to the composition and exports/drills that year wit
     periodFrom: '2024-01',
     periodTo: '2024-12',
     versionIds: ['v-2024'],
+    revenueSource: { metric: 'cost', ruleVersionIds: ['cost-1', 'mapping-1'] },
     companyIds: ['C001'],
     filters: expect.arrayContaining([
       ...applied.filters,
@@ -161,6 +165,7 @@ it('links annual trend hover to the composition and exports/drills that year wit
     periodFrom: '2024-01',
     periodTo: '2024-12',
     versionIds: ['v-2024'],
+    revenueSource: { metric: 'cost', ruleVersionIds: ['cost-1', 'mapping-1'] },
     filters: applied.filters,
   });
   await userEvent.click(
@@ -169,6 +174,10 @@ it('links annual trend hover to the composition and exports/drills that year wit
     }),
   );
   expect(exports.at(-1)?.[0].query.versionIds).toEqual(['v-2024', 'v-2025']);
+  expect(exports.at(-1)?.[0].query.revenueSource).toEqual({
+    metric: 'cost',
+    ruleVersionIds: ['cost-1', 'mapping-1'],
+  });
 });
 it('retains explicit pinned versions and does not invent a comparison', async () => {
   renderApp(
@@ -222,6 +231,7 @@ it('keeps prior-year-only cost categories visible and drills their actual prior 
     periodFrom: '2024-01',
     periodTo: '2024-12',
     versionIds: ['v-2024'],
+    revenueSource: { metric: 'cost', ruleVersionIds: ['cost-1', 'mapping-1'] },
   });
 });
 it('blocks inconsistent rule versions even when fact versions have not changed', async () => {

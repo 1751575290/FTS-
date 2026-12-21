@@ -66,7 +66,9 @@ final class AnalyticsContext {
                 for(var month=from;!month.isAfter(to);month=month.plusMonths(1)) if(!present.contains(month.toString())) {
                     var gap=Map.of("companyId",company,"dataset",dataset,"period",month.toString());
                     missingCoverage.put(company+"|"+dataset+"|"+month,gap);
-                    metric.reasons.add(company+"："+month+" 必需数据集 "+dataset+" 尚未维护，不能作为完整期间统计");
+                    String detail=company+"："+month+" 必需数据集 "+dataset+" 尚未维护，不能作为完整期间统计";
+                    metric.reasons.add(detail);
+                    if(dataset.equals("revenue_cost")) metric.coverageGaps.put(detail,month.toString());
                 }
             }
         }

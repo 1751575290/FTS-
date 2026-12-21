@@ -25,12 +25,39 @@ public class ExportWorkbook {
     public long write(Path target,UUID owner,DatasetCatalog.Definition definition,DataQuery query,List<UUID> versions,JsonNode manifest,JobContext context)throws Exception{
         var workbook=new SXSSFWorkbook(100);workbook.setCompressTempFiles(true);
         try {
-            var headers=new ArrayList<String>();definition.fields().forEach(field->headers.add(field.path("label").asText(field.path("key").asText())));headers.addAll(List.of("来源记录ID","导入批次ID","来源工作表","原表行号"));Sheet[] data={newData(workbook,"数据明细",headers)};long[] written={0};int[] rowIndex={1},sheetNumber={1};
-            Sheet notes=workbook.createSheet("导出说明");int note=0;note=note(notes,note,"数据集",definition.id());note=note(notes,note,"生成时间",manifest.path("createdAt").asText());note=note(notes,note,"数据版本",manifest.path("version").asText());note=note(notes,note,"筛选与排序",query.toString());note=note(notes,note,"币种与单位分组",manifest.path("totalsByCurrency").toString());note(notes,note,"固定版本清单",manifest.path("partitions").toString());notes.setColumnWidth(0,22*256);notes.setColumnWidth(1,100*256);
+            var valueKeys=new ArrayList<String>();
+            var headers=new ArrayList<String>();
+            if(query.revenueSource()!=null) {
+                String metric=query.revenueSource().metric();
+                boolean derived="grossProfit".equals(metric) || "grossMargin".equals(metric);
+                valueKeys.addAll(List.of("sourceKind","metricContribution"));
+                headers.addAll(List.of("指标分类",derived?"毛利贡献":"计入金额"));
+            }
+            for(var field:definition.fields()) {
+                String key=field.path("key").asText();
+                valueKeys.add(key);
+                headers.add(field.path("label").asText(key));
+            }
+            headers.addAll(List.of("来源记录ID","导入批次ID","来源工作表","原表行号"));
+            Sheet[] data={newData(workbook,"数据明细",headers)};
+            long[] written={0};
+            int[] rowIndex={1},sheetNumber={1};
+            Sheet notes=workbook.createSheet("导出说明");
+            int note=0;
+            note=note(notes,note,"数据集",definition.id());
+            note=note(notes,note,"生成时间",manifest.path("createdAt").asText());
+            note=note(notes,note,"数据版本",manifest.path("version").asText());
+            note=note(notes,note,"筛选与排序",query.toString());
+            note=note(notes,note,"币种与单位分组",manifest.path("totalsByCurrency").toString());
+            note=note(notes,note,"固定版本清单",manifest.path("partitions").toString());
+            if(query.revenueSource()!=null)
+                note(notes,note,"指标贡献说明","指标分类取自已确认的规则。计入金额按报表方向计算，毛利贡献中成本已扣减。原表金额保留原值。");
+            notes.setColumnWidth(0,22*256);
+            notes.setColumnWidth(1,100*256);
             long count=queries.streamAs(owner,definition.id(),query,versions,row->{
                 if(written[0]%500==0)context.checkLease();if(rowIndex[0]>=1_048_576){data[0].setAutoFilter(new CellRangeAddress(0,rowIndex[0]-1,0,headers.size()-1));data[0]=newData(workbook,"数据明细"+(++sheetNumber[0]),headers);rowIndex[0]=1;}
                 var output=data[0].createRow(rowIndex[0]++);Map<?,?> values=(Map<?,?>)row.get("values");int column=0;
-                for(var field:definition.fields()){Object value=values.get(field.path("key").asText());if(value!=null)output.createCell(column,CellType.STRING).setCellValue(value.toString());column++;}
+                for(String key:valueKeys){Object value=values.get(key);if(value!=null)output.createCell(column,CellType.STRING).setCellValue(value.toString());column++;}
                 for(String key:List.of("id","batchId","sheet","row")){Object value=row.get(key);if(value!=null)output.createCell(column,CellType.STRING).setCellValue(value.toString());column++;}written[0]++;
             });
             data[0].setAutoFilter(new CellRangeAddress(0,rowIndex[0]-1,0,headers.size()-1));

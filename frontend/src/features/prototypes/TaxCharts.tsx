@@ -149,14 +149,20 @@ export function TaxCharts({
   let unconfirmed = false;
   for (const row of rows) {
     if (row.values.value == null || !Number.isFinite(Number(row.values.value))) continue;
-    if (
-      taxText(row, 'unit') === '未确认' ||
-      (['元', '万元', '百万元'].includes(taxText(row, 'unit')) && !taxText(row, 'currency'))
-    ) {
+    const metric = taxText(row, 'metric');
+    const format = report.fields.find((field) => field.key === metric)?.format;
+    const unit = taxText(row, 'unit');
+    const currency = taxText(row, 'currency').trim();
+    const comparable =
+      (format === '金额' &&
+        ['元', '万元', '百万元'].includes(unit) &&
+        !['', '未确认', '待确认'].includes(currency)) ||
+      (format === '百分比' && unit === '%') ||
+      (format === '项数' && unit === '项');
+    if (taxText(row, 'report') !== report.key || !comparable) {
       unconfirmed = true;
       continue;
     }
-    const metric = taxText(row, 'metric');
     if (report.key === 'invoice' && !['used', 'remaining'].includes(metric)) continue;
     if (report.key === 'payments' && metric === 'accrued') continue;
     if (report.key === 'loss' && metric === 'lossByYear') continue;

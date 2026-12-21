@@ -15,6 +15,7 @@ export interface PreviewRow {
   hasWarnings?: boolean;
   changeType?: 'DUPLICATE' | 'NEW' | 'UNRESOLVED';
   replacesPartition?: boolean;
+  masterReplacement?: string;
   fileDuplicate?: boolean;
   importResult?: 'SUCCESS' | 'ERROR' | 'PENDING';
   errors?: { code: string; field?: string; message: string; suggestion: string }[];
@@ -143,7 +144,17 @@ export function ImportResultTable({
                     width: 210,
                     render: (_: unknown, row: PreviewRow) => (
                       <Space size={4} wrap>
-                        {row.changeType && (
+                        {row.masterReplacement && (
+                          <Tag
+                            color="warning"
+                            style={{ maxWidth: 240, whiteSpace: 'normal', overflowWrap: 'anywhere' }}
+                          >
+                            {batch.status === 'APPLIED'
+                              ? row.masterReplacement.replace(/^将覆盖/, '已覆盖')
+                              : row.masterReplacement}
+                          </Tag>
+                        )}
+                        {row.changeType && !(row.changeType === 'NEW' && row.masterReplacement) && (
                           <Tag
                             color={
                               row.changeType === 'DUPLICATE'

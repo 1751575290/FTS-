@@ -25,6 +25,46 @@ const server = setupServer(
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
+it('scopes the audit request by batch and shows all authorized companies on the event', async () => {
+  const batch = '8bd2b0ed-aa2c-40ee-8ff4-105e6a103652';
+  server.use(
+    http.get('*/api/audit-events', ({ request }) => {
+      const filters = new URL(request.url).searchParams;
+      const scoped = filters.get('importId') === batch && filters.get('module') === 'imports';
+      return HttpResponse.json({
+        items: scoped
+          ? [
+              {
+                id: 'event',
+                actorId: 'u-test',
+                action: 'IMPORT_UPLOADED',
+                module: 'imports',
+                companyId: null,
+                companyIds: ['C001', 'C002'],
+                targetType: 'import',
+                targetId: batch,
+                occurredAt: '2025-12-01T00:00:00Z',
+                details: {},
+              },
+            ]
+          : [],
+        total: scoped ? 1 : 0,
+        page: 1,
+        pageSize: 50,
+      });
+    }),
+  );
+  renderApp(
+    <AuditWorkspace />,
+    { ...testUser, roles: ['REVIEWER'], companyIds: ['C001', 'C002'] },
+    '/audit?importId=' + batch,
+  );
+  expect(await screen.findByText('C001、C002')).toBeInTheDocument();
+  expect(screen.getByText('上传批次')).toBeInTheDocument();
+  expect(screen.queryByText('全局操作')).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: '清除批次筛选' }));
+  expect(await screen.findByText('此授权范围暂无审计记录')).toBeInTheDocument();
+});
 it('edits exact user grants without sending a blank replacement password', async () => {
   server.use(
     http.put('*/api/admin/users/u-test', async ({ request }) => {

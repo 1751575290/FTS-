@@ -20,13 +20,14 @@ import org.springframework.stereotype.Component;
 @Component
 public class ImportJobHandler implements JobHandler {
     private final JdbcTemplate jdbc;private final DatasetCatalog catalog;private final SourceStorage storage;private final WorkbookRows reader;private final ImportValidation validation;private final ImportRows rows;private final ImportJson json;private final AccountService accounts;private final AccessPolicy access;private final FeedbackWorkbook feedback;
-    public ImportJobHandler(JdbcTemplate jdbc,DatasetCatalog catalog,SourceStorage storage,WorkbookRows reader,ImportValidation validation,ImportRows rows,ImportJson json,AccountService accounts,AccessPolicy access,FeedbackWorkbook feedback){this.jdbc=jdbc;this.catalog=catalog;this.storage=storage;this.reader=reader;this.validation=validation;this.rows=rows;this.json=json;this.accounts=accounts;this.access=access;this.feedback=feedback;}
+    private final ImportApplyService apply;
+    public ImportJobHandler(JdbcTemplate jdbc,DatasetCatalog catalog,SourceStorage storage,WorkbookRows reader,ImportValidation validation,ImportRows rows,ImportJson json,AccountService accounts,AccessPolicy access,FeedbackWorkbook feedback,ImportApplyService apply){this.jdbc=jdbc;this.catalog=catalog;this.storage=storage;this.reader=reader;this.validation=validation;this.rows=rows;this.json=json;this.accounts=accounts;this.access=access;this.feedback=feedback;this.apply=apply;}
     @Override public String type(){return "IMPORT";}
     @Override public void onFailure(JobContext context,Throwable failure,boolean exhausted){context.inLeaseTransaction(()->{jdbc.update("UPDATE fts_import_batch SET status=?,stage=?,failure_code=?,failure_message=?,finished_at=CASE WHEN ? THEN now() ELSE NULL END WHERE id=? AND status NOT IN ('READY','INVALID','APPLIED','RETURNED')",exhausted?"FAILED":"QUEUED",exhausted?"FAILED":"RETRYING",failure instanceof ApiException api?api.code():"SYSTEM_FAILURE",exhausted?"后台处理失败且重试已耗尽，请联系管理员或创建修订批次":"后台处理被中断，正在重试",exhausted,context.resourceId());return null;});}
     @Override public void handle(JobContext context) throws Exception {
         var batch=jdbc.queryForMap("SELECT * FROM fts_import_batch WHERE id=?",context.resourceId());if(Set.of("READY","INVALID","APPLIED","RETURNED").contains(batch.get("status")))return;
         var definition=catalog.template((String)batch.get("template_id"));var user=accounts.loadCurrentUser(context.ownerId());access.requireModule(user,"imports");access.requireModule(user,definition.module());
-        JsonNode snapshot=context.inLeaseTransaction(()->{var snapshots=jdbc.queryForList("SELECT payload FROM fts_import_reference_snapshot WHERE batch_id=?",context.resourceId());if(!snapshots.isEmpty())return json.read(snapshots.getFirst().get("payload"));var captured=validation.snapshot(user);jdbc.update("INSERT INTO fts_import_reference_snapshot(batch_id,payload,snapshot_hash) VALUES (?,?::jsonb,?)",context.resourceId(),captured.toString(),ImportJson.hash(captured.toString()));return captured;});
+        JsonNode snapshot=context.inLeaseTransaction(()->{var snapshots=jdbc.queryForList("SELECT payload FROM fts_import_reference_snapshot WHERE batch_id=?",context.resourceId());if(!snapshots.isEmpty())return json.read(snapshots.getFirst().get("payload"));var captured=validation.snapshot(user,definition.id());jdbc.update("INSERT INTO fts_import_reference_snapshot(batch_id,payload,snapshot_hash) VALUES (?,?::jsonb,?)",context.resourceId(),captured.toString(),ImportJson.hash(captured.toString()));return captured;});
         var source=storage.verify((String)batch.get("source_path"),(String)batch.get("source_sha256"),((Number)batch.get("source_size")).longValue());JsonNode supplied=json.read(batch.get("supplied_context"));List<ImportValidation.Issue> global=new ArrayList<>();Map<String,String> metadata=new LinkedHashMap<>();Set<String> chartCodes=new HashSet<>();boolean[] validHeader={false};boolean[] legacy={false};int[] count={0},headers={0};var helpers=new TemplateWorkbookLayout.Helpers(definition);
         try {
             if(RevenueSourceLayout.parse(source,definition,reader,validation,rows,context,supplied,snapshot)) {
@@ -75,7 +76,24 @@ public class ImportJobHandler implements JobHandler {
         var stats=jdbc.queryForMap("SELECT count(*) total,count(*) FILTER(WHERE has_errors) errors,count(*) FILTER(WHERE has_warnings) warnings,count(*) FILTER(WHERE company_id IS NULL) unknowns FROM fts_import_row WHERE batch_id=?",context.resourceId());
         var companies=jdbc.queryForList("SELECT DISTINCT company_id FROM fts_import_row WHERE batch_id=? AND company_id IS NOT NULL ORDER BY company_id",String.class,context.resourceId());var partitions=rows.previewPartitions(context.resourceId());
         boolean verified=!legacy&&((Number)stats.get("unknowns")).longValue()==0&&((Number)stats.get("total")).longValue()>0;
-        String expected=ImportJson.hash(context.resourceId()+"|"+json.write(partitions));String snapshotHash=jdbc.queryForObject("SELECT snapshot_hash FROM fts_import_reference_snapshot WHERE batch_id=?",String.class,context.resourceId());
-        jdbc.update("UPDATE fts_import_batch SET status=?,stage='FINISHED',progress=100,total_rows=?,valid_rows=?,error_rows=?,warning_rows=?,company_ids=?::jsonb,partitions=?::jsonb,expected_revision=?,validation_context=?::jsonb,feedback_path=?,finished_at=now() WHERE id=?",errors>0?"INVALID":"READY",stats.get("total"),((Number)stats.get("total")).longValue()-((Number)stats.get("errors")).longValue(),stats.get("errors"),stats.get("warnings"),json.write(companies),json.write(partitions),expected,json.write(Map.of("ruleVersion","fixed-import-v1","templateHash",ImportJson.hash(manifest.toString()),"referenceSnapshotHash",snapshotHash,"scopePolicyVersion",TemplateWorkbookLayout.SCOPE_POLICY_VERSION,"sourceScopeVerified",verified,"legacyEvidenceUnverified",legacy)),feedbackKey,context.resourceId());return null;
+        String snapshotHash=jdbc.queryForObject("SELECT snapshot_hash FROM fts_import_reference_snapshot WHERE batch_id=?",String.class,context.resourceId());
+        String expected=ImportJson.hash(context.resourceId()+"|"+json.write(partitions)+"|"+snapshotHash);
+        boolean autoApply=jdbc.queryForObject("""
+            UPDATE fts_import_batch SET status=?,stage='FINISHED',progress=100,total_rows=?,valid_rows=?,
+                error_rows=?,warning_rows=?,company_ids=?::jsonb,partitions=?::jsonb,expected_revision=?,
+                validation_context=?::jsonb,feedback_path=?,failure_code=NULL,failure_message=NULL,finished_at=now()
+            WHERE id=? RETURNING COALESCE(supplied_context->>'autoApplyNew'='true',false)
+            """,Boolean.class,errors>0?"INVALID":"READY",stats.get("total"),((Number)stats.get("total")).longValue()-((Number)stats.get("errors")).longValue(),stats.get("errors"),stats.get("warnings"),json.write(companies),json.write(partitions),expected,json.write(Map.of("ruleVersion","fixed-import-v1","templateHash",ImportJson.hash(manifest.toString()),"referenceSnapshotHash",snapshotHash,"scopePolicyVersion",TemplateWorkbookLayout.SCOPE_POLICY_VERSION,"sourceScopeVerified",verified,"legacyEvidenceUnverified",legacy)),feedbackKey,context.resourceId());
+        // Complete both steps under one job lease. The browser only observes terminal states.
+        if(autoApply && errors==0 && verified) {
+            try {
+                apply.applyNew(context.resourceId(),expected,context.ownerId());
+            } catch(ApiException blocked) {
+                if(!"OVERWRITE_CONFIRMATION_REQUIRED".equals(blocked.code()))
+                    jdbc.update("UPDATE fts_import_batch SET failure_code=?,failure_message=? WHERE id=?",
+                        blocked.code(),blocked.getMessage(),context.resourceId());
+            }
+        }
+        return null;
     });}
 }

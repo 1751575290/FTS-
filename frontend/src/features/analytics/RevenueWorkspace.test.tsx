@@ -55,7 +55,10 @@ const data: AnalyticsResult = {
     { dataset: 'revenue_cost', companyId: 'C001', partitionId: 'prior-p', versionId: 'prior-source' },
   ],
   comparisonScope: { periodFrom: '2024-12', periodTo: '2024-12' },
-  ruleVersions: [],
+  ruleVersions: [
+    { companyId: 'C001', ruleKey: 'cost-source', versionId: 'cost-1', version: 1 },
+    { companyId: 'C001', ruleKey: 'revenue-classification', versionId: 'mapping-1', version: 1 },
+  ],
 };
 const server = setupServer(
   http.get('*/api/auth/csrf', () => HttpResponse.json({ token: 'test', headerName: 'X-CSRF-TOKEN' })),
@@ -104,6 +107,7 @@ it('exports the full applied chart scope without narrowing to displayed or trunc
         periodTo: '2025-12',
         currency: 'CNY',
         versionIds: ['current-source'],
+        revenueSource: { metric: 'revenue', ruleVersionIds: ['cost-1', 'mapping-1'] },
         filters,
         sort: [],
         page: 1,
@@ -223,7 +227,15 @@ it.each([false, true])(
 );
 it('provides exact monthly cost values and keyboard drilldown for a selected composition', async () => {
   const drill = vi.fn();
+  let exported: unknown;
   server.use(
+    http.post('*/api/exports', async ({ request }) => {
+      exported = await request.json();
+      return HttpResponse.json({ id: 'monthly-export', status: 'FAILED' });
+    }),
+    http.get('*/api/exports/monthly-export', () =>
+      HttpResponse.json({ id: 'monthly-export', status: 'FAILED' }),
+    ),
     http.post('*/api/analytics/revenue/query', () =>
       HttpResponse.json({
         ...data,
@@ -251,5 +263,16 @@ it('provides exact monthly cost values and keyboard drilldown for a selected com
       ],
     }),
     'linkedCost',
+  );
+  await userEvent.click(screen.getByRole('button', { name: '导出来源明细' }));
+  await waitFor(() =>
+    expect(exported).toMatchObject({
+      dataset: 'revenue_cost',
+      query: {
+        versionIds: ['current-source'],
+        filters: [{ field: 'accountName', operator: 'eq', value: '合成分成成本' }],
+        revenueSource: { metric: 'cost', ruleVersionIds: ['cost-1', 'mapping-1'] },
+      },
+    }),
   );
 });

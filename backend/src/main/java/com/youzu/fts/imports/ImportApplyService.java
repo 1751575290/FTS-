@@ -2,35 +2,65 @@ package com.youzu.fts.imports;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.youzu.fts.auth.AccessPolicy;
+import com.youzu.fts.auth.AccountService;
+import com.youzu.fts.auth.CurrentUser;
 import com.youzu.fts.common.ApiException;
 import com.youzu.fts.common.AuditService;
 import com.youzu.fts.versions.DataVersionRecorder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 
 @Service
 public class ImportApplyService {
     private final JdbcTemplate jdbc;private final ImportJson json;private final ImportService imports;private final AccessPolicy access;private final AuditService audit;
     private final DataVersionRecorder versions;
     private final ReferenceDataPublisher references;
-    public ImportApplyService(JdbcTemplate jdbc,ImportJson json,ImportService imports,AccessPolicy access,AuditService audit,DataVersionRecorder versions,ReferenceDataPublisher references){this.jdbc=jdbc;this.json=json;this.imports=imports;this.access=access;this.audit=audit;this.versions=versions;this.references=references;}
+    private final AccountService accounts;
+    public ImportApplyService(JdbcTemplate jdbc,ImportJson json,ImportService imports,AccessPolicy access,AuditService audit,
+                              DataVersionRecorder versions,ReferenceDataPublisher references,AccountService accounts) {
+        this.jdbc=jdbc;this.json=json;this.imports=imports;this.access=access;this.audit=audit;
+        this.versions=versions;this.references=references;this.accounts=accounts;
+    }
     @Transactional public Map<String,Object> apply(UUID id,String expectedRevision,boolean overwriteConfirmed){
-        var batch=imports.authorized(id,false);access.requireRole("MAINTAINER");
+        applyChecked(id,expectedRevision,overwriteConfirmed,access::currentUser,false);
+        return imports.detail(id);
+    }
+
+    // A savepoint keeps the completed validation if application is blocked, and rolls back
+    // every projected row, version pointer, master record and month change together.
+    @Transactional(propagation=Propagation.NESTED)
+    public void applyNew(UUID id,String expectedRevision,UUID owner){
+        applyChecked(id,expectedRevision,false,()->accounts.loadCurrentUser(owner),true);
+    }
+
+    private CurrentUser maintainer(Supplier<CurrentUser> actor) {
+        var user=actor.get();
+        if(!user.isAdmin()&&!user.roles().contains("MAINTAINER"))
+            throw new ApiException(403,"ROLE_FORBIDDEN","当前角色不能执行此操作");
+        return user;
+    }
+
+    private void applyChecked(UUID id,String expectedRevision,boolean overwriteConfirmed,Supplier<CurrentUser> actor,boolean automatic){
+        var user=maintainer(actor);
+        var batch=imports.authorized(id,false,user);
+        if(automatic&&(!user.id().equals(batch.get("owner_id"))||!json.read(batch.get("supplied_context")).path("autoApplyNew").asBoolean()))
+            throw new ApiException(403,"AUTO_APPLY_FORBIDDEN","批次未授权自动导入");
         if(expectedRevision==null||expectedRevision.isBlank()||!expectedRevision.equals(batch.get("expected_revision")))throw stale();
         TreeSet<String> companies=new TreeSet<>();json.read(batch.get("company_ids")).forEach(company->companies.add(company.asText()));
         for(String company:companies)lock("company-data|"+company);
-        jdbc.queryForMap("SELECT id FROM fts_import_batch WHERE id=? FOR UPDATE",id);batch=imports.authorized(id,false);
-        if(batch.get("status").equals("APPLIED"))return imports.detail(id);
+        jdbc.queryForMap("SELECT id FROM fts_import_batch WHERE id=? FOR UPDATE",id);batch=imports.authorized(id,false,maintainer(actor));
+        if(batch.get("status").equals("APPLIED"))return;
         imports.requireCurrentValidation(batch);
         if(!batch.get("status").equals("READY")||jdbc.queryForObject("SELECT count(*) FROM fts_import_issue WHERE batch_id=? AND severity='ERROR'",Long.class,id)>0)throw new ApiException(409,"BATCH_NOT_READY","批次尚未通过全部阻断校验");
         if(jdbc.queryForObject("SELECT count(*) FROM fts_import_row WHERE batch_id=?",Long.class,id)==0)throw new ApiException(409,"EMPTY_DATA","空批次不能清空现有数据");
@@ -50,12 +80,13 @@ public class ImportApplyService {
             UUID version=UUID.nameUUIDFromBytes((id+"|"+hash).getBytes(StandardCharsets.UTF_8));jdbc.update("INSERT INTO fts_partition_version(id,partition_id,batch_id,row_count) VALUES (?,?,?,?)",version,partitionId,id,preview.path("rowCount").asLong());
             project(dataset,id,key,version);created.add(Map.of("partitionId",partitionId,"versionId",version));
         }
-        if(Set.of("account_chart","fund_master").contains(dataset))references.imported(dataset,id);
+        if(Set.of("account_chart","fund_master").contains(dataset))references.imported(dataset,id,user.id());
         for(var version:created)jdbc.update("UPDATE fts_data_partition SET active_version_id=?,revision=revision+1,updated_at=now() WHERE id=?",version.get("versionId"),version.get("partitionId"));
-        access.requireCompanies(companies);access.requireModule((String)batch.get("module"));access.requireModule("imports");
-        jdbc.update("UPDATE fts_import_batch SET status='APPLIED',stage='APPLIED',applied_at=now() WHERE id=?",id);
-        versions.imported(id);
-        audit.record("IMPORT_APPLIED","imports",null,"import",id.toString(),Map.of("partitions",created,"expectedRevision",expectedRevision,"overwriteConfirmed",overwriteConfirmed));return imports.detail(id);
+        var publisher=maintainer(actor);
+        imports.authorized(id,false,publisher);
+        jdbc.update("UPDATE fts_import_batch SET status='APPLIED',stage='APPLIED',failure_code=NULL,failure_message=NULL,applied_at=now() WHERE id=?",id);
+        versions.imported(id,publisher);
+        audit.append(publisher.id(),"IMPORT_APPLIED","imports",null,"import",id.toString(),Map.of("partitions",created,"expectedRevision",expectedRevision,"overwriteConfirmed",overwriteConfirmed,"automatic",automatic));
     }
     private void project(String dataset,UUID batch,JsonNode key,UUID version){
         String amountField=switch(dataset){case "expense","revenue_cost","investment_pnl","investment_balance"->"amount";case "investment_position","fund_position"->"carryingValue";case "fund_project","fund_valuation"->"heldValue";case "fund_round"->"investmentCost";default->null;};

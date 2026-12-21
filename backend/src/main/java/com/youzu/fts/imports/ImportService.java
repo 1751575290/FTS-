@@ -29,11 +29,12 @@ import org.springframework.web.multipart.MultipartFile;
 
 @Service
 public class ImportService {
+    public static final String SCOPE_POLICY_VERSION=TemplateWorkbookLayout.SCOPE_POLICY_VERSION;
     private static final String UNVERIFIED_FILE_REASON="整本来源公司范围未核验，不能下载源文件或整本反馈；原件已保留。请使用下载的固定模板只填写数据页，移除未核验附属内容后重新上传；可查看结构化问题列表定位。";
     private static final String REVALIDATION_REASON="校验规则已更新，此准备批次不能继续应用；请基于该批次创建修订上传，使用固定模板按当前规则重新校验。";
     private final JdbcTemplate jdbc;private final NamedParameterJdbcTemplate named;private final ImportJson json;private final AccessPolicy access;private final DatasetCatalog catalog;private final SourceStorage storage;private final JobQueue jobs;private final AuditService audit;private final TransactionTemplate transaction;
     public ImportService(JdbcTemplate jdbc,NamedParameterJdbcTemplate named,ImportJson json,AccessPolicy access,DatasetCatalog catalog,SourceStorage storage,JobQueue jobs,AuditService audit,PlatformTransactionManager manager){this.jdbc=jdbc;this.named=named;this.json=json;this.access=access;this.catalog=catalog;this.storage=storage;this.jobs=jobs;this.audit=audit;this.transaction=new TransactionTemplate(manager);}
-    public Map<String,Object> upload(MultipartFile file,String templateId,int version,String companyId,String period,UUID revisionOf,String key) throws Exception {
+    public Map<String,Object> upload(MultipartFile file,String templateId,int version,String companyId,String period,UUID revisionOf,String key,boolean autoApplyNew) throws Exception {
         access.requireModule("imports");access.requireRole("MAINTAINER");var definition=catalog.template(templateId);access.requireModule(definition.module());CurrentUser user=access.currentUser();
         if(version!=definition.version())throw new ApiException(400,"TEMPLATE_VERSION","模板版本不匹配");
         if(key==null||key.isBlank()||key.length()>120)throw new ApiException(400,"IDEMPOTENCY_REQUIRED","请提供有效请求幂等键");
@@ -42,6 +43,8 @@ public class ImportService {
         String filename=file.getOriginalFilename();if(filename==null||!filename.toLowerCase().endsWith(".xlsx"))throw new ApiException(422,"INVALID_XLSX","仅支持固定模板XLSX文件");filename=filename.replace('\\','/');filename=filename.substring(filename.lastIndexOf('/')+1).replaceAll("[\\r\\n\\x00-\\x1f]", "_");if(filename.length()>240)filename=filename.substring(filename.length()-240);
         UUID id=UUID.randomUUID();SourceStorage.Stored source;try(var input=file.getInputStream()){source=storage.save(input,id);}
         var supplied=new LinkedHashMap<String,Object>();if(companyId!=null&&!companyId.isBlank()){supplied.put("companyId",companyId);supplied.put("reportingCompanyId",companyId);}if(period!=null&&!period.isBlank())supplied.put("period",period);
+        // Omit the default to preserve idempotency for existing manual-apply uploads.
+        if(autoApplyNew)supplied.put("autoApplyNew",true);
         String safeName=filename;UUID result;
         try {result=transaction.execute(status->{
             jdbc.queryForObject("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",Object.class,"import-idempotency|"+user.id()+"|"+key);
@@ -53,8 +56,11 @@ public class ImportService {
         if(!id.equals(result))Files.deleteIfExists(storage.load(source.key()));return detail(result);
     }
     public Map<String,Object> authorized(UUID id,boolean fileOrRows){
-        access.requireModule("imports");var result=jdbc.queryForList("SELECT * FROM fts_import_batch WHERE id=?",id);if(result.isEmpty())throw new ApiException(404,"IMPORT_NOT_FOUND","导入批次不存在");var batch=result.getFirst();access.requireModule((String)batch.get("module"));var user=access.currentUser();
-        List<String> companies=new ArrayList<>();json.read(batch.get("company_ids")).forEach(value->companies.add(value.asText()));access.requireCompanies(companies);
+        return authorized(id,fileOrRows,access.currentUser());
+    }
+    Map<String,Object> authorized(UUID id,boolean fileOrRows,CurrentUser user){
+        access.requireModule(user,"imports");var result=jdbc.queryForList("SELECT * FROM fts_import_batch WHERE id=?",id);if(result.isEmpty())throw new ApiException(404,"IMPORT_NOT_FOUND","导入批次不存在");var batch=result.getFirst();access.requireModule(user,(String)batch.get("module"));
+        List<String> companies=new ArrayList<>();json.read(batch.get("company_ids")).forEach(value->companies.add(value.asText()));access.requireCompanies(user,companies);
         boolean owner=user.id().equals(batch.get("owner_id")),verified=sourceScopeVerified(batch);
         if(!owner&&!verified)throw new ApiException(403,"IMPORT_SCOPE_UNVERIFIED","该来源的完整公司范围尚未核验");
         if(fileOrRows&&!Set.of("READY","INVALID","APPLIED","RETURNED").contains(batch.get("status")))throw new ApiException(409,"IMPORT_NOT_FINISHED","请等待来源范围与校验处理完成");
@@ -78,7 +84,7 @@ public class ImportService {
     public Path download(UUID id,boolean feedback) throws Exception{var batch=authorized(id,true);if(!sourceScopeVerified(batch))throw new ApiException(403,"SOURCE_SCOPE_UNVERIFIED",UNVERIFIED_FILE_REASON);String key=(String)batch.get(feedback?"feedback_path":"source_path");if(key==null)throw new ApiException(404,"FILE_NOT_READY","该反馈文件尚不可用");return feedback?storage.load(key):storage.verify(key,(String)batch.get("source_sha256"),((Number)batch.get("source_size")).longValue());}
     boolean requiresOverwriteConfirmation(Map<String,Object> batch){
         for(var partition:json.read(batch.get("partitions")))if(partition.hasNonNull("activeVersionId"))return true;
-        return jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM fts_import_issue WHERE batch_id=? AND code='DUPLICATE_FACT')",Boolean.class,batch.get("id"));
+        return jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM fts_import_issue WHERE batch_id=? AND code IN ('DUPLICATE_FACT','MASTER_REPLACEMENT'))",Boolean.class,batch.get("id"));
     }
     private JsonNode visiblePartitions(Map<String,Object> batch){
         var partitions=json.read(batch.get("partitions")).deepCopy();var companies=access.currentUser().companyIds();

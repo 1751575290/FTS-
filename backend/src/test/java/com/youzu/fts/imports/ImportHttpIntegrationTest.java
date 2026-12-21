@@ -225,6 +225,184 @@ class ImportHttpIntegrationTest {
         assertIssue(finished(mutate(source,book->book.getSheetAt(5).getRow(1).getCell(18).getCTCell().unsetV()),"revenue_cost-v1"),"FORMULA_CACHE_MISSING");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_data_row",Integer.class)).isZero();
     }
+    @Test void automaticReferenceVersionCanBeRestoredAndInvalidatesPendingCrossSetReview() throws Exception {
+        var original=workbook("account_chart-v1",List.of(chartAt("A","S1","0100")));
+        var upload=upload(original,"account_chart-v1",UUID.randomUUID().toString(),Map.of("autoApplyNew","true"));
+        var id=json(upload).path("id").asText();
+        assertThat(awaitFinished(id).path("status").asText()).isEqualTo("APPLIED");
+        assertThat(jdbc.queryForObject("SELECT published_by FROM fts_dataset_version WHERE id=?",UUID.class,UUID.fromString(id))).isEqualTo(owner);
+        var replacement=finished(workbook("account_chart-v1",List.of(chartAt("A","S1","0200"))),"account_chart-v1");
+        assertThat(apply(replacement).statusCode()).isEqualTo(200);
+        // Another reference set leaves S1's partition untouched but shares its master code.
+        var pending=finished(workbook("account_chart-v1",List.of(chartAt("A","S2","0100"))),"account_chart-v1");
+        assertThat(pending.path("requiresOverwriteConfirmation").asBoolean()).isTrue();
+        var detail=json(request("GET","/data-versions/"+id,null));
+        var restored=request("POST","/data-versions/"+id+"/restore",Map.of("expectedRevision",detail.path("expectedRevision").asText(),"reason","恢复自动导入的科目表"));
+        assertThat(restored.statusCode()).as(new String(restored.body(),StandardCharsets.UTF_8)).isEqualTo(200);
+        assertThat(json(restored).path("versionNumber").asInt()).isEqualTo(3);
+        assertThat(json(apply(pending)).path("code").asText()).isEqualTo("STALE_REVISION");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_dataset_version",Long.class)).isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_data_partition WHERE reference_set_id='S2'",Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT data->>'sourceBatchId' FROM fts_master_record WHERE company_id='A' AND record_id='0100' ORDER BY version DESC LIMIT 1",String.class)).isEqualTo(id);
+    }
+    @Test void automaticApplyCompletesOnceWithoutAnyBrowserFollowUp() throws Exception {
+        var source=workbook("expense-v1",List.of(expense("A","660201","12.25")));
+        String key=UUID.randomUUID().toString();
+        var options=Map.of("autoApplyNew","true");
+        var response=upload(source,"expense-v1",key,options);
+        assertThat(response.statusCode()).isEqualTo(202);
+        UUID id=UUID.fromString(json(response).path("id").asText());
+        // No HTTP requests, including polling, while the worker validates and applies.
+        long deadline=System.nanoTime()+Duration.ofSeconds(20).toNanos();
+        String state;
+        do {
+            state=jdbc.queryForObject("SELECT status FROM fts_import_batch WHERE id=?",String.class,id);
+            if(List.of("READY","APPLIED","FAILED","INVALID").contains(state))break;
+            Thread.sleep(50);
+        } while(System.nanoTime()<deadline);
+        assertThat(state).isEqualTo("APPLIED");
+        assertThat(jdbc.queryForObject("SELECT published_by FROM fts_dataset_version WHERE batch_id=?",UUID.class,id)).isEqualTo(owner);
+        assertThat(jdbc.queryForObject("SELECT active_record_id FROM fts_data_partition WHERE dataset='expense'",UUID.class)).isEqualTo(id);
+        assertThat(json(upload(source,"expense-v1",key,options)).path("id").asText()).isEqualTo(id.toString());
+        assertThat(upload(source,"expense-v1",key).statusCode()).isEqualTo(409);
+        assertThat(jdbc.queryForObject("SELECT r.amount FROM fts_data_row r JOIN fts_data_partition p ON p.active_version_id=r.partition_version_id",java.math.BigDecimal.class)).isEqualByComparingTo("12.25");
+        assertThat(jdbc.queryForObject("SELECT actor_id FROM fts_audit_event WHERE action='IMPORT_APPLIED' AND target_id=?",UUID.class,id.toString())).isEqualTo(owner);
+    }
+    @Test void automaticApplyNeverConfirmsOverwriteOrDuplicateOrInvalidRows() throws Exception {
+        var a=expense("A","660201","12.25");
+        var b=expense("B","660201","21.30");
+        assertThat(apply(ready(List.of(a))).statusCode()).isEqualTo(200);
+        for(var upload:List.of(List.of(a,b),List.of(b,b))){
+            var batch=uploadAutomatic(upload);
+            assertThat(batch.path("status").asText()).isEqualTo("READY");
+            assertThat(batch.path("requiresOverwriteConfirmation").asBoolean()).isTrue();
+        }
+        assertThat(uploadAutomatic(List.of(b,expense("B","660201","not-a-number"))).path("status").asText()).isEqualTo("INVALID");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_partition_version",Long.class)).isOne();
+    }
+    @Test void automaticApplyKeepsLockedBatchForExplicitReview() throws Exception {
+        jdbc.update("INSERT INTO fts_month_state(company_id,period,status) VALUES ('B','2025-12','LOCKED')");
+        var batch=uploadAutomatic(List.of(expense("A","660201","12.25"),expense("B","660201","21.30")));
+        assertThat(batch.path("status").asText()).isEqualTo("READY");
+        assertThat(batch.path("failureCode").asText()).isEqualTo("MONTH_LOCKED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_month_state",Long.class)).isOne();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_partition_version",Long.class)).isZero();
+        jdbc.update("UPDATE fts_month_state SET status='DRAFT' WHERE company_id='B'");
+        var applied=json(apply(batch));
+        assertThat(applied.path("status").asText()).isEqualTo("APPLIED");
+        assertThat(applied.path("failureCode").isNull()).isTrue();
+    }
+    @Test void automaticApplyRechecksRoleAfterUpload() throws Exception {
+        String id;
+        // Hold the worker at the reference snapshot until the uploader loses the role.
+        try(var gate=jdbc.getDataSource().getConnection()){
+            gate.setAutoCommit(false);
+            try(var statement=gate.createStatement()){
+                statement.execute("LOCK TABLE fts_import_reference_snapshot IN ACCESS EXCLUSIVE MODE");
+                var source=workbook("expense-v1",List.of(expense("A","660201","12.25")));
+                var response=upload(source,"expense-v1",UUID.randomUUID().toString(),Map.of("autoApplyNew","true"));
+                assertThat(response.statusCode()).isEqualTo(202);
+                id=json(response).path("id").asText();
+                jdbc.update("UPDATE fts_user_role SET role='VIEWER' WHERE user_id=?",owner);
+            } finally {
+                gate.rollback();
+            }
+        }
+        var batch=awaitFinished(id);
+        assertThat(batch.path("status").asText()).isEqualTo("READY");
+        assertThat(batch.path("failureCode").asText()).isEqualTo("ROLE_FORBIDDEN");
+        assertThat(batch.path("canApply").asBoolean()).isFalse();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_partition_version",Long.class)).isZero();
+    }
+    @Test void automaticApplyAttributesNewMasterRecordsToTheBatchOwner() throws Exception {
+        manualMaster("accounts","B","0100",1);
+        manualMaster("funds","A","0100",1);
+        var source=workbook("account_chart-v1",List.of(chart("0100")));
+        var response=upload(source,"account_chart-v1",UUID.randomUUID().toString(),Map.of("autoApplyNew","true"));
+        assertThat(response.statusCode()).isEqualTo(202);
+        var applied=awaitFinished(json(response).path("id").asText());
+        assertThat(applied.path("status").asText()).isEqualTo("APPLIED");
+        assertThat(jdbc.queryForObject("SELECT created_by FROM fts_master_record WHERE record_id='0100' AND company_id='A' AND type='accounts'",UUID.class)).isEqualTo(owner);
+    }
+    void manualMaster(String type,String company,String record,int version){
+        jdbc.update("INSERT INTO fts_master_record(id,type,record_id,company_id,version,name,data,reason,created_by) VALUES (?,?,?,?,?,'手工维护名称','{}','synthetic',?)",
+            UUID.randomUUID(),type,record,company,version,owner);
+    }
+    @Test void automaticApplyRequiresMasterReviewEvenWhenNoReferencePartitionExists() throws Exception {
+        for(boolean account:List.of(true,false)){
+            String template=account?"account_chart-v1":"fund_master-v1";
+            String type=account?"accounts":"funds";
+            manualMaster(type,"A","0100",1);
+            var record=account?chart("0100"):Map.of("reportingCompanyId","A","fundId","0100","referenceSetId","OTHER","fundName","新基金");
+            var response=upload(workbook(template,List.of(record)),template,UUID.randomUUID().toString(),Map.of("autoApplyNew","true"));
+            var batch=awaitFinished(json(response).path("id").asText());
+            String path="/imports/"+batch.path("id").asText();
+            assertThat(batch.path("status").asText()).isEqualTo("READY");
+            assertThat(batch.path("requiresOverwriteConfirmation").asBoolean()).isTrue();
+            var preview=json(request("GET",path+"/preview?change=replacement",null));
+            assertThat(preview.path("total").asInt()).isOne();
+            assertThat(preview.path("items").get(0).path("masterReplacement").asText()).contains("手工维护名称","0100");
+            assertThat(json(request("POST",path+"/apply",Map.of("expectedRevision",batch.path("expectedRevision").asText()))).path("code").asText()).isEqualTo("OVERWRITE_CONFIRMATION_REQUIRED");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_master_record WHERE type=? AND record_id='0100'",Long.class,type)).isOne();
+            assertThat(apply(batch).statusCode()).isEqualTo(200);
+            assertThat(jdbc.queryForObject("SELECT name FROM fts_master_record WHERE type=? AND record_id='0100' AND version=2",String.class,type)).isEqualTo(account?"合成科目 0100":"新基金");
+        }
+    }
+    @Test void automaticApplyCannotUseOutdatedConsentWhenMasterIsCreatedOrChangedAfterValidation() throws Exception {
+        for(int previousVersion:List.of(0,1)){
+            var batch=finished(workbook("account_chart-v1",List.of(chart("0100"))),"account_chart-v1");
+            manualMaster("accounts","A","0100",previousVersion+1);
+            var attempt=apply(batch);
+            assertThat(attempt.statusCode()).isEqualTo(409);
+            assertThat(json(attempt).path("code").asText()).isEqualTo("STALE_REVISION");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_partition_version",Long.class)).isZero();
+        }
+    }
+    JsonNode uploadAutomatic(List<Map<String,String>> rows) throws Exception {
+        var uploaded=upload(workbook("expense-v1",rows),"expense-v1",UUID.randomUUID().toString(),Map.of("autoApplyNew","true"));
+        assertThat(uploaded.statusCode()).isEqualTo(202);
+        return awaitFinished(json(uploaded).path("id").asText());
+    }
+    @Test void auditImportsRequireAllCompaniesAndTheBusinessModuleEvenWithAFilter() throws Exception {
+        var batch=ready(List.of(expense("A","660201","12.25"),expense("B","660201","21.30")));
+        assertThat(apply(batch).statusCode()).isEqualTo(200);
+        var single=ready(List.of(expense("A","660201","12.25")));
+        loginSecond();
+        assertThat(request("GET","/audit-events?module=imports",null).statusCode()).isEqualTo(403);
+        jdbc.update("INSERT INTO fts_user_role SELECT id,'REVIEWER' FROM fts_user WHERE username='other'");
+        assertThat(request("POST","/imports/"+single.path("id").asText()+"/return",Map.of("reason","修订金额")).statusCode()).isEqualTo(200);
+        assertThat(importAudit("").path("total").asInt()).isEqualTo(4);
+        assertThat(importAudit("&companyId=B").path("total").asInt()).isEqualTo(2);
+        var events=importAudit("&companyId=A&importId="+batch.path("id").asText());
+        assertThat(events.path("total").asInt()).isEqualTo(2);
+        assertThat(events.path("items").toString()).contains("IMPORT_APPLIED","IMPORT_UPLOADED");
+        for(var event:events.path("items")){
+            assertThat(event.path("companyIds")).isEqualTo(mapper.valueToTree(List.of("A","B")));
+            assertThat(event.path("companyId").isNull()).isTrue();
+        }
+        jdbc.update("DELETE FROM fts_user_company WHERE user_id=(SELECT id FROM fts_user WHERE username='other') AND company_id='B'");
+        assertThat(importAudit("&companyId=A&importId="+batch.path("id").asText()).path("total").asInt()).isZero();
+        assertThat(importAudit("&companyId=A").path("total").asInt()).isEqualTo(2);
+        var returned=importAudit("&action=IMPORT_RETURNED").path("items").get(0);
+        assertThat(returned.path("companyId").asText()).isEqualTo("A");
+        assertThat(returned.path("details").path("reason").asText()).isEqualTo("修订金额");
+        jdbc.update("DELETE FROM fts_user_module WHERE user_id=(SELECT id FROM fts_user WHERE username='other') AND module='expense'");
+        assertThat(importAudit("").path("total").asInt()).isZero();
+    }
+    @Test void auditImportsRejectUnverifiedCompanyScopeAndDanglingEvents() throws Exception {
+        jdbc.update("INSERT INTO fts_user_role VALUES (?,'ADMIN')",owner);
+        var batch=ready(List.of(expense("A","660201","10")));
+        assertThat(importAudit("").path("total").asInt()).isOne();
+        jdbc.update("UPDATE fts_import_batch SET validation_context='{}' WHERE id=?",UUID.fromString(batch.path("id").asText()));
+        jdbc.update("INSERT INTO fts_audit_event(id,action,module,company_id,target_type,target_id) VALUES (?,'IMPORT_APPLIED','imports','A','import',?),(?,'IMPORT_APPLIED','imports',NULL,'import','missing')",
+            UUID.randomUUID(),batch.path("id").asText(),UUID.randomUUID());
+        assertThat(importAudit("").path("total").asInt()).isZero();
+    }
+    JsonNode importAudit(String filters) throws Exception {
+        var response=request("GET","/audit-events?module=imports"+filters,null);
+        assertThat(response.statusCode()).as(new String(response.body(),StandardCharsets.UTF_8)).isEqualTo(200);
+        return json(response);
+    }
     @Test void duplicatePreflightRequiresExplicitOverwriteAndPreservesUnmentionedScopes() throws Exception {
         var original=ready(List.of(expense("A","660201","10.10"),expense("B","660201","20.20")));
         assertThat(apply(original).statusCode()).isEqualTo(200);

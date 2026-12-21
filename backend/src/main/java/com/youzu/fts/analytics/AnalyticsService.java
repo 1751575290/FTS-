@@ -105,6 +105,8 @@ public class AnalyticsService {
         result.put("metrics",cardMetrics.stream().map(MetricResult::response).toList());
         if(module.equals("revenue")) {
             result.put("cardComparisonSources",cardSources);
+            if(dimension.equals("period") && selected.containsAll(METRICS.get("revenue")))
+                result.put("cardProjects",revenue.cardProjects(cardContext,cardMetrics));
             var metricScope=new LinkedHashMap<String,Object>(scope);
             metricScope.put("periodFrom",cardQuery.periodFrom());metricScope.put("periodTo",cardQuery.periodTo());
             metricScope.put("asOfDate",cardContext.asOfDate==null?null:cardContext.asOfDate.toString());
@@ -166,10 +168,16 @@ public class AnalyticsService {
             expense.add(context.read("expense","amount",context.dimension,context.data(null,List.of())),1);
             if(!selected.contains("expenseRatio")) { context.checkCoverage(expense);return List.of(expense); }
             var denominator=new MetricResult("revenue","营业收入","已确认收入分母。",List.of("revenue_cost"),false);
-            if(access.currentUser().modules().contains("revenue")) denominator=revenue.calculate(context,false).getFirst();
+            var accounts=Set.of("accountCode","accountName","accountLevel1");
+            if(context.query.filters().stream().anyMatch(filter->accounts.contains(filter.field())))
+                denominator.reasons.add("费用科目筛选无法映射到营业收入，请移除科目筛选后查看费用率");
+            else if(access.currentUser().modules().contains("revenue")) denominator=revenue.calculate(context,false).getFirst();
             else denominator.reasons.add("缺少收入模块权限，费用率分母不可读取");
             var rate=MetricResult.derive("expenseRatio","费用率","费用总额÷相同公司、期间、币种及可映射筛选范围的已确认营业收入×100%。",expense,denominator,true);
-            if(context.dimensionFor("revenue_cost",null)==null) rate.dimensionShare(expense,denominator);
+            if(accounts.contains(context.dimension)) {
+                rate.dimensions.clear();
+                rate.dimensionNotice="费用科目与收入科目没有对应关系，仅展示综合费用率和期间趋势。";
+            } else if(context.dimensionFor("revenue_cost",null)==null) rate.dimensionShare(expense,denominator);
             if(context.truncated) rate.suppressDerivedCharts();
             results=List.of(expense,rate);
         }

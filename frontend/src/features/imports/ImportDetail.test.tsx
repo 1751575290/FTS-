@@ -118,7 +118,7 @@ it('shows duplicate and new rows, then sends explicit overwrite consent before r
       return HttpResponse.json({ ...base, status: 'APPLIED', canApply: false });
     }),
   );
-  renderApp(<ImportDetail batchId="batch-test" initialTab="preview" autoImportNew />);
+  renderApp(<ImportDetail batchId="batch-test" initialTab="preview" />);
   expect(await screen.findByText('重复数据')).toBeInTheDocument();
   expect(screen.getByText('新增内容')).toBeInTheDocument();
   expect(applied).toBe(false);
@@ -129,7 +129,69 @@ it('shows duplicate and new rows, then sends explicit overwrite consent before r
   await waitFor(() => expect(body).toEqual({ expectedRevision: 'opaque-test', overwriteConfirmed: true }));
   expect((await screen.findAllByText('导入成功')).length).toBeGreaterThan(0);
 });
-it('automatically imports a newly uploaded valid batch when the server reports no replacement or duplicates', async () => {
+it.each([
+  { dataset: 'account_chart', kind: '科目', values: { accountCode: '0100', accountName: '新科目' } },
+  { dataset: 'fund_master', kind: '基金', values: { fundId: '0100', fundName: '新基金' } },
+])(
+  'shows the old master name and overwrite action for a new $dataset partition containing an existing code',
+  async ({ dataset, kind, values }) => {
+    const submitted: unknown[] = [];
+    server.use(
+      http.get('*/api/imports/batch-test', () =>
+        HttpResponse.json({
+          ...base,
+          dataset,
+          module: 'master',
+          status: submitted.length ? 'APPLIED' : 'READY',
+          canApply: !submitted.length,
+          totalRows: 1,
+          validRows: 1,
+          errorRows: 0,
+          warningRows: 1,
+          requiresOverwriteConfirmation: true,
+          partitions: [{ key: { reportingCompanyId: 'C001', referenceSetId: 'NEW' }, rowCount: 1 }],
+        }),
+      ),
+      http.get('*/api/imports/batch-test/preview', () =>
+        HttpResponse.json({
+          items: [
+            {
+              id: 'new-reference',
+              sheet: '数据',
+              row: 2,
+              sourceValues: values,
+              normalizedValues: values,
+              changeType: 'NEW',
+              masterReplacement: '将覆盖' + kind + ' 0100 · 手工维护名称（第 1 版）',
+            },
+          ],
+          total: 1,
+          page: 1,
+          pageSize: 50,
+        }),
+      ),
+      http.post('*/api/imports/batch-test/apply', async ({ request }) => {
+        submitted.push(await request.json());
+        return HttpResponse.json({ ...base, dataset, status: 'APPLIED', canApply: false });
+      }),
+    );
+    renderApp(<ImportDetail batchId="batch-test" initialTab="preview" />);
+    expect(await screen.findByText(/手工维护名称/)).toBeInTheDocument();
+    expect(screen.queryByText('新增内容')).not.toBeInTheDocument();
+    expect(screen.getByText('新增参考集')).toBeInTheDocument();
+    const confirm = screen.getByRole('button', { name: '确认覆盖更新' });
+    await userEvent.click(confirm);
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(new RegExp('同一公司的同编码' + kind))).toBeInTheDocument();
+    expect(submitted).toHaveLength(0);
+    await userEvent.click(dialog.getByRole('button', { name: '确认覆盖并导入' }));
+    await waitFor(() =>
+      expect(submitted).toEqual([{ expectedRevision: 'opaque-test', overwriteConfirmed: true }]),
+    );
+    expect(await screen.findByText(new RegExp('已覆盖' + kind + ' 0100 · 手工维护名称'))).toBeInTheDocument();
+  },
+);
+it('shows why automatic activation stopped and never applies from the detail screen on its own', async () => {
   let applied = false;
   server.use(
     http.get('*/api/imports/batch-test', () =>
@@ -139,6 +201,8 @@ it('automatically imports a newly uploaded valid batch when the server reports n
         canApply: !applied,
         errorRows: 0,
         requiresOverwriteConfirmation: false,
+        failureCode: 'MONTH_LOCKED',
+        failureMessage: '期间已锁定，请先重开',
       }),
     ),
     http.post('*/api/imports/batch-test/apply', async ({ request }) => {
@@ -147,9 +211,9 @@ it('automatically imports a newly uploaded valid batch when the server reports n
       return HttpResponse.json({ ...base, status: 'APPLIED', canApply: false });
     }),
   );
-  renderApp(<ImportDetail batchId="batch-test" initialTab="preview" autoImportNew />);
-  await waitFor(() => expect(applied).toBe(true));
-  expect((await screen.findAllByText('导入成功')).length).toBeGreaterThan(0);
+  renderApp(<ImportDetail batchId="batch-test" initialTab="preview" />);
+  expect(await screen.findByText(/期间已锁定，请先重开/)).toBeInTheDocument();
+  expect(applied).toBe(false);
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 it('filters failed rows on the server and displays original bad values with their reasons', async () => {

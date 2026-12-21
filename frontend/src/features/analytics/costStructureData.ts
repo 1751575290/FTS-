@@ -1,3 +1,4 @@
+import { revenueSource } from './revenueSource';
 import type { DataQuery } from '../../api/types';
 import type { AnalysisRecord, AnalyticsQuery, AnalyticsResult } from './analyticsTypes';
 
@@ -40,6 +41,7 @@ export function costSourceQuery(
     periodFrom: scope.periodFrom,
     periodTo: scope.periodTo,
     versionIds,
+    revenueSource: revenueSource('cost', previous ? (data.comparisonRuleVersions ?? []) : data.ruleVersions),
     ...(!previous && query.releaseId && { releaseId: query.releaseId }),
     currency: row ? row.currency || undefined : query.currency,
     filters: [

@@ -86,6 +86,12 @@ export function CostStructureAnnual({
         periodFrom: `${range[0]}-01`,
         periodTo: `${range[1]}-12`,
         versionIds: [...new Set(availableSources.flatMap((q) => q.versionIds || []))],
+        revenueSource: {
+          metric: 'cost',
+          ruleVersionIds: [
+            ...new Set(availableSources.flatMap((q) => q.revenueSource?.ruleVersionIds ?? [])),
+          ],
+        },
       }
     : undefined;
   const exportFor = (query: DataQuery | undefined) =>
@@ -297,7 +303,7 @@ export function CostStructureAnnual({
                 ]}
               />
               <p className="small muted">
-                变动比例＝（本年成本－上年同期成本）÷上年同期成本绝对值×100%。金额、占比和比例均取服务端结果；缺失不补零。导出为对应年度筛选范围的完整收入成本来源明细。
+                变动比例＝（本年成本－上年同期成本）÷上年同期成本绝对值×100%。金额、占比和比例均取服务端结果；缺失不补零。明细和导出仅包含对应年度筛选范围内的营业成本来源，保留原始金额和指标贡献。
               </p>
             </section>
           </>

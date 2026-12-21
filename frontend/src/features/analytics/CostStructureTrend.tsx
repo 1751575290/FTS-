@@ -1,3 +1,4 @@
+import { revenueSource } from './revenueSource';
 import { useState } from 'react';
 import { Alert, Button, Segmented, Select, Spin, Table } from 'antd';
 import { useQuery } from '@tanstack/react-query';
@@ -98,8 +99,20 @@ export function CostStructureTrend({
             options={[
               {
                 dataset: 'revenue_cost',
-                label: selected === undefined ? '当前范围收入成本来源' : '所选科目来源',
-                query,
+                label: selected === undefined ? '当前范围成本来源' : '所选科目成本来源',
+                query: {
+                  companyIds: query.companyIds,
+                  periodFrom: query.periodFrom,
+                  periodTo: query.periodTo,
+                  currency: query.currency,
+                  releaseId: query.releaseId,
+                  filters: query.filters,
+                  sort: query.sort,
+                  versionIds,
+                  page: 1,
+                  pageSize: 100,
+                  revenueSource: revenueSource('cost', data.ruleVersions),
+                },
               },
             ]}
             disabled={!consistent || result.isFetching}
@@ -107,7 +120,7 @@ export function CostStructureTrend({
         </div>
       </div>
       <p className="small muted">
-        图表仅统计营业成本；来源明细和导出保留当前范围内的收入成本原始行，便于核对。
+        图表、来源明细和导出仅包含当前筛选范围的营业成本，保留原始金额和指标贡献。
       </p>
       <div className="cost-trend-filters">
         <label className="cost-trend-field">

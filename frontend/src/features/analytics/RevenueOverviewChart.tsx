@@ -21,6 +21,15 @@ function wrapCategory(label: string) {
     characters.slice(index * 8, (index + 1) * 8).join(''),
   ).join('\n');
 }
+// Fill the band scale, never the facts. Missing months have no tooltip or drilldown row.
+function monthRange(periods: string[]) {
+  const ordinals = periods.map((period) => Number(period.slice(0, 4)) * 12 + Number(period.slice(5)) - 1);
+  const first = Math.min(...ordinals);
+  return Array.from({ length: Math.max(...ordinals) - first + 1 }, (_, index) => {
+    const month = first + index;
+    return `${String(Math.floor(month / 12)).padStart(4, '0')}-${String((month % 12) + 1).padStart(2, '0')}`;
+  });
+}
 function Combined({
   rows,
   onSelect,
@@ -35,6 +44,7 @@ function Combined({
   const { token } = theme.useToken();
   const root = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
+  const [plotHeight, setPlotHeight] = useState(320);
   const [pagination, setPagination] = useState({ rows, page: 1 });
   const current = useRef({ rows, onSelect });
   useLayoutEffect(() => {
@@ -43,15 +53,27 @@ function Combined({
   useEffect(() => {
     const measure = () => {
       if (root.current?.clientWidth) setVisible(true);
+      setPlotHeight(Math.max(222, Math.min(320, window.innerHeight - 543)));
     };
     measure();
     const observer = new ResizeObserver(measure);
     if (root.current) observer.observe(root.current);
-    return () => observer.disconnect();
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
   }, []);
-  const identities = [...new Set(rows.map((row) => JSON.stringify(row.dimensionKey ?? row.dimension)))];
+  const labels = rows.map((row) => row.dimension);
+  const monthlyLayout = dimension === 'period' ? monthlyAxisLayout(labels, 80 + 72) : undefined;
+  const months = monthlyLayout ? monthRange(labels as string[]) : undefined;
+  const identities = months ?? [
+    ...new Set(rows.map((row) => JSON.stringify(row.dimensionKey ?? row.dimension))),
+  ];
   const allData: Datum[] = rows.map((row, index) => ({
-    key: String(identities.indexOf(JSON.stringify(row.dimensionKey ?? row.dimension))),
+    key: String(
+      identities.indexOf(months ? row.dimension! : JSON.stringify(row.dimensionKey ?? row.dimension)),
+    ),
     rowKey: String(index),
     label: row.dimension ?? '未归属',
     metric: metricNames[row.metric],
@@ -64,23 +86,40 @@ function Combined({
     labelOpacity: 1,
     gridStroke: token.colorBorderSecondary,
   };
-  const monthlyLayout = monthlyAxisLayout(
-    identities.map((_, index) => allData.find((datum) => datum.key === String(index))?.row.dimension ?? null),
-    80 + 72,
-  );
   const paged = !monthlyLayout && identities.length > 10;
   const page = pagination.rows === rows ? pagination.page : 1;
   const keys = identities.map((_, index) => String(index));
   const visibleKeys = paged ? keys.slice((page - 1) * 10, page * 10) : keys;
   // Retain source row keys; changing display order or page must not change drilldown identity.
   const data = allData.filter((datum) => visibleKeys.includes(datum.key));
-  const labelFor = (key: string) => data.find((datum) => datum.key === key)?.label ?? '';
+  const labelFor = (key: string) =>
+    months?.[Number(key)] ?? data.find((datum) => datum.key === key)?.label ?? '';
+  const compactMonths = months && months.length > 9;
   const bottomPadding = monthlyLayout
-    ? 45
+    ? compactMonths
+      ? 58
+      : 45
     : Math.max(45, ...visibleKeys.map((key) => wrapCategory(labelFor(key)).split('\n').length * 16 + 18));
-  const height = 320 + bottomPadding - 45;
-  const minWidth = monthlyLayout?.minWidth ?? visibleKeys.length * 112 + 80 + 72;
+  const height = (monthlyLayout ? plotHeight : 320) + bottomPadding - 45;
+  const minWidth = visibleKeys.length * (monthlyLayout ? (compactMonths ? 52 : 72) : 112) + 80 + 72;
   const groupName = dimension === 'projectName' ? '产品' : dimension === 'mappedRegion' ? '区域' : '分组';
+  const margins = data
+    .filter((datum) => datum.row.metric === 'grossMargin')
+    .sort((a, b) => Number(a.key) - Number(b.key));
+  // Group only adjacent observations into one G2 line series. A missing rate
+  // breaks the line even when one or both amount bars exist for that month.
+  let segment = 0;
+  const segments = margins.map((datum, index) => {
+    if (index && Number(datum.key) !== Number(margins[index - 1].key) + 1) segment++;
+    return { ...datum, segment: String(segment) };
+  });
+  const marginMark = {
+    yField: 'amount',
+    colorField: 'metric',
+    legend: { color: { position: 'top' as const } },
+    scale: { y: { key: 'margin', independent: !months, nice: true } },
+    axis: { y: { ...axes, position: 'right' as const, title: '毛利率（%）', grid: false } },
+  };
   const config: DualAxesConfig = {
     data,
     xField: 'key',
@@ -101,7 +140,12 @@ function Combined({
     axis: {
       x: {
         ...axes,
-        labelFormatter: (key: string) => (monthlyLayout ? labelFor(key) : wrapCategory(labelFor(key))),
+        labelFormatter: (key: string) =>
+          compactMonths
+            ? labelFor(key).replace('-', '\n') + '月'
+            : monthlyLayout
+              ? labelFor(key)
+              : wrapCategory(labelFor(key)),
         labelFontSize: 12,
         labelAutoEllipsis: false,
         labelAutoHide: false,
@@ -143,17 +187,27 @@ function Combined({
         },
         style: { maxWidth: 34 },
       },
+      ...(months && margins.length > 1
+        ? [
+            {
+              ...marginMark,
+              type: 'line' as const,
+              seriesField: 'segment',
+              data: segments,
+              tooltip: false as const,
+              style: { lineWidth: 2, pointerEvents: 'none' },
+            },
+          ]
+        : []),
       {
-        type: dimension === 'none' ? 'point' : 'line',
-        data: data
-          .filter((datum) => datum.row.metric === 'grossMargin')
-          .sort((a, b) => Number(a.key) - Number(b.key)),
-        yField: 'amount',
-        colorField: 'metric',
-        legend: { color: { position: 'top' } },
-        scale: { y: { key: 'margin', independent: true, nice: true } },
-        axis: { y: { ...axes, position: 'right', title: '毛利率（%）', grid: false } },
-        style: dimension === 'none' ? { r: 5 } : { lineWidth: 2 },
+        ...marginMark,
+        type: months || dimension === 'none' ? 'point' : 'line',
+        data: margins,
+        style: months
+          ? { r: 4.5, fill: '#262626', stroke: token.colorBgContainer, lineWidth: 1.5 }
+          : dimension === 'none'
+            ? { r: 5 }
+            : { lineWidth: 2 },
       },
     ],
     interaction: {
@@ -272,7 +326,7 @@ export function RevenueOverviewChart({
             key={key}
             rows={values}
             onSelect={onSelect}
-            dimension={dimension}
+            dimension={dimension ?? (trend ? 'period' : undefined)}
             periodLabel={periodLabel}
           />
         ))}

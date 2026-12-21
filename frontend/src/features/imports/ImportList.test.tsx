@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { ImportList } from './ImportList';
-import { renderApp, setDateField } from '../../test/render';
+import { renderApp, setDateField, testUser } from '../../test/render';
 const server = setupServer(
   http.get('http://localhost:3000/api/imports', ({ request }) =>
     HttpResponse.json({
@@ -42,8 +42,16 @@ afterAll(() => server.close());
 it('queries the server only after applying an import period filter', async () => {
   renderApp(<ImportList />);
   expect(await screen.findByText('synthetic-all.xlsx')).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: '查看审计' })).not.toBeInTheDocument();
   await setDateField('期间', '2025-12');
   expect(screen.getByText('synthetic-all.xlsx')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: '查询批次' }));
   expect(await screen.findByText('synthetic-2025.xlsx')).toBeInTheDocument();
+});
+it('offers reviewers an audit link scoped to the selected batch', async () => {
+  renderApp(<ImportList />, { ...testUser, roles: ['REVIEWER'] });
+  expect(await screen.findByRole('link', { name: '查看审计' })).toHaveAttribute(
+    'href',
+    '/audit?importId=batch-test',
+  );
 });

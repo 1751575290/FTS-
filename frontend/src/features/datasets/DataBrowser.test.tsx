@@ -22,6 +22,95 @@ afterEach(() => {
   clearCsrf();
 });
 afterAll(() => server.close());
+it.each([{ versionIds: ['displayed-version'] }, { versionIds: [] }])(
+  'pins the displayed version selection (%j) when exporting live rows',
+  async ({ versionIds }) => {
+    let exported: unknown;
+    server.use(
+      http.post('*/api/datasets/expense/query', () =>
+        HttpResponse.json({
+          items: [],
+          total: 0,
+          page: 1,
+          pageSize: 50,
+          columns: [],
+          totals: {},
+          version: 'fingerprint',
+          versionIds,
+        }),
+      ),
+      http.post('*/api/exports', async ({ request }) => {
+        exported = await request.json();
+        return HttpResponse.json({ id: 'pinned', status: 'READY' });
+      }),
+      http.get('*/api/exports/pinned', () =>
+        HttpResponse.json({ id: 'pinned', status: 'READY', dataset: 'expense', totalRows: 0 }),
+      ),
+    );
+    renderApp(
+      <DataBrowser
+        datasetId="expense"
+        fields={[]}
+        initialQuery={{ companyIds: ['A'], periodFrom: '2025-12' }}
+      />,
+    );
+    const submit = screen.getByRole('button', { name: /导出明细/ });
+    await waitFor(() => expect(submit).toBeEnabled());
+    await userEvent.click(submit);
+    await waitFor(() =>
+      expect(exported).toMatchObject({
+        dataset: 'expense',
+        query: { companyIds: ['A'], periodFrom: '2025-12', versionIds },
+      }),
+    );
+  },
+);
+
+it('keeps source rules and renders signed gross contributions alongside unmodified row amounts', async () => {
+  const revenueSource = { metric: 'grossProfit', ruleVersionIds: ['classification', 'cost-source'] };
+  let applied: unknown;
+  const fields = [{ key: 'amount', label: '报表金额', type: 'decimal' }];
+  server.use(
+    http.post('*/api/datasets/revenue_cost/query', async ({ request }) => {
+      applied = await request.json();
+      return HttpResponse.json({
+        items: [
+          {
+            id: 'c',
+            batchId: 'b',
+            sheet: '数据',
+            row: 4,
+            values: { amount: '180', sourceKind: '营业成本', metricContribution: '-180' },
+          },
+        ],
+        total: 3,
+        page: 1,
+        pageSize: 50,
+        columns: fields,
+        totals: { metricContribution: '120', revenue: '300', cost: '180', grossMargin: '40' },
+        totalsByCurrency: [
+          {
+            kind: 'REPORTING',
+            currency: 'CNY',
+            unit: '元',
+            totals: { metricContribution: '120', revenue: '300', cost: '180', grossMargin: '40' },
+          },
+        ],
+        versionIds: ['data'],
+        version: 'fingerprint',
+      });
+    }),
+  );
+  const query = { companyIds: ['A'], versionIds: ['data'], revenueSource };
+  renderApp(<DataBrowser datasetId="revenue_cost" module="revenue" fields={fields} initialQuery={query} />);
+  await screen.findByText('180.00');
+  expect(applied).toMatchObject(query);
+  expect(screen.getByText('-180.00')).toBeInTheDocument();
+  expect(screen.getByText('营业成本')).toBeInTheDocument();
+  expect(screen.getByRole('columnheader', { name: '毛利贡献' })).toBeInTheDocument();
+  expect(screen.getByText('120.00')).toBeInTheDocument();
+  expect(screen.getByText('毛利率 40.00%')).toBeInTheDocument();
+});
 it('opens investment projects in same-page tabs, distinguishes missing reports from zero and preserves detail scope', async () => {
   const queries: DataQuery[] = [];
   const fields = [

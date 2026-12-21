@@ -93,7 +93,12 @@ export interface AnalyticsResult {
     asOfDate?: string;
     releaseId?: string;
   };
-  readiness: { status: string; reasons: string[]; groupsTruncated: boolean };
+  readiness: {
+    status: string;
+    reasons: string[];
+    groupsTruncated: boolean;
+    missingCoverage?: { companyId: string; dataset: string; period: string }[];
+  };
   metrics: {
     key: string;
     label: string;
@@ -102,6 +107,7 @@ export interface AnalyticsResult {
     unit: string | null;
     status: string;
     definition: string;
+    dimensionNotice?: string;
     sourceDatasets: string[];
     reasons: string[];
     groups: { currency: string | null; unit: string | null; value: string | null; status: string }[];
@@ -119,6 +125,11 @@ export interface AnalyticsResult {
     asOfDate?: string;
   }[];
   ruleVersions: { companyId: string; ruleKey: string; versionId: string; version: number }[];
+  cardProjects?: {
+    status: string;
+    count: number;
+    rows: (AnalysisRecord & { profit: string | null; costPresent: boolean })[];
+  };
   metricScope?: AnalyticsResult['scope'];
   metricSourceVersions?: AnalyticsResult['sourceVersions'];
   metricRuleVersions?: AnalyticsResult['ruleVersions'];

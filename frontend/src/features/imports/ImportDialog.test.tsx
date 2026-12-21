@@ -47,6 +47,32 @@ const server = setupServer(
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
+it('requests server-side activation before closing the upload dialog during validation', async () => {
+  let autoApply: FormDataEntryValue | null = null;
+  const pending = { ...batch, status: 'VALIDATING', canApply: false, stage: 'VALIDATING', progress: 80 };
+  server.use(
+    http.post('*/api/imports', async ({ request }) => {
+      autoApply = (await request.formData()).get('autoApplyNew');
+      return HttpResponse.json(pending, { status: 202 });
+    }),
+    http.get('*/api/imports/batch-inline', () => HttpResponse.json(pending)),
+  );
+  renderApp(<ModuleImportActions module="expense" dataset="expense" />);
+  await userEvent.click(await screen.findByRole('button', { name: '导入数据' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  await dialog.findByRole('link', { name: '下载模板与示例' });
+  await userEvent.upload(
+    dialog.getByLabelText('选择 Excel 文件'),
+    new File(['synthetic'], 'synthetic.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    }),
+  );
+  await userEvent.click(dialog.getByRole('button', { name: '上传并导入' }));
+  await dialog.findByText('synthetic.xlsx');
+  await userEvent.click(dialog.getByRole('button', { name: '关闭导入导出' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(autoApply).toBe('true');
+});
 it('uploads, reviews and explicitly applies a batch in a dialog without leaving the current feature, and revises in place', async () => {
   let applied = false;
   let revision: FormData | undefined;

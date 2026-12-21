@@ -19,6 +19,7 @@ export interface BrowserState {
   linkedFilters?: Filter[];
   releaseId?: string;
   versionIds?: string[];
+  revenueSource?: DataQuery['revenueSource'];
 }
 export const emptyFilters: FilterDraft = {
   companyIds: [],
@@ -37,6 +38,7 @@ export function buildQuery(state: BrowserState): DataQuery {
     ...(applied.currency && { currency: applied.currency }),
     ...(state.releaseId && { releaseId: state.releaseId }),
     ...(state.versionIds !== undefined && { versionIds: state.versionIds }),
+    ...(state.revenueSource && { revenueSource: state.revenueSource }),
     filters: [
       ...(state.linkedFilters || []),
       ...(applied.search && applied.searchField
@@ -81,6 +83,7 @@ export function stateFromQuery(query: Partial<DataQuery>, columns: string[] = []
     linkedFilters: query.filters || [],
     releaseId: query.releaseId,
     versionIds: query.versionIds,
+    revenueSource: query.revenueSource,
   };
 }
 function reconcileSearch(state: BrowserState, fields: Field[]): BrowserState {

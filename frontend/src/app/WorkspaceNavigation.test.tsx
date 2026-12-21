@@ -50,5 +50,7 @@ it('shows the current view and tax topic in an actionable breadcrumb', async () 
   expect(within(breadcrumb).getByText('数据明细')).toBeInTheDocument();
   expect(within(breadcrumb).getByText('税负监控')).toBeInTheDocument();
   await userEvent.click(within(breadcrumb).getByRole('link', { name: '税务管理' }));
-  expect(screen.getByLabelText('页面地址').textContent).toBe('/tax');
+  expect(screen.getByLabelText('页面地址').textContent).toBe(
+    '/tax?tab=data&section=burden&report=advertising',
+  );
 });

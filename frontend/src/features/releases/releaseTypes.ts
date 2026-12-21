@@ -10,7 +10,7 @@ export interface Release {
   companyId: string;
   period: string;
   note: string;
-  manifest: unknown;
+  manifest: { partitions: ReleasePartition[] };
   ruleVersions: unknown;
   publishedBy: string;
   publishedAt: string;
