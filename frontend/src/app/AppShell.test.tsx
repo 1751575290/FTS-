@@ -174,7 +174,7 @@ it.each([
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     }),
   );
-  expect(dialog.getByRole('button', { name: '上传并校验' })).toBeEnabled();
+  expect(dialog.getByRole('button', { name: '上传并导入' })).toBeEnabled();
   expect(screen.getByLabelText('模板库路径')).toHaveTextContent('/templates');
   await userEvent.click(dialog.getByRole('button', { name: '关闭导入导出' }));
   expect(screen.getByRole('button', { name: '使用此模板' })).toBeInTheDocument();
