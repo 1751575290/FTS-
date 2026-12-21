@@ -15,7 +15,14 @@ vi.mock('@ant-design/plots', async () => {
 });
 
 const user = { ...testUser, roles: ['VIEWER'], modules: ['tax'] };
-const server = setupServer(http.get('*/api/auth/me', () => HttpResponse.json(user)));
+const server = setupServer(
+  http.get('*/api/auth/me', () => HttpResponse.json(user)),
+  http.get('*/api/auth/csrf', () => HttpResponse.json({ token: 'test', headerName: 'X-CSRF-TOKEN' })),
+  http.post('*/api/datasets/tax_observation/query', () => HttpResponse.json({ items: [] })),
+  http.post('*/api/tax/tax_observation/query', () =>
+    HttpResponse.json({ items: [], total: 0, chartRows: [], versionIds: [] }),
+  ),
+);
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterAll(() => server.close());
 

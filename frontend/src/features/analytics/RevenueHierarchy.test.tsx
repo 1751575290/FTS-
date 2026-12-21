@@ -32,6 +32,7 @@ const server = setupServer(
       dimension: '合成游戏',
       dimensionKey: '["20018"]',
       projectGroup: '20018',
+      projectChildCount: 2,
       dimensionFilters: [{ field: 'projectGroup', operator: 'eq', value: '20018' }],
       value: '100.00',
       currency: 'CNY',
@@ -40,6 +41,16 @@ const server = setupServer(
       status: 'READY',
       comparison: { status: 'READY', value: '80.00', change: '20.00', changeRate: '25.00' },
     }));
+    const parents = [
+      ...rows,
+      ...rows.map((row) => ({
+        ...row,
+        dimension: '单地区游戏',
+        dimensionKey: '["30018"]',
+        projectGroup: '30018',
+        projectChildCount: 1,
+      })),
+    ];
     return HttpResponse.json({
       version: JSON.stringify(q),
       scope: { companyIds: ['C001'], periodFrom: '2025-12', periodTo: '2025-12' },
@@ -56,8 +67,8 @@ const server = setupServer(
         definition: '合成测试',
       })),
       series: rows,
-      table: rows,
-      breakdowns: rows,
+      table: parents,
+      breakdowns: parents,
       sourceVersions: [{ dataset: 'revenue_cost', companyId: 'C001', partitionId: 'p', versionId: 'fixed' }],
       ruleVersions: [],
       comparisonSourceVersions: [
@@ -122,6 +133,10 @@ it.each(['营业收入', '营业成本', '毛利', '毛利率'])(
     await userEvent.click(screen.getByRole('button', { name: `按${name}查看图表` }));
     await waitForAnalysisReady();
     const expand = screen.getByRole('button', { name: '展开合成游戏' });
+    expect(screen.queryByRole('button', { name: '展开单地区游戏' })).toBeNull();
+    expect(expand).toHaveTextContent('2');
+    const scroller = expand.closest('.analysis-chart-group')!;
+    scroller.scrollTop = 720;
     expect(expand).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('combobox', { name: '展开项目地区' })).not.toBeInTheDocument();
     await userEvent.click(expand);
@@ -144,6 +159,9 @@ it.each(['营业收入', '营业成本', '毛利', '毛利率'])(
       filters: expect.arrayContaining([{ field: 'projectCode', operator: 'eq', value: '2001804' }]),
     });
     const collapse = screen.getByRole('button', { name: '收起合成游戏' });
+    expect(collapse).toHaveTextContent('2');
+    expect(collapse.closest('.analysis-chart-group')).toBe(scroller);
+    expect(scroller.scrollTop).toBe(720);
     expect(collapse).toHaveAttribute('aria-expanded', 'true');
     collapse.focus();
     await userEvent.keyboard('{Enter}');
@@ -156,7 +174,10 @@ it.each(['营业收入', '营业成本', '毛利', '毛利率'])(
         comparison: 'previous-year',
       }),
     );
-    expect(screen.getByRole('button', { name: '展开合成游戏' })).toHaveAttribute('aria-expanded', 'false');
+    const collapsed = await screen.findByRole('button', { name: '展开合成游戏' });
+    expect(collapsed).toHaveAttribute('aria-expanded', 'false');
+    expect(collapsed.closest('.analysis-chart-group')).toBe(scroller);
+    expect(scroller.scrollTop).toBe(720);
     vi.restoreAllMocks();
   },
 );
@@ -187,6 +208,9 @@ it.each(['营业收入', '营业成本', '毛利', '毛利率'])(
     if (name === '毛利' || name === '毛利率')
       expect(await screen.findByRole('heading', { name: '项目毛利率环比变动' })).toBeInTheDocument();
     await userEvent.click(screen.getByText('等价表格'));
+    expect(within(screen.getByRole('table', { name: '分析等价表格' })).getByText('单地区游戏')).toBeVisible();
+    expect(screen.queryByRole('button', { name: '展开单地区游戏' })).toBeNull();
+    expect(screen.getByRole('button', { name: '展开合成游戏' })).toHaveTextContent('2');
     await userEvent.click(screen.getByRole('button', { name: '展开合成游戏' }));
     await waitFor(() => expect(queries.at(-1)?.expandedProjects).toEqual(['20018']));
     const child = await screen.findByText('合成游戏韩国 / 韩国');
@@ -263,6 +287,36 @@ it('clears either comparison and keeps it cleared through metric changes, applyi
       name: '上年同期',
     }),
   ).not.toBeInTheDocument();
+});
+it('drops stale single-child and absent projects from the expansion limit and next request', async () => {
+  renderApp(
+    <AnalyticsWorkspace
+      module="revenue"
+      datasets={datasets}
+      onDrilldown={vi.fn()}
+      initialState={{
+        applied: {
+          companyIds: ['C001'],
+          filters: [],
+          sort: [],
+          page: 1,
+          pageSize: 50,
+          metricIds: keys,
+          dimension: 'projectName',
+          comparison: 'previous-year',
+          expandedProjects: Array.from({ length: 20 }, (_, i) => String(30018 + i)),
+        },
+        activeMetric: 'revenue',
+        mode: 'table',
+        chartMode: 'breakdown',
+      }}
+    />,
+  );
+  await waitForAnalysisReady();
+  const expand = screen.getByRole('button', { name: '展开合成游戏' });
+  expect(expand).toBeEnabled();
+  await userEvent.click(expand);
+  await waitFor(() => expect(queries.at(-1)?.expandedProjects).toEqual(['20018']));
 });
 it('does not leak expansion into a pending non-project dimension', async () => {
   renderApp(<AnalyticsWorkspace module="revenue" datasets={datasets} onDrilldown={vi.fn()} />);

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Drawer, Input, Menu, Select, Table, Tabs, Tag } from 'antd';
+import { Collapse, Button, Drawer, Input, Menu, Select, Table, Tabs, Tag } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { NavLink, useNavigate } from 'react-router-dom';
@@ -206,9 +206,68 @@ export function MasterPage({ type = 'companies' }: { type?: string }) {
         </aside>
         <section className="surface">
           <div className="surface-heading">
-            <h2>{masterTypes[type] || type}</h2>
+            <div>
+              <h2>{masterTypes[type] || type}</h2>
+              <span className="muted small">
+                {(
+                  {
+                    accounts: '按上级编码展开科目层级，逐级核对四级科目',
+                    counterparties: '客户与客商按公司、唯一编码维护，同名记录须核准映射',
+                    companies: '财务组织按公司主体维护，部门在所属公司下管理',
+                    projects: '项目编码与原表名称的对应关系在「映射与核准别名」维护',
+                    mappings: '项目、客商与财务组织按明确编码核准，保留映射版本',
+                    rules: '合并范围、内部交易抵销与调整凭据待确认，暂不自动抵销',
+                  } as Record<string, string>
+                )[type] || ''}
+              </span>
+            </div>
             <span className="section-note">有效版本 · 当前授权范围</span>
           </div>
+          {type === 'rules' && (
+            <Collapse
+              ghost
+              items={[
+                {
+                  key: 'consolidation',
+                  label: '合并与抵销规则 · 待核准',
+                  children: (
+                    <Table
+                      size="small"
+                      pagination={false}
+                      rowKey="name"
+                      dataSource={[
+                        {
+                          name: '合并范围',
+                          basis: '合并主体清单、持股关系及生效期间',
+                          check: '核对缺报、重复和范围变动',
+                        },
+                        {
+                          name: '内部收入与成本',
+                          basis: '交易双方、期间、币种与关联凭据',
+                          check: '比对双方金额，差异留待复核',
+                        },
+                        {
+                          name: '内部往来',
+                          basis: '应收应付科目与对方主体编码',
+                          check: '核对双方余额与未匹配项',
+                        },
+                        {
+                          name: '调整分录',
+                          basis: '调整凭据、规则版本和审批记录',
+                          check: '规则确认前不生成分录',
+                        },
+                      ]}
+                      columns={[
+                        { title: '规则', dataIndex: 'name' },
+                        { title: '核对依据', dataIndex: 'basis' },
+                        { title: '处理方式', dataIndex: 'check' },
+                      ]}
+                    />
+                  ),
+                },
+              ]}
+            />
+          )}
           {type === 'accounts' ? (
             <div>
               <Tabs

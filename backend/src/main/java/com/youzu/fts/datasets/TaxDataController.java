@@ -16,7 +16,9 @@ public class TaxDataController {
     private final QueryService queries;
     private final QueryScope scopes;
     private final AccessPolicy access;
-    public TaxDataController(QueryService queries,QueryScope scopes,AccessPolicy access) {
+    private final TaxSummary summary;
+    public TaxDataController(QueryService queries,QueryScope scopes,AccessPolicy access,TaxSummary summary) {
+        this.summary=summary;
         this.queries=queries;this.scopes=scopes;this.access=access;
     }
     @PostMapping("/{dataset}/query")
@@ -38,6 +40,7 @@ public class TaxDataController {
                 chartRows.addAll((List<?>)queries.queryAs(owner,dataset,all,versions).get("items"));
             }
         }
+        if(dataset.equals("tax_observation")) summary.append(result,selection,query);
         result.put("chartRows",chartRows);
         result.put("chartTruncated",truncated);
         result.put("versionIds",versions);

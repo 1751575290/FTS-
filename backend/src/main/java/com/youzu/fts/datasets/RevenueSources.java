@@ -65,7 +65,7 @@ final class RevenueSources {
             }
         }
         var entries=new ArrayList<Entry>();
-        for(var company:scope.companyIds()) {
+        for(var company:scope.partitionCompanies()) {
             var byKey=companies.getOrDefault(company,Map.of());
             var classification=byKey.get(CLASSIFICATION);
             requireValid(classification);

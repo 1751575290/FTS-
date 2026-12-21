@@ -38,7 +38,7 @@ public class RevenueAnalytics {
         var revenueSelections=new ArrayList<CompanyClassification>();var costSelections=new ArrayList<CompanyClassification>();
         if(!context.filtersFit("revenue_cost")) {
             revenue.reasons.add("当前筛选字段不能映射到收入分母，需调整到共同统计范围");cost.reasons.addAll(revenue.reasons);
-        } else for(String company:context.companies) {
+        } else for(String company:classificationCompanies(context,includeCost)) {
             var rule=context.rule(company,"revenue-classification");
             var revenues=context.rules.textList(rule,"revenueCategories");var costs=context.rules.textList(rule,"costCategories");
             if(rule==null || !rule.active() || !context.rules.configurationIssues("revenue-classification",rule.configuration()).isEmpty()) {
@@ -58,6 +58,10 @@ public class RevenueAnalytics {
         }
         if(context.filtersFit("revenue_cost")) {
             String dimension=context.dimensionFor("revenue_cost",null);
+            if("projectGroup".equals(dimension)) {
+                context.projectIncomeRules=revenueSelections;
+                context.projectCostRules=costSelections;
+            }
             revenue.add(context.classified("revenue_cost","amount",dimension,revenueSelections),1);
             if(includeCost) cost.add(context.classified("revenue_cost","amount",dimension,costSelections),1);
         }
@@ -71,5 +75,11 @@ public class RevenueAnalytics {
         var margin=MetricResult.derive("grossMargin","毛利率","毛利÷营业收入×100%；营业收入为零时未定义。",profit,revenue,true);
         if(context.truncated) { profit.suppressDerivedCharts();margin.suppressDerivedCharts(); }
         return List.of(revenue,cost,profit,margin);
+    }
+
+    private List<String> classificationCompanies(AnalyticsContext context,boolean includeCost) {
+        // An expense ratio must retain the numerator's company scope even when income is absent.
+        if(!includeCost) return context.companies;
+        return context.reader.validate(context.owner,"revenue_cost",context.query).partitionCompanies();
     }
 }

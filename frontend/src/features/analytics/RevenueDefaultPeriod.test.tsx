@@ -37,6 +37,8 @@ const server = setupServer(
     );
     return HttpResponse.json({
       version: 'annual',
+      comparisonNotice:
+        !latest && query.comparison === 'previous-year' ? '缺少 2024-01～2024-12 基期数据' : undefined,
       cardProjects: {
         status: 'READY',
         rows: [
@@ -131,7 +133,14 @@ it('defaults to latest-month cards and yearly chart, then synchronizes on apply 
   expect(within(card()).getByText('+50.00%')).toBeInTheDocument();
   expect(within(card()).getByText('+10.00 元')).toBeInTheDocument();
   expect(within(card()).getByText('缺少 2024-12 基期数据')).toBeInTheDocument();
-  expect(within(card()).getByText('2025年12月')).toBeInTheDocument();
+  const expectTitles = (period: string) => {
+    for (const name of ['营业收入', '营业成本', '毛利', '毛利率']) {
+      const button = screen.getByRole('button', { name: `按${name}查看图表` });
+      expect(within(button).getByText(name)).toBeVisible();
+      expect(within(button).getByText(period)).toBeVisible();
+    }
+  };
+  expectTitles('2025年12月');
   expect(screen.getByRole('heading', { name: /2025年度收入／成本与毛利率/ })).toBeInTheDocument();
   await userEvent.click(
     within(card().closest('.revenue-metric-card')!).getByRole('button', { name: '收入成本来源' }),
@@ -148,6 +157,11 @@ it('defaults to latest-month cards and yearly chart, then synchronizes on apply 
   await setDateField('分析结束期间', '2025-12');
   await userEvent.click(screen.getByRole('button', { name: '应用分析条件' }));
   await waitFor(() => expect(within(card()).getByText('450.00')).toBeInTheDocument());
+  expectTitles('2025年度');
+  expect(within(card()).queryByText('环比')).toBeNull();
+  expect(screen.queryByRole('button', { name: '上月同期' })).toBeNull();
+  expect(screen.getByRole('button', { name: '上年同期' })).toBeVisible();
+  expect(screen.getByText(/缺少 2024-01～2024-12 基期数据，本次仅展示本期数据/)).toBeVisible();
   expect(queries.at(-1)).toMatchObject({
     periodMode: 'selected',
     periodFrom: '2025-01',
@@ -162,6 +176,7 @@ it('defaults to latest-month cards and yearly chart, then synchronizes on apply 
   });
   await userEvent.click(screen.getByRole('button', { name: /重\s*置/ }));
   await waitFor(() => expect(within(card()).getByText('150.00')).toBeInTheDocument());
+  expectTitles('2025年12月');
   expect(screen.getByRole('heading', { name: /2025年度收入／成本与毛利率/ })).toBeInTheDocument();
 });
 

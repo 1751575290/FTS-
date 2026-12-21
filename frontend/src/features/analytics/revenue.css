@@ -119,6 +119,7 @@ body:has(.revenue-analysis-workspace) {
   color: var(--text);
 }
 .revenue-analysis-workspace .revenue-metric-select .metric-label {
+  width: 100%;
   font-size: 13px;
   font-weight: 550;
   line-height: 20px;
@@ -129,6 +130,14 @@ body:has(.revenue-analysis-workspace) {
   align-items: center;
   flex-wrap: wrap;
   margin: 0;
+}
+.revenue-metric-select .revenue-card-period {
+  margin-inline-start: auto;
+  color: #667085;
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .revenue-metric-select .metric-label::before {
   content: '';

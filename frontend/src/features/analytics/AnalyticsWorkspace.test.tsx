@@ -591,7 +591,7 @@ it('selects a card to change chart/table metric while retaining exact values, bo
       }));
       return HttpResponse.json({
         version: 'cards-fixed',
-        scope: { companyIds: ['C001'] },
+        scope: { companyIds: ['C001'], periodFrom: '2025-12', periodTo: '2025-12' },
         readiness: { status: 'READY', reasons: [], groupsTruncated: false },
         metrics: metrics.map(([key, value]) => ({
           key,

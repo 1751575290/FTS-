@@ -346,9 +346,10 @@ it.each(['session', 'restored', 'dropdown'])(
     await waitFor(() =>
       expect(queries.at(-1)).toMatchObject({
         dimension: 'projectName',
-        comparison: entry === 'restored' ? 'previous-period' : 'previous-year',
+        comparison: 'previous-year',
       }),
     );
+    expect(screen.queryByRole('button', { name: '上月同期' })).toBeNull();
   },
 );
 it('offers inline loss thresholds and retains annual margin change visuals from the profit card', async () => {

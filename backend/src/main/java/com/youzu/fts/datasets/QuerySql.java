@@ -23,7 +23,17 @@ final class QuerySql {
         Map.entry("departmentName","department_name"),Map.entry("fundId","fund_id"),
         Map.entry("category","category"),Map.entry("amount","amount"),
         Map.entry("originalAmount","original_amount"),Map.entry("fxRate","fx_rate"),Map.entry("unit","unit"));
+    static boolean expenseLevel(DatasetCatalog.Definition definition,String key) {
+        return definition.id().equals("expense") && (ExpenseDepartments.LEVELS.containsKey(key) || java.util.Set.of("expenseAccountLevel2","expenseAccountLevel3").contains(key));
+    }
     static String expression(DatasetCatalog.Definition definition,String key) {
+        if(expenseLevel(definition,key)) {
+            var depth=ExpenseDepartments.LEVELS.get(key);
+            if(depth!=null)return "NULLIF(array_to_string((string_to_array(d.department_name,'-'))[1: "+depth+"],'-'),'')";
+            int position=key.equals("expenseAccountLevel2")?3:4;
+            // The approved source path is code\first\second\third. Malformed paths stay unknown.
+            return "CASE WHEN split_part(d.account_name,chr(92),1)=d.account_code THEN NULLIF(split_part(d.account_name,chr(92),"+position+"),'') END";
+        }
         if(definition.id().equals("revenue_cost") && key.equals("projectGroup")) return "LEFT(NULLIF(BTRIM(d.project_id),''),5)";
         if(definition.id().equals("revenue_cost") && key.equals("projectCode")) return "NULLIF(BTRIM(d.project_id),'')";
         var field=definition.field(key);
@@ -55,7 +65,7 @@ final class QuerySql {
             var filter=query.filters().get(index);
             if(filter==null || filter.field()==null || filter.operator()==null) invalid("筛选条件不完整");
             String expression=expression(definition,filter.field()); String parameter="filter"+index;
-            String type=definition.id().equals("revenue_cost") && java.util.Set.of("projectGroup","projectCode").contains(filter.field())?"string":definition.field(filter.field()).path("type").asText();
+            String type=expenseLevel(definition,filter.field()) || definition.id().equals("revenue_cost") && java.util.Set.of("projectGroup","projectCode").contains(filter.field())?"string":definition.field(filter.field()).path("type").asText();
             switch(filter.operator()) {
                 case "eq" -> {
                     if(filter.value()==null) predicates.add(expression+" IS NULL");

@@ -27,7 +27,8 @@ it('shows directional changes and rounds percentages while retaining exact amoun
   });
   const data: AnalyticsResult = {
     version: 'synthetic',
-    scope: { companyIds: [] },
+    companyCoverageNotice: '环比公司覆盖不同，按各月实际金额计算',
+    scope: { companyIds: [], periodFrom: '2025-12', periodTo: '2025-12' },
     readiness: { status: 'READY', reasons: [], groupsTruncated: false },
     metrics: [
       metric('revenue', '9007199254740993.01', '159.1742'),
@@ -57,6 +58,7 @@ it('shows directional changes and rounds percentages while retaining exact amoun
     ),
   ).toBeVisible();
   expect(screen.getByText('+159.17%')).toBeVisible();
+  expect(screen.getByText('环比公司覆盖不同，按各月实际金额计算')).toBeVisible();
   expect(screen.getByText('-5.13%')).toBeVisible();
   expect(screen.getByText('-2.50 元')).toBeVisible();
   expect(screen.getByText('+7.25 元')).toBeVisible();

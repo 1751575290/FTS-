@@ -1,4 +1,5 @@
 import { Alert, Button, Modal, Select, Space, Tabs, Tag } from 'antd';
+import { SubjectPreview } from './SubjectPreview';
 import { FileSearchOutlined } from '@ant-design/icons';
 import { useState } from 'react';
 import { PageHeader } from '../../components/States';
@@ -43,6 +44,55 @@ export function PrototypePage({ module }: { module: string }) {
       ? ['风险识别', '人工复核', '处理跟踪', '闭环归档']
       : ['范围与模板', '口径与依据', '测算与复核', '审核与归档'];
   const definition = definitions[module];
+  if (['consolidation', 'entities', 'impairment'].includes(module))
+    return (
+      <>
+        <PageHeader
+          eyebrow="SUBJECT WORKSPACE"
+          title={definition.title}
+          extra={<Tag color="warning">演示数据 · 不参与正式报表</Tag>}
+        />
+        <SubjectPreview key={module} module={module} />
+        <details className="surface surface-body" style={{ marginTop: 14 }}>
+          <summary style={{ cursor: 'pointer' }}>业务流程与接入要求</summary>
+          <p>{definition.description}</p>
+          <Space wrap>
+            {stages.map((label, i) => (
+              <Button
+                key={label}
+                aria-label={'预览' + label}
+                onClick={() => setStage(i)}
+                type={stage === i ? 'primary' : 'default'}
+              >
+                {label}
+              </Button>
+            ))}
+          </Space>
+          <h3>{stages[stage]}流程预览</h3>
+          <p>
+            {
+              [
+                '按公司和期间核对报表清单，标记缺报与重复。',
+                '确认科目映射、计量单位和规则版本。',
+                '逐项核对金额与来源，记录差异原因。',
+                '保留审批结论和版本记录，演示数据不发布。',
+              ][stage]
+            }
+          </p>
+          <Button onClick={() => setRequirements(true)}>查看本步骤输入要求</Button>
+          <Modal
+            title="输入模板与规则要求"
+            open={requirements}
+            onCancel={() => setRequirements(false)}
+            footer={null}
+          >
+            {definition.inputs.map((t) => (
+              <p key={t}>{t}</p>
+            ))}
+          </Modal>
+        </details>
+      </>
+    );
   return (
     <>
       <PageHeader
@@ -60,7 +110,7 @@ export function PrototypePage({ module }: { module: string }) {
         type="warning"
         showIcon
         title="当前状态：待业务模板与规则确认"
-        description="本页展示交互结构，不包含财务结果或模拟金额。"
+        description="正式报表尚未接入，演示内容不会参与计算或发布。"
       />
       {
         <>
@@ -84,6 +134,9 @@ export function PrototypePage({ module }: { module: string }) {
               <Button disabled>待数据接入</Button>
             </div>
           </section>
+          {['consolidation', 'entities', 'impairment'].includes(module) && (
+            <SubjectPreview key={module} module={module} />
+          )}
           <section className="surface" style={{ marginTop: 18 }}>
             <div className="surface-heading">
               <h2>业务流程预览</h2>
@@ -139,33 +192,35 @@ export function PrototypePage({ module }: { module: string }) {
               </div>
             ))}
           </Modal>
-          <Tabs
-            style={{ marginTop: 18 }}
-            items={[
-              {
-                key: 'overview',
-                label: '仪表盘',
-                children: (
-                  <section className="surface prototype-content">
-                    <FileSearchOutlined />
-                    <h2>尚未形成可用的分析数据</h2>
-                    <p>{definition.description}</p>
-                  </section>
-                ),
-              },
-              {
-                key: 'data',
-                label: '数据明细',
-                children: (
-                  <section className="surface prototype-content">
-                    <FileSearchOutlined />
-                    <h2>明细模板待提供</h2>
-                    <p>确认字段、分区与来源后，通过固定版本模板接入。</p>
-                  </section>
-                ),
-              },
-            ]}
-          />
+          {module === 'risk' && (
+            <Tabs
+              style={{ marginTop: 18 }}
+              items={[
+                {
+                  key: 'overview',
+                  label: '仪表盘',
+                  children: (
+                    <section className="surface prototype-content">
+                      <FileSearchOutlined />
+                      <h2>尚未形成可用的分析数据</h2>
+                      <p>{definition.description}</p>
+                    </section>
+                  ),
+                },
+                {
+                  key: 'data',
+                  label: '数据明细',
+                  children: (
+                    <section className="surface prototype-content">
+                      <FileSearchOutlined />
+                      <h2>明细模板待提供</h2>
+                      <p>确认字段、分区与来源后，通过固定版本模板接入。</p>
+                    </section>
+                  ),
+                },
+              ]}
+            />
+          )}
         </>
       }
       <section className="surface" style={{ marginTop: 18 }}>

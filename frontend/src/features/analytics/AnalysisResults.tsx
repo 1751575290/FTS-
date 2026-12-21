@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Button, Checkbox, Radio, Select, Space, Table, Tag } from 'antd';
-import { MinusOutlined, PlusOutlined } from '@ant-design/icons';
+import { canExpandProject, ProjectToggle } from './ProjectToggle';
 import { RevenueComposition } from './RevenueComposition';
 import type { DataQuery, Dataset } from '../../api/types';
 import { EmptyState } from '../../components/States';
@@ -14,7 +14,7 @@ import { projectLossMarker } from './projectLoss';
 import { CostStructureAnalysis } from './CostStructureAnalysis';
 import { RevenueMarginAnalysis } from './RevenueMarginAnalysis';
 import { revenueDimensions } from './revenueDimensions';
-import { revenuePeriodLabel } from './revenuePeriodLabel';
+import { isSingleMonth, revenuePeriodLabel } from './revenuePeriodLabel';
 import {
   metricNames,
   breakdownMetricNames,
@@ -103,7 +103,9 @@ export function AnalysisResults({
   const tableRows = ((chartMode === 'trend' ? data?.series : data?.table) || []).filter((row) =>
     selectedMetrics.includes(row.metric),
   );
-  const expanded = applied.expandedProjects || [];
+  const expanded = (applied.expandedProjects || []).filter((code) =>
+    tableRows.some((row) => row.projectGroup === code && canExpandProject(row)),
+  );
   const hierarchical = module === 'revenue' && applied.dimension === 'projectName';
   const rowKey = (row: AnalysisRecord) =>
     JSON.stringify([row.metric, row.dimensionKey ?? row.dimension, row.currency, row.unit, row.sourceUnit]);
@@ -117,7 +119,7 @@ export function AnalysisResults({
     );
   const compositionRows = parentRows.flatMap((row) =>
     hierarchical &&
-    row.projectGroup &&
+    canExpandProject(row) &&
     expanded.includes(row.projectGroup) &&
     !data?.projectChildrenTruncated &&
     childrenFor(row).length
@@ -127,7 +129,7 @@ export function AnalysisResults({
   const chartRows =
     hierarchical && amountBar
       ? parentRows.flatMap((row) =>
-          row.projectGroup && expanded.includes(row.projectGroup) && !data?.projectChildrenTruncated
+          canExpandProject(row) && expanded.includes(row.projectGroup) && !data?.projectChildrenTruncated
             ? [row, ...childrenFor(row)]
             : [row],
         )
@@ -135,7 +137,7 @@ export function AnalysisResults({
   const treeRows = tableRows.map((row) => ({
     ...row,
     ...(hierarchical &&
-      row.projectGroup &&
+      canExpandProject(row) &&
       expanded.includes(row.projectGroup) && { children: childrenFor(row) }),
   }));
   const toggleProject = (row: AnalysisRecord) =>
@@ -205,7 +207,9 @@ export function AnalysisResults({
             <Space.Compact role="group" aria-label="同期比较">
               {[
                 { label: '上年同期', value: 'previous-year' },
-                { label: '上月同期', value: 'previous-period' },
+                ...(isSingleMonth(data?.scope ?? applied)
+                  ? [{ label: '上月同期', value: 'previous-period' }]
+                  : []),
               ].map(({ label, value }) => (
                 <Button
                   key={value}
@@ -268,6 +272,9 @@ export function AnalysisResults({
         />
       )}
       {module === 'revenue' && data && !!data.readiness.reasons.length && <RevenueCoverage data={data} />}
+      {module === 'revenue' && data?.comparisonNotice && applied.comparison !== 'none' && (
+        <Alert type="info" showIcon title={`${data.comparisonNotice}，本次仅展示本期数据。`} />
+      )}
       {chartMode === 'breakdown' &&
         data?.metrics
           .filter((m) => selectedMetrics.includes(m.key) && m.dimensionNotice)
@@ -310,7 +317,7 @@ export function AnalysisResults({
             names={resultNames}
             trend={chartMode === 'trend' && !amountBar}
             horizontal={amountBar || (module === 'revenue' && applied.dimension !== 'period')}
-            compare={module === 'revenue' && applied.comparison !== 'none'}
+            compare={module === 'revenue' && applied.comparison !== 'none' && !data?.comparisonNotice}
             comparisonLabel={applied.comparison === 'previous-year' ? '上年同期' : '上月同期'}
             showValues={module === 'revenue' && showValues}
             lossMarker={lossMarker}
@@ -343,19 +350,11 @@ export function AnalysisResults({
               hierarchical
                 ? {
                     expandedRowKeys: tableRows
-                      .filter((row) => row.projectGroup && expanded.includes(row.projectGroup))
+                      .filter((row) => canExpandProject(row) && expanded.includes(row.projectGroup))
                       .map(rowKey),
-                    expandIcon: ({ record }) =>
-                      record.projectGroup && !record.projectId ? (
-                        <Button
-                          type="text"
-                          size="small"
-                          aria-label={`${expanded.includes(record.projectGroup) ? '收起' : '展开'}${record.dimension}`}
-                          icon={expanded.includes(record.projectGroup) ? <MinusOutlined /> : <PlusOutlined />}
-                          disabled={!expanded.includes(record.projectGroup) && expanded.length >= 20}
-                          onClick={() => toggleProject(record)}
-                        />
-                      ) : null,
+                    expandIcon: ({ record }) => (
+                      <ProjectToggle row={record} expanded={expanded} busy={busy} onToggle={toggleProject} />
+                    ),
                   }
                 : undefined
             }

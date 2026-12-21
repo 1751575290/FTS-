@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
+import { FinancialChart } from '../../components/FinancialChart';
 import { Bar, Column, Pie, type ColumnConfig } from '@ant-design/plots';
 import { Alert, theme } from 'antd';
 import type { DataRow } from '../../api/types';
@@ -36,18 +37,14 @@ function MetricPlot({
     const metric = taxText(row, 'metric');
     const company = taxText(row, 'companyName') || taxText(row, 'companyId');
     const category = taxText(row, 'category');
-    const label = category === company ? company : `${company} · ${category}`;
+    const label =
+      (category === company ? company : `${company} · ${category}`) +
+      (composition ? ' · ' + (report.fields.find((f) => f.key === metric)?.label || metric) : '');
     return {
       id: row.id,
       label,
       metric: report.fields.find((field) => field.key === metric)?.label || metric,
-      value:
-        Number(row.values.value) *
-        (report.key === 'payments' && metric === 'outflow'
-          ? -1
-          : report.key === 'loss' && metric !== 'profit'
-            ? -1
-            : 1),
+      value: Number(row.values.value) * (report.key === 'payments' && metric === 'outflow' ? -1 : 1),
       exact: `${formatDecimal(row.values.value as string)} ${taxText(row, 'currency')} ${taxText(row, 'unit')}`,
     };
   });
@@ -58,6 +55,49 @@ function MetricPlot({
     ).size !== plottable.length
   )
     return <Alert type="info" title="同一公司、分类存在多条源值，请查看明细确认合并规则" />;
+  if (report.key === 'research' && taxText(plottable[0], 'unit') === '%') {
+    const labels = [...new Set(data.map((d) => d.label))];
+    const fields = report.fields.filter((f) => f.format === '百分比');
+    const matrix = fields.map((f) =>
+      labels.map((l) => data.find((d) => d.label === l && d.metric === f.label)),
+    );
+    return (
+      <FinancialChart
+        label="研发人员占比与研发费收入占比"
+        onPoint={(s, i) => {
+          const row = rows.find((r) => r.id === matrix[s]?.[i]?.id);
+          if (row) onSelect(row);
+        }}
+        option={{
+          legend: { type: 'scroll', top: 5 },
+          tooltip: {
+            trigger: 'axis',
+            renderMode: 'richText',
+            valueFormatter: (v: number) => formatDecimal(String(v)) + '%',
+          },
+          grid: { top: 60, left: 74, right: 78, bottom: 70 },
+          xAxis: { type: 'category', data: labels, axisLabel: { width: 110, overflow: 'truncate' } },
+          yAxis: fields.map((f, i) => ({
+            type: 'value',
+            name: i ? '研发费 / 收入' : '研发人员占比',
+            axisLabel: { formatter: '{value}%' },
+            splitLine: { show: i === 0 },
+          })),
+          dataZoom: labels.length > 8 ? [{ type: 'slider', endValue: 7 }] : [],
+          series: fields.map((f, i) => ({
+            name: f.label,
+            type: 'bar',
+            yAxisIndex: i,
+            barMaxWidth: 40,
+            color: i ? '#ed861d' : '#376fc4',
+            data: matrix[i].map((d) =>
+              d ? { value: d.value, itemStyle: d.value < 0 ? { color: '#cf4141' } : undefined } : null,
+            ),
+          })),
+        }}
+      />
+    );
+  }
   const config: ColumnConfig = {
     data,
     xField: 'label',
@@ -103,6 +143,7 @@ function MetricPlot({
   return (
     <div
       role="img"
+      style={horizontal && !composition ? { maxHeight: 520, overflowY: 'auto' } : undefined}
       aria-label={`税务图表 · ${report.label}${composition ? '构成' : '对比'}，精确数值及键盘下钻见下方明细`}
     >
       {composition ? (
@@ -166,7 +207,7 @@ export function TaxCharts({
     if (report.key === 'invoice' && !['used', 'remaining'].includes(metric)) continue;
     if (report.key === 'payments' && metric === 'accrued') continue;
     if (report.key === 'loss' && metric === 'lossByYear') continue;
-    const key = `${taxText(row, 'currency')} · ${taxText(row, 'unit')} · ${taxText(row, 'sourcePeriod')} · ${taxText(row, 'basis')}`;
+    const key = `${taxText(row, 'period')} · ${taxText(row, 'currency')} · ${taxText(row, 'unit')} · ${taxText(row, 'sourcePeriod')} · ${taxText(row, 'basis')}`;
     const group = groups.get(key) || [];
     group.push(row);
     groups.set(key, group);
@@ -188,11 +229,13 @@ export function TaxCharts({
         <Alert type="info" title="部分记录单位或币种未确认，仅保留在明细中，未与其他数据混合绘图" />
       )}
       {[...groups].map(([unit, values]) => {
+        const payable = report.key === 'adjustments';
+        const slices = payable ? values.filter((row) => taxText(row, 'metric') === 'taxPayable') : values;
         const composable =
-          demo &&
-          ['regions', 'tax-types'].includes(report.key) &&
-          values.every((row) => Number(row.values.value) >= 0) &&
-          values.some((row) => Number(row.values.value) > 0);
+          (demo || values.every((row) => !!taxText(row, 'basis'))) &&
+          ['regions', 'tax-types', 'adjustments'].includes(report.key) &&
+          slices.every((row) => Number(row.values.value) >= 0) &&
+          slices.some((row) => Number(row.values.value) > 0);
         // Duplicate source categories cannot be assumed additive; show distinct row identities.
         const unique =
           new Set(
@@ -214,7 +257,7 @@ export function TaxCharts({
               <h2>{report.label}</h2>
               <p className="muted small">{unit}</p>
               <MetricPlot rows={values} report={report} onSelect={onSelect} />
-              {composable && <MetricPlot rows={values} report={report} onSelect={onSelect} composition />}
+              {composable && <MetricPlot rows={slices} report={report} onSelect={onSelect} composition />}
             </section>
           );
         const metrics = [...new Set(values.map((row) => taxText(row, 'metric')))];
@@ -223,7 +266,7 @@ export function TaxCharts({
           page: 1,
           filters: [
             ...scope.query.filters,
-            ...['currency', 'unit', 'sourcePeriod', 'basis'].map((field) => ({
+            ...['period', 'currency', 'unit', 'sourcePeriod', 'basis'].map((field) => ({
               field,
               operator: 'eq' as const,
               value: values[0].values[field] ?? null,
@@ -245,13 +288,37 @@ export function TaxCharts({
             {[false, ...(composable ? [true] : [])].map((composition) => (
               <TaxPanel
                 key={String(composition)}
-                title={`${report.label} · ${composition ? '构成' : '对比'}`}
-                scope={{ ...scope, query }}
-                initial={initial}
-                metrics={metrics.map((value) => ({
-                  value,
-                  label: report.fields.find((field) => field.key === value)?.label || value,
-                }))}
+                title={
+                  composition && payable
+                    ? '应纳税额 · 构成'
+                    : `${report.label} · ${composition ? '构成' : '对比'}`
+                }
+                scope={{
+                  ...scope,
+                  query:
+                    composition && payable
+                      ? {
+                          ...query,
+                          filters: [
+                            ...query.filters,
+                            { field: 'metric', operator: 'eq', value: 'taxPayable' },
+                          ],
+                        }
+                      : query,
+                }}
+                initial={
+                  composition && payable
+                    ? { ...initial, items: slices, chartRows: slices, total: slices.length }
+                    : initial
+                }
+                metrics={
+                  composition && payable
+                    ? []
+                    : metrics.map((value) => ({
+                        value,
+                        label: report.fields.find((field) => field.key === value)?.label || value,
+                      }))
+                }
               >
                 {(result) => (
                   <>

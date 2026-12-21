@@ -1,6 +1,21 @@
 import type { DataQuery, DataRow } from '../../api/types';
 
+export interface TaxTotal {
+  period: string;
+  report: string;
+  metric: string;
+  category: string;
+  currency: string;
+  unit: string;
+  sourcePeriod: string;
+  basis: string;
+  companies: number;
+  status: string;
+  value: string | null;
+}
 export interface TaxResult {
+  summary?: TaxTotal[];
+  summaryTruncated?: boolean;
   items: DataRow[];
   chartRows: DataRow[];
   total: number;

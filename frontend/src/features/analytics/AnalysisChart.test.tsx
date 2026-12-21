@@ -150,6 +150,7 @@ it('keeps an undefined project margin expandable and collapsible without plottin
     value: null,
     status: 'UNDEFINED',
     projectGroup: '20018',
+    projectChildCount: 2,
   };
   const toggle = vi.fn();
   const { rerender } = renderApp(

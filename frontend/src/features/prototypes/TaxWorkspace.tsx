@@ -1,8 +1,9 @@
+import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Alert, Button, Collapse, Form, Input, Segmented, Select, Space, Statistic, Tabs, Tag } from 'antd';
 import { DownloadOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import { Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useWorkspacePageState } from '../../app/WorkspacePageState';
 import { api } from '../../api/client';
 import type { DataRow } from '../../api/types';
@@ -15,6 +16,7 @@ import { ExportAction } from '../datasets/ExportAction';
 import { SourceDrawer } from '../datasets/SourceDrawer';
 import { taxReports, taxSections } from './taxReports';
 import { TaxFieldTable } from './TaxFieldTable';
+import { TaxTotals } from './TaxTotals';
 import { TaxCharts } from './TaxCharts';
 import { TaxPanel, type TaxPanelScope } from './TaxPanel';
 import { TaxSnapshot } from './TaxSnapshot';
@@ -25,7 +27,37 @@ import { demoTaxCompanies, demoTaxPeriods, queryTaxDemo, taxDemoCsv, demoTaxMetr
 export function TaxWorkspace() {
   const [params] = useSearchParams();
   if (params.has('query')) return <TaxSnapshot key={params.toString()} params={params} />;
+  if (!params.toString()) return <LatestTax />;
   return <TaxReports />;
+}
+
+function LatestTax() {
+  const user = useUser();
+  const latest = useQuery({
+    queryKey: ['tax-latest', user.id, user.companyIds],
+    staleTime: 0,
+    queryFn: ({ signal }) =>
+      api<{ items: DataRow[] }>('/datasets/tax_observation/query', {
+        method: 'POST',
+        body: JSON.stringify({
+          companyIds: [],
+          filters: [],
+          page: 1,
+          pageSize: 1,
+          sort: [{ field: 'period', direction: 'desc' }],
+        }),
+        signal,
+      }),
+  });
+  if (latest.error) return <ErrorState error={latest.error} retry={() => latest.refetch()} />;
+  if (!latest.data || latest.isFetching) return <LoadingState />;
+  const period = latest.data.items[0]?.values.period;
+  return (
+    <Navigate
+      replace
+      to={'?dataMode=actual' + (period ? '&period=' + encodeURIComponent(String(period)) : '')}
+    />
+  );
 }
 
 function TaxReports() {
@@ -184,7 +216,7 @@ function TaxReports() {
         description={
           mode === 'demo'
             ? '当前公司、金额、事项和日期均为合成样例，用于确认图表和交互。切换“已导入数据”可查询已生效的税务模板记录。'
-            : '仅展示已导入源值；不跨公司汇总、不推算税额或亏损到期金额。原表单位、源表年度和业务口径需确认后再启用正式计算。'
+            : '按原表展示，未还原缩放金额。请核对下方取数口径，含个税和不含个税的月份不宜直接对比。'
         }
       />
       <Tabs
@@ -219,9 +251,10 @@ function TaxReports() {
           </Form.Item>
           <Form.Item label="查看方式">
             <Segmented
-              value={scope}
+              value={isCases && scope === 'columns' ? 'summary' : scope}
               options={[
                 { value: 'summary', label: '公司汇总' },
+                ...(!isCases ? [{ value: 'columns', label: '公司分列' }] : []),
                 { value: 'company', label: '公司单体' },
               ]}
               onChange={(value) => {
@@ -235,11 +268,11 @@ function TaxReports() {
             <Select
               aria-label="税务公司范围"
               virtual={false}
-              mode={scope === 'summary' ? 'multiple' : undefined}
+              mode={scope !== 'company' ? 'multiple' : undefined}
               allowClear
-              value={scope === 'summary' ? selectedCompanies : selectedCompanies[0]}
+              value={scope !== 'company' ? selectedCompanies : selectedCompanies[0]}
               placeholder={
-                scope === 'summary' ? (mode === 'demo' ? '全部演示公司' : '全部授权公司') : '请选择一家公司'
+                scope !== 'company' ? (mode === 'demo' ? '全部演示公司' : '全部授权公司') : '请选择一家公司'
               }
               onChange={(value: string | string[] | undefined) =>
                 selectCompanies(value ? (Array.isArray(value) ? value : [value]) : [])
@@ -277,6 +310,28 @@ function TaxReports() {
         </Form>
         <div className="table-toolbar tax-filter-secondary">
           <Space wrap>
+            {mode === 'actual' && (
+              <Space>
+                <Button
+                  disabled={!period || period === '0001-01'}
+                  onClick={() => {
+                    setPeriod(dayjs(period).subtract(1, 'month').format('YYYY-MM'));
+                    reset();
+                  }}
+                >
+                  上月
+                </Button>
+                <Button
+                  disabled={!period || period === '9999-12'}
+                  onClick={() => {
+                    setPeriod(dayjs(period).add(1, 'month').format('YYYY-MM'));
+                    reset();
+                  }}
+                >
+                  下月
+                </Button>
+              </Space>
+            )}
             {mode === 'demo' && (
               <Segmented
                 size="small"
@@ -326,12 +381,10 @@ function TaxReports() {
         <div className="applied-bar">
           <Tag>{mode === 'demo' ? '演示样例' : '已导入源值'}</Tag>
           <Tag>{period || '全部期间'}</Tag>
-          <Tag>{scope === 'summary' ? '公司汇总视图' : '公司单体'}</Tag>
-          <span>
-            {mode === 'demo'
-              ? '演示月份：2025-10 至 2025-12'
-              : '公司汇总视图并列展示各公司源值，未做跨公司加总'}
-          </span>
+          <Tag>
+            {scope === 'company' ? '公司单体' : scope === 'columns' && !isCases ? '公司分列' : '公司汇总视图'}
+          </Tag>
+          <span>{mode === 'demo' ? '演示月份：2025-10 至 2025-12' : '仅展示授权范围内的生效记录'}</span>
         </div>
       </section>
       {needsCompany ? (
@@ -350,7 +403,7 @@ function TaxReports() {
             ) : (
               <>
                 <div className="tax-summary-strip surface">
-                  {demoMetrics ? (
+                  {demoMetrics && scope !== 'columns' ? (
                     report.fields
                       .filter((field) => field.format !== '文本' && field.format !== '日期')
                       .slice(0, 4)
@@ -375,6 +428,9 @@ function TaxReports() {
                     </>
                   )}
                 </div>
+                {mode === 'actual' && scope === 'summary' && !isCases && (
+                  <TaxTotals key={context + JSON.stringify(request)} result={result} />
+                )}
                 {result.chartTruncated && (
                   <Alert
                     type="info"

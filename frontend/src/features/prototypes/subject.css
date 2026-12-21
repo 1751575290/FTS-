@@ -1,0 +1,34 @@
+.subject-chart {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(215px, 23%);
+  gap: 24px;
+  margin: 4px 0 20px;
+  padding: 6px 0 14px;
+  border-bottom: 1px solid var(--line);
+}
+.subject-chart h3 {
+  font-size: 15px;
+  margin: 0 0 8px;
+}
+.subject-chart aside {
+  background: var(--ant-color-fill-quaternary, #f8f9fb);
+  padding: 20px;
+  border-radius: 6px;
+  line-height: 1.8;
+  font-size: 13px;
+}
+.subject-chart aside strong {
+  border-left: 3px solid #fa7817;
+  padding-left: 8px;
+}
+.subject-chart aside p {
+  margin: 7px 0 21px;
+}
+@media (max-width: 1050px) {
+  .subject-chart {
+    grid-template-columns: 1fr;
+  }
+  .subject-chart aside {
+    padding: 12px;
+  }
+}

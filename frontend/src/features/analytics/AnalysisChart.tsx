@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button, theme } from 'antd';
-import { MinusOutlined, PlusOutlined } from '@ant-design/icons';
+import { ProjectToggle, type ProjectExpansion } from './ProjectToggle';
 import { Bar, Column, Line, type ColumnConfig } from '@ant-design/plots';
 import { analysisDimensionLabel, statusLabels, type AnalysisRecord } from './analyticsTypes';
 import { formatDecimal, formatPercentage } from '../../components/format';
@@ -14,11 +14,6 @@ interface ChartDatum {
   row: AnalysisRecord;
   previous?: boolean;
   series?: string;
-}
-interface ProjectExpansion {
-  expanded: string[];
-  onToggle: (row: AnalysisRecord) => void;
-  busy: boolean;
 }
 function ChartGroup({
   rows,
@@ -107,7 +102,7 @@ function ChartGroup({
     autoFit: true,
     animate: false,
     paddingTop: 20,
-    paddingLeft: horizontal ? 260 : 80,
+    paddingLeft: horizontal ? (projectExpansion ? 284 : 260) : 80,
     paddingRight: horizontal && showValues ? 135 : 25,
     paddingBottom: 70,
     scale: {
@@ -336,32 +331,17 @@ function ChartGroup({
             projectExpansion &&
             rows.map((row, index) => {
               if (!row.projectGroup || row.projectId) return null;
-              const expanded = projectExpansion.expanded.includes(row.projectGroup);
-              const limitReached = !expanded && projectExpansion.expanded.length >= 20;
               return (
-                <Button
+                <ProjectToggle
                   key={JSON.stringify([row.projectGroup, row.dimensionKey])}
-                  className="analysis-project-toggle"
-                  type="text"
-                  size="small"
-                  aria-label={`${expanded ? '收起' : '展开'}${row.dimension}`}
-                  aria-expanded={expanded}
-                  title={
-                    limitReached
-                      ? '最多同时展开 20 个项目，请先收起其他项目'
-                      : expanded
-                        ? '收起地区明细'
-                        : '展开地区明细'
-                  }
-                  disabled={projectExpansion.busy || limitReached}
-                  icon={expanded ? <MinusOutlined /> : <PlusOutlined />}
+                  {...projectExpansion}
+                  row={row}
                   style={{
-                    left: (projectPositions?.left ?? 260) - 246,
+                    left: (projectPositions?.left ?? 284) - 280,
                     top:
                       projectPositions?.centers[index] ??
                       20 + ((chartHeight - 90) * (index + 0.5)) / rows.length,
                   }}
-                  onClick={() => projectExpansion.onToggle(row)}
                 />
               );
             })}

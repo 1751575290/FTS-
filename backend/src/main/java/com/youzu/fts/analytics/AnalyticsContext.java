@@ -16,10 +16,18 @@ final class AnalyticsContext {
     final Map<String,Map<String,Object>> sourceVersions=new LinkedHashMap<>(),ruleVersions=new LinkedHashMap<>();
     final Map<String,QueryScope.Selection> readScopes=new LinkedHashMap<>();
     final Map<String,Map<String,String>> missingCoverage=new LinkedHashMap<>();
+    String baselineIssue;
+    String companyCoverageNotice;
+    private Map<AggregateReader.RevenueUnit,Set<String>> revenueMonths;
+    Map<AggregateReader.RevenueUnit,Set<String>> revenueMonths() {
+        if(revenueMonths==null)revenueMonths=reader.revenueMonths(owner,query);
+        return revenueMonths;
+    }
     boolean truncated;
     boolean dimensionAscending;
     boolean completeRanking;
     boolean projectCodes;
+    List<AggregateReader.CompanyClassification> projectIncomeRules=List.of(),projectCostRules=List.of();
     AnalyticsContext(UUID owner,DataQuery query,List<String> companies,String dimension,LocalDate asOfDate,AggregateReader reader,DatasetCatalog catalog,AnalyticsRules rules) {
         this.owner=owner;this.query=query;this.companies=companies;this.dimension=dimension;this.asOfDate=asOfDate;this.reader=reader;this.catalog=catalog;this.rules=rules;
     }

@@ -65,7 +65,7 @@ it('shows searchable tax field structures without manufacturing financial result
 });
 
 it('requires a company for single-company mode and labels the populated demo timeline', async () => {
-  renderApp(<App />, user, '/tax');
+  renderApp(<App />, user, '/tax?dataMode=demo');
   await screen.findByRole('heading', { name: '税务管理' });
   await userEvent.click(screen.getByRole('radio', { name: '公司单体' }).closest('label')!);
   expect(screen.getByRole('combobox', { name: '税务公司范围' })).toBeInTheDocument();

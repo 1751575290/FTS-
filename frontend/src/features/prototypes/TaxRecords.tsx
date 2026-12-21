@@ -121,7 +121,9 @@ export function TaxMilestones({ rows, onSelect }: { rows: DataRow[]; onSelect: (
       <Timeline
         items={rows.map((row) => ({
           color: taxText(row, 'status') === '已完成' ? 'gray' : 'orange',
-          title: taxText(row, 'dueOn') || '截止日期待补充',
+          title:
+            taxText(row, 'dueOn') ||
+            (taxText(row, 'sourcePeriod') ? '原表期间 ' + taxText(row, 'sourcePeriod') : '截止日期待补充'),
           content: (
             <div>
               <Button type="link" onClick={() => onSelect(row)}>
