@@ -1,5 +1,13 @@
 # FTS API and implementation contracts
 
+## Dataset version management
+
+`GET /data-versions?module=&dataset=&companyId=&includeDeleted=false&page=1&pageSize=20` returns `{items,total,page,pageSize}`. Requires imports permission plus the business module and **all** companies in each version; partly unauthorized versions are omitted entirely. Explicit dataset/module/company filters recheck permission. Each record includes `id,dataset,datasetName,module,versionNumber,operation,publishedAt,publishedByName,rowCount,companies,periods,status,sourceVersionId,filename,reason,canDelete,canRestore,deletedAt,deletedByName,deletionReason`. Status is ACTIVE, PARTIAL, HISTORICAL or DELETED. Numbering is monotonic per dataset, including deleted versions.
+
+`GET /data-versions/{id}` returns metadata plus `scopes`, exact source `query` (companyIds + immutable versionIds), and `expectedRevision`. A version covers the partitions changed by that import/restore, not unrelated companies/periods. `POST /data-versions/{id}/restore {expectedRevision,reason}` requires MAINTAINER/ADMIN, atomically restores those partitions and creates a new version; source facts and other scopes remain unchanged. Locked months, deleted versions and stale confirmation tokens return 409. Reference datasets also append synchronized master-record versions.
+
+`POST /data-versions/delete {ids,reason}` accepts 1–100 distinct IDs and a nonblank reason of at most 2000 characters. Requires MAINTAINER/ADMIN and all version scopes; bulk deletion is atomic. Active/partially active versions return 409. Deletion appends a tombstone and company-scoped audit records; immutable facts and existing published/export snapshots are retained. Deleted versions remain inspectable through includeDeleted, but cannot be restored. Import application and restoration record the actual publisher, timestamp, row count and partition membership transactionally.
+
 ## Transport
 
 Base `/api`. JSON uses camelCase, UUID/string identifiers, `YYYY-MM` periods, ISO instants and decimal strings. Successful responses are the object itself; pagination is `{items,total,page,pageSize}`. Errors are RFC-style `{status,code,title,detail,traceId,fieldErrors?}`. Invalid user input=400/422; unauthenticated=401; forbidden=403; stale version/closed month=409. One-based pages; max pageSize=100. Download routes return files with safe Content-Disposition.

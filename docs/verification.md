@@ -166,3 +166,15 @@
 - 实际页面验证点击收起不跳转、Enter 展开、公共字段与规则／审计子页跳转、浏览器后退及唯一选中状态。3 个现有导航与权限测试文件共 16 项通过；前端构建、格式化和独立只读复核通过，无重要问题。未修改财务或设置数据。
 
 日志：`.runtime/settings-menu-{tests,format,build}.log`；浏览器复现与验证 `.runtime/output/playwright/settings-menu-{red,green}.log`，脚本 `.runtime/output/playwright/check-settings-interaction.js`。
+
+## 系统设置数据版本管理（2026-12-21）
+
+- 新增系统设置二级入口“数据管理”，沿用 Ant Design Tabs、Table、Drawer、Modal 和现有配色。按收入成本、费用、投资、税务及参考数据分组，支持数据表／公司筛选、查看已删除版本、分页、历史明细、单删及批删。列表包含版本号、发布人、发布日期、数据量、公司／期间、变更方式与状态；导入成功同步失效版本列表和详情缓存。
+- V006 将已有 APPLIED 导入及其不可变分区成员回填为管理版本，按数据表递增编号，发布者优先取应用审计 actor、缺失时取上传人。新导入和恢复事务内追加记录；恢复沿用原始分区版本与来源，不复制或改写财务事实，仅替换版本包含的分区，其他公司和期间保留。恢复生成新版本，使用修订令牌、公司／月份锁及服务端模块／公司／角色复验。ACTIVE、PARTIAL、HISTORICAL、DELETED 明确区分。
+- 删除要求理由并追加不可变删除记录及公司范围审计；单删／批删采用相同原子路径，任何生效版本均不能删除。已删除版本保留证据及历史查询，不能恢复；既有发布／导出快照仍引用原始源版本。历史明细固定版本查询，可继续查看行来源；恢复前重新加载版本状态，再确认理由及范围。
+- 新增 API 四项测试先以 404 失败后实现。独立审查发现参考集恢复的两个边界，分别以共享编码在两套参考集同时移除、先移除一套再恢复最后一套的真实集成用例复现 active=true 错误；修正为根据替换后的所有来源判定，并在主数据锁内重读最新版本。最终独立审查无新增重要问题。
+- PostgreSQL 55432 最终全量后端检查：215 项中 213 项通过，0 个断言失败，2 项既有 Windows 环境错误。`BootstrapIntegrationTest.demoCreatesProtectedRandomSecretAndRetainsExistingAccountOnRestart` 使用 NTFS 不支持的 POSIX 初始权限；`WorkbookBoundsTest.generatedStorageKeysAndSymlinksCannotEscapeRoot` 缺少 Windows 创建符号链接权限。这些文件及其生产实现未被本轮修改，未删除／跳过用例以掩盖结果。本轮导入与版本 64 项、V005→V006 迁移 1 项，以及分析、数据查询、权限、工作流回归均通过。
+- 前端相关验证累计 80 项通过：新页面与导航 15 项、既有模块／税务／工作台交互 47 项、导入详情 18 项。第一次前端测试命令多传 `--` 意外展开全套并行运行，资源竞争产生超时并已中止；改用明确文件及单 worker，上述相关用例通过。新页面弹窗测试最初误用 Ant Design 在 test 模式复用的 title id 作为名称定位，改为从实际标题定位对话框；未弱化理由、版本令牌、失败保留选择及只读断言。TypeScript 和生产构建通过，保留既有图表包体积提示。
+- 本地 8081 服务已确认进程归属后打包并后台重启，真实库 55433 的 V006 迁移成功。只读核对既有收入版本的发布元数据和固定历史明细总数一致；未在真实库执行恢复／删除。Playwright 验证系统设置导航选中、历史抽屉、当前版本禁止恢复、模块切换、显示已删除与重置、1280px 筛选条无水平溢出。初次浏览器脚本使用英文 Close 定位失败，按真实中文关闭按钮修正后通过。稳定状态表格前景 rgb(38,38,38)、透明度 1；私有页面截图均在忽略目录。
+
+日志：`.runtime/data-version-{api-red,api-green,edge-red,last-reference-red,import-regression,backend-final,ui-regression,ui-final,import-ui,types-final,build,package}.log`；迁移／接口及浏览器只读证据 `.runtime/data-version-live-check.json`、`.runtime/output/playwright/data-versions-browser.log`。

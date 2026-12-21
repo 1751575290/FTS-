@@ -72,6 +72,7 @@ const roleNames: Record<string, string> = {
   VIEWER: '只读查看员',
 };
 const settingsIcons: Record<string, React.ReactNode> = {
+  '/data-management': <DatabaseOutlined />,
   '/templates': <BookOutlined />,
   '/master': <DatabaseOutlined />,
   '/admin': <TeamOutlined />,

@@ -65,6 +65,117 @@ class ImportHttpIntegrationTest {
         assertThat(request("POST","/auth/login",Map.of("username","importer","password","Synthetic-import-2026!")).statusCode()).isEqualTo(200);
         csrf=json(request("GET","/auth/csrf",null)).path("token").asText();
     }
+    @Test void dataVersionsPublishMonotonicNumbersAndPinHistoricalRows() throws Exception {
+        var first=ready(List.of(expense("A","660201","10.10")));
+        assertThat(apply(first).statusCode()).isEqualTo(200);
+        var second=ready(List.of(expense("A","660201","20.20"),expense("A","660201","30.30")));
+        assertThat(apply(second).statusCode()).isEqualTo(200);
+        var response=request("GET","/data-versions?dataset=expense",null);
+        assertThat(response.statusCode()).as(new String(response.body(),StandardCharsets.UTF_8)).isEqualTo(200);
+        var items=json(response).path("items");assertThat(items).hasSize(2);
+        assertThat(items.get(0).path("versionNumber").asLong()).isEqualTo(2);
+        assertThat(items.get(0).path("rowCount").asLong()).isEqualTo(2);
+        assertThat(items.get(0).path("status").asText()).isEqualTo("ACTIVE");
+        assertThat(items.get(0).path("publishedByName").asText()).isEqualTo("合成导入员");
+        assertThat(items.get(0).path("publishedAt").asText()).isNotBlank();
+        var previous=items.get(1);assertThat(previous.path("status").asText()).isEqualTo("HISTORICAL");
+        var detail=json(request("GET","/data-versions/"+previous.path("id").asText(),null));
+        var rows=json(request("POST","/datasets/expense/query",detail.path("query")));
+        assertThat(rows.path("total").asLong()).isEqualTo(1);
+        assertThat(rows.toString()).contains("10.10");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_data_row",Long.class)).isEqualTo(3);
+    }
+    @Test void dataVersionDeletionRequiresReasonsIsAtomicAndPreservesEvidence() throws Exception {
+        for(String amount:List.of("10.10","20.20","30.30"))assertThat(apply(ready(List.of(expense("A","660201",amount)))).statusCode()).isEqualTo(200);
+        var listed=request("GET","/data-versions?dataset=expense",null);assertThat(listed.statusCode()).as(new String(listed.body(),StandardCharsets.UTF_8)).isEqualTo(200);
+        var items=json(listed).path("items");String active=items.get(0).path("id").asText(),old=items.get(1).path("id").asText(),oldest=items.get(2).path("id").asText();
+        assertThat(request("POST","/data-versions/delete",Map.of("ids",List.of(old),"reason","   ")).statusCode()).isEqualTo(400);
+        assertThat(request("POST","/data-versions/delete",Map.of("ids",List.of(old,active),"reason","合成删除理由")).statusCode()).isEqualTo(409);
+        assertThat(json(request("GET","/data-versions?dataset=expense",null)).path("total").asInt()).isEqualTo(3);
+        var deleted=request("POST","/data-versions/delete",Map.of("ids",List.of(old,oldest),"reason","合成历史版本清理"));
+        assertThat(deleted.statusCode()).as(new String(deleted.body(),StandardCharsets.UTF_8)).isEqualTo(200);
+        assertThat(json(request("GET","/data-versions?dataset=expense",null)).path("total").asInt()).isEqualTo(1);
+        var history=json(request("GET","/data-versions?dataset=expense&includeDeleted=true",null));
+        assertThat(history.path("total").asInt()).isEqualTo(3);
+        assertThat(history.toString()).contains("合成历史版本清理","DELETED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_data_row",Long.class)).isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_audit_event WHERE action='DATA_VERSION_DELETED' AND company_id='A' AND details->>'reason'='合成历史版本清理'",Long.class)).isEqualTo(2);
+    }
+    @Test void dataVersionRestoreCreatesNewNumberPreservesOtherScopesAndRejectsStaleOrLockedChanges() throws Exception {
+        assertThat(apply(ready(List.of(expense("A","660201","10.10")))).statusCode()).isEqualTo(200);
+        var list=request("GET","/data-versions?dataset=expense",null);assertThat(list.statusCode()).as(new String(list.body(),StandardCharsets.UTF_8)).isEqualTo(200);
+        String old=json(list).path("items").get(0).path("id").asText();
+        assertThat(apply(ready(List.of(expense("B","660201","88.88")))).statusCode()).isEqualTo(200);
+        assertThat(apply(ready(List.of(expense("A","660201","20.20")))).statusCode()).isEqualTo(200);
+        var detail=json(request("GET","/data-versions/"+old,null));
+        var input=Map.of("expectedRevision",detail.path("expectedRevision").asText(),"reason","恢复合成历史数据");
+        jdbc.update("UPDATE fts_month_state SET status='LOCKED' WHERE company_id='A'");
+        assertThat(request("POST","/data-versions/"+old+"/restore",input).statusCode()).isEqualTo(409);
+        jdbc.update("UPDATE fts_month_state SET status='DRAFT' WHERE company_id='A'");
+        var restored=request("POST","/data-versions/"+old+"/restore",input);
+        assertThat(restored.statusCode()).as(new String(restored.body(),StandardCharsets.UTF_8)).isEqualTo(200);
+        assertThat(json(restored).path("versionNumber").asLong()).isEqualTo(4);
+        assertThat(json(restored).path("status").asText()).isEqualTo("ACTIVE");
+        assertThat(json(restored).path("sourceVersionId").asText()).isEqualTo(old);
+        assertThat(json(request("GET","/data-versions/"+old,null)).path("status").asText()).isEqualTo("HISTORICAL");
+        assertThat(jdbc.queryForObject("SELECT sum(d.amount) FROM fts_data_row d JOIN fts_data_partition p ON p.active_version_id=d.partition_version_id WHERE p.company_id='A'",java.math.BigDecimal.class)).isEqualByComparingTo("10.10");
+        assertThat(jdbc.queryForObject("SELECT sum(d.amount) FROM fts_data_row d JOIN fts_data_partition p ON p.active_version_id=d.partition_version_id WHERE p.company_id='B'",java.math.BigDecimal.class)).isEqualByComparingTo("88.88");
+        assertThat(request("POST","/data-versions/"+old+"/restore",input).statusCode()).isEqualTo(409);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_data_row",Long.class)).isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_audit_event WHERE action='DATA_VERSION_RESTORED' AND company_id='A'",Long.class)).isEqualTo(1);
+    }
+    @Test void dataVersionListsAndDeletesRecheckAllCompanyAndModulePermissions() throws Exception {
+        assertThat(apply(ready(List.of(expense("A","660201","1"),expense("B","660201","2")))).statusCode()).isEqualTo(200);
+        var listed=request("GET","/data-versions?dataset=expense",null);assertThat(listed.statusCode()).as(new String(listed.body(),StandardCharsets.UTF_8)).isEqualTo(200);
+        var id=json(listed).path("items").get(0).path("id").asText();
+        jdbc.update("DELETE FROM fts_user_company WHERE user_id=? AND company_id='B'",owner);
+        assertThat(json(request("GET","/data-versions?dataset=expense",null)).path("total").asInt()).isZero();
+        assertThat(request("GET","/data-versions/"+id,null).statusCode()).isEqualTo(403);
+        assertThat(request("POST","/data-versions/delete",Map.of("ids",List.of(id),"reason","越权尝试")).statusCode()).isEqualTo(403);
+        jdbc.update("DELETE FROM fts_user_module WHERE user_id=? AND module='expense'",owner);
+        assertThat(request("GET","/data-versions?dataset=expense",null).statusCode()).isEqualTo(403);
+    }
+    @Test void dataVersionReferenceRestoreRetiresCodesRemovedFromAllReplacedSets() throws Exception {
+        var original=finished(workbook("account_chart-v1",List.of(chartAt("A","S1","0100"),chartAt("A","S2","0200"))),"account_chart-v1");
+        assertThat(apply(original).statusCode()).isEqualTo(200);
+        for(String reference:List.of("S1","S2")) {
+            var batch=finished(workbook("account_chart-v1",List.of(chartAt("A",reference,reference.equals("S1")?"0100":"0200"),chartAt("A",reference,"0300"))),"account_chart-v1");
+            assertThat(apply(batch).statusCode()).isEqualTo(200);
+        }
+        String id=original.path("id").asText();var detail=json(request("GET","/data-versions/"+id,null));
+        var restored=request("POST","/data-versions/"+id+"/restore",Map.of("expectedRevision",detail.path("expectedRevision").asText(),"reason","恢复两套参考集"));
+        assertThat(restored.statusCode()).as(new String(restored.body(),StandardCharsets.UTF_8)).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT data->>'active' FROM fts_master_record WHERE type='accounts' AND company_id='A' AND record_id='0300' ORDER BY version DESC LIMIT 1",String.class)).isEqualTo("false");
+        assertThat(jdbc.queryForObject("SELECT data->>'sourceBatchId' FROM fts_master_record WHERE type='accounts' AND company_id='A' AND record_id='0100' ORDER BY version DESC LIMIT 1",String.class)).isEqualTo(id);
+        assertIssue(finished(workbook("expense-v1",List.of(expense("A","0300","5.00"))),"expense-v1"),"UNKNOWN_ACCOUNT");
+    }
+    @Test void dataVersionReferenceRestoreRetiresLastSourceAfterOtherSetWasReplaced() throws Exception {
+        var original=finished(workbook("account_chart-v1",List.of(chartAt("A","S1","0100"))),"account_chart-v1");
+        assertThat(apply(original).statusCode()).isEqualTo(200);
+        for(var rows:List.of(List.of(chartAt("A","S1","0100"),chartAt("A","S1","0300")),List.of(chartAt("A","S2","0200"),chartAt("A","S2","0300")),List.of(chartAt("A","S2","0200")))) {
+            assertThat(apply(finished(workbook("account_chart-v1",rows),"account_chart-v1")).statusCode()).isEqualTo(200);
+        }
+        assertThat(jdbc.queryForObject("SELECT data->>'active' FROM fts_master_record WHERE company_id='A' AND record_id='0300' ORDER BY version DESC LIMIT 1",String.class)).isEqualTo("true");
+        String id=original.path("id").asText();var detail=json(request("GET","/data-versions/"+id,null));
+        assertThat(request("POST","/data-versions/"+id+"/restore",Map.of("expectedRevision",detail.path("expectedRevision").asText(),"reason","恢复最后一个引用来源")).statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT data->>'active' FROM fts_master_record WHERE company_id='A' AND record_id='0300' ORDER BY version DESC LIMIT 1",String.class)).isEqualTo("false");
+    }
+    @Test void dataVersionReadOnlyAndDeletedVersionsCannotMutateAndNumbersAreNotReused() throws Exception {
+        var first=ready(List.of(expense("A","660201","10.10")));assertThat(apply(first).statusCode()).isEqualTo(200);
+        assertThat(apply(ready(List.of(expense("A","660201","20.20")))).statusCode()).isEqualTo(200);
+        String id=first.path("id").asText();var detail=json(request("GET","/data-versions/"+id,null));
+        jdbc.update("UPDATE fts_user_role SET role='VIEWER' WHERE user_id=?",owner);
+        var input=Map.of("expectedRevision",detail.path("expectedRevision").asText(),"reason","合成恢复");
+        assertThat(request("GET","/data-versions/"+id,null).statusCode()).isEqualTo(200);
+        assertThat(request("POST","/data-versions/"+id+"/restore",input).statusCode()).isEqualTo(403);
+        assertThat(request("POST","/data-versions/delete",Map.of("ids",List.of(id),"reason","合成删除")).statusCode()).isEqualTo(403);
+        jdbc.update("UPDATE fts_user_role SET role='MAINTAINER' WHERE user_id=?",owner);
+        assertThat(request("POST","/data-versions/delete",Map.of("ids",List.of(id),"reason","合成删除")).statusCode()).isEqualTo(200);
+        assertThat(request("POST","/data-versions/"+id+"/restore",input).statusCode()).isEqualTo(409);
+        assertThat(json(request("POST","/datasets/expense/query",detail.path("query"))).path("total").asInt()).isEqualTo(1);
+        assertThat(apply(ready(List.of(expense("A","660201","30.30")))).statusCode()).isEqualTo(200);
+        assertThat(json(request("GET","/data-versions?dataset=expense",null)).path("items").get(0).path("versionNumber").asInt()).isEqualTo(3);
+    }
     @Test void originalRevenueWorkbookUsesDeclaredLayoutPreservesEvidenceAndAllowsLargeFactSheet() throws Exception {
         jdbc.update("INSERT INTO fts_user_module VALUES (?,'revenue')",owner);
         var batch=finished(originalRevenue(1001,false),"revenue_cost-v1");

@@ -53,6 +53,9 @@ import { firstSettingsPath } from './settingsNavigation';
 const SettingsLayout = lazy(() =>
   import('./SettingsLayout').then((module) => ({ default: module.SettingsLayout })),
 );
+const DataManagement = lazy(() =>
+  import('../features/versions/DataManagement').then((module) => ({ default: module.DataManagement })),
+);
 function SettingsHome() {
   const destination = firstSettingsPath(useUser());
   return destination ? (
@@ -184,6 +187,14 @@ export function App() {
               }
             />
             <Route element={<SettingsLayout />}>
+              <Route
+                path="/data-management"
+                element={
+                  <ModuleGate module="imports">
+                    <DataManagement />
+                  </ModuleGate>
+                }
+              />
               <Route path="/settings" element={<SettingsHome />} />
               <Route
                 path="/templates"

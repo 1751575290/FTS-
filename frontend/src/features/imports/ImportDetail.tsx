@@ -90,6 +90,8 @@ export function ImportDetail({
       await Promise.all([
         client.invalidateQueries({ queryKey: ['import', batchId] }),
         client.invalidateQueries({ queryKey: ['imports'] }),
+        client.invalidateQueries({ queryKey: ['data-versions'] }),
+        client.invalidateQueries({ queryKey: ['data-version'] }),
         client.invalidateQueries({ queryKey: ['import-preview', batchId] }),
         client.invalidateQueries({ queryKey: ['rows'] }),
         client.invalidateQueries({ queryKey: ['analytics'] }),

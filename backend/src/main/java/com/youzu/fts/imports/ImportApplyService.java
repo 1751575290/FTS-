@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.youzu.fts.auth.AccessPolicy;
 import com.youzu.fts.common.ApiException;
 import com.youzu.fts.common.AuditService;
+import com.youzu.fts.versions.DataVersionRecorder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -20,7 +21,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ImportApplyService {
     private final JdbcTemplate jdbc;private final ImportJson json;private final ImportService imports;private final AccessPolicy access;private final AuditService audit;
-    public ImportApplyService(JdbcTemplate jdbc,ImportJson json,ImportService imports,AccessPolicy access,AuditService audit){this.jdbc=jdbc;this.json=json;this.imports=imports;this.access=access;this.audit=audit;}
+    private final DataVersionRecorder versions;
+    private final ReferenceDataPublisher references;
+    public ImportApplyService(JdbcTemplate jdbc,ImportJson json,ImportService imports,AccessPolicy access,AuditService audit,DataVersionRecorder versions,ReferenceDataPublisher references){this.jdbc=jdbc;this.json=json;this.imports=imports;this.access=access;this.audit=audit;this.versions=versions;this.references=references;}
     @Transactional public Map<String,Object> apply(UUID id,String expectedRevision,boolean overwriteConfirmed){
         var batch=imports.authorized(id,false);access.requireRole("MAINTAINER");
         if(expectedRevision==null||expectedRevision.isBlank()||!expectedRevision.equals(batch.get("expected_revision")))throw stale();
@@ -47,10 +50,11 @@ public class ImportApplyService {
             UUID version=UUID.nameUUIDFromBytes((id+"|"+hash).getBytes(StandardCharsets.UTF_8));jdbc.update("INSERT INTO fts_partition_version(id,partition_id,batch_id,row_count) VALUES (?,?,?,?)",version,partitionId,id,preview.path("rowCount").asLong());
             project(dataset,id,key,version);created.add(Map.of("partitionId",partitionId,"versionId",version));
         }
-        if(Set.of("account_chart","fund_master").contains(dataset))applyReferenceSet(dataset,id);
+        if(Set.of("account_chart","fund_master").contains(dataset))references.imported(dataset,id);
         for(var version:created)jdbc.update("UPDATE fts_data_partition SET active_version_id=?,revision=revision+1,updated_at=now() WHERE id=?",version.get("versionId"),version.get("partitionId"));
         access.requireCompanies(companies);access.requireModule((String)batch.get("module"));access.requireModule("imports");
         jdbc.update("UPDATE fts_import_batch SET status='APPLIED',stage='APPLIED',applied_at=now() WHERE id=?",id);
+        versions.imported(id);
         audit.record("IMPORT_APPLIED","imports",null,"import",id.toString(),Map.of("partitions",created,"expectedRevision",expectedRevision,"overwriteConfirmed",overwriteConfirmed));return imports.detail(id);
     }
     private void project(String dataset,UUID batch,JsonNode key,UUID version){
@@ -68,24 +72,6 @@ public class ImportApplyService {
               normalized_values->>'fundId',COALESCE(normalized_values->>'category',normalized_values->>'fundCategory',normalized_values->>'accountType'),
             """+amount+","+original+",NULLIF(normalized_values->>'fxRate','')::numeric,normalized_values->>'unit',normalized_values,raw_values->'values',batch_id,sheet_name,row_number,? FROM fts_import_row WHERE batch_id=? AND partition_key=?::jsonb AND NOT has_errors",dataset,version,batch,key.toString());
         if(inserted==0)throw new ApiException(409,"EMPTY_PARTITION","空分区不能替换已有版本");
-    }
-    private void applyReferenceSet(String dataset,UUID batch){boolean account=dataset.equals("account_chart");String type=account?"accounts":"funds",idField=account?"accountCode":"fundId",nameField=account?"accountName":"fundName";
-        var staged=jdbc.queryForList("SELECT company_id,normalized_values FROM fts_import_row WHERE batch_id=? ORDER BY company_id,normalized_values->>?",batch,idField);
-        if(account)staged.stream().map(row->(String)row.get("company_id")).distinct().forEach(company->lock("account-graph|"+company));
-        retireRemovedReferences(dataset,type,idField,batch,staged);
-        for(var row:staged){String company=(String)row.get("company_id");var values=json.read(row.get("normalized_values"));String record=values.path(idField).asText();lock(type+"|"+company+"|"+record);int version=jdbc.queryForObject("SELECT COALESCE(max(version),0)+1 FROM fts_master_record WHERE type=? AND company_id=? AND record_id=?",Integer.class,type,company,record);
-            Map<String,Object> data=new LinkedHashMap<>();values.fields().forEachRemaining(entry->data.put(entry.getKey(),entry.getValue()));data.put("sourceBatchId",batch.toString());data.put("active",true);if(account)data.put("parentId",value(values,"parentAccountCode"));String name=value(values,nameField);if(name==null||name.isBlank())name=record;
-            jdbc.update("INSERT INTO fts_master_record(id,type,record_id,company_id,version,name,data,reason,created_by) VALUES (?,?,?,?,?,?,?::jsonb,?,?)",UUID.randomUUID(),type,record,company,version,name,json.write(data),"固定模板参考集应用："+batch,access.currentUser().id());
-        }
-    }
-    private void retireRemovedReferences(String dataset,String type,String idField,UUID batch,List<Map<String,Object>> staged){
-        Map<String,Set<String>> replacements=new LinkedHashMap<>();for(var row:staged){var values=json.read(row.get("normalized_values"));replacements.computeIfAbsent(row.get("company_id")+"|"+values.path("referenceSetId").asText(),key->new TreeSet<>()).add(values.path(idField).asText());}
-        for(var replacement:replacements.entrySet()){String[] scope=replacement.getKey().split("\\|",2);for(var previous:jdbc.queryForList("SELECT * FROM (SELECT DISTINCT ON(record_id) * FROM fts_master_record WHERE type=? AND company_id=? ORDER BY record_id,version DESC) latest WHERE data->>'referenceSetId'=? AND jsonb_exists(data,'sourceBatchId') AND data->>'active'='true' ORDER BY record_id",type,scope[0],scope[1])){
-            String record=(String)previous.get("record_id");if(replacement.getValue().contains(record))continue;
-            long other=jdbc.queryForObject("SELECT count(*) FROM fts_data_row d JOIN fts_data_partition p ON p.active_version_id=d.partition_version_id WHERE d.dataset=? AND d.company_id=? AND d.values_json->>?=? AND p.reference_set_id<>?",Long.class,dataset,scope[0],idField,record,scope[1]);if(other>0)continue;
-            lock(type+"|"+scope[0]+"|"+record);var data=(com.fasterxml.jackson.databind.node.ObjectNode)json.read(previous.get("data"));data.put("active",false);data.put("retiredByBatchId",batch.toString());
-            jdbc.update("INSERT INTO fts_master_record(id,type,record_id,company_id,version,name,data,reason,created_by) VALUES (?,?,?,?,?,?,?::jsonb,?,?)",UUID.randomUUID(),type,record,scope[0],((Number)previous.get("version")).intValue()+1,previous.get("name"),data.toString(),"参考集替换移除："+batch,access.currentUser().id());
-        }}
     }
     private void lock(String key){jdbc.queryForObject("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",Object.class,key);}
     private static String value(JsonNode node,String key){return node.hasNonNull(key)?node.path(key).asText():null;}

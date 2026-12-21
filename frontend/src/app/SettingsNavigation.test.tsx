@@ -91,6 +91,21 @@ it('automatically expands settings for a bookmarked master subtype and preserves
   expect(header.getByText('09 公共字段与规则')).toBeInTheDocument();
 });
 
+it('opens data management under settings and keeps its sidebar and breadcrumb selection', async () => {
+  server.use(
+    http.get('*/api/datasets', () => HttpResponse.json([])),
+    http.get('*/api/data-versions', () => HttpResponse.json(emptyPage)),
+  );
+  renderSettings('/data-management');
+  await screen.findByRole('heading', { name: '数据管理' });
+  const nav = within(screen.getByRole('navigation', { name: '主导航' }));
+  expect(nav.getByRole('menuitem', { name: /系统设置/ })).toHaveAttribute('aria-expanded', 'true');
+  expect(nav.getByRole('link', { name: '数据管理' })).toHaveAttribute('aria-current', 'page');
+  expect(
+    within(screen.getByRole('banner', { name: '工作台顶部' })).getByText('数据管理'),
+  ).toBeInTheDocument();
+});
+
 it('opens audit for a scoped reviewer without exposing user management or data-management permissions', async () => {
   renderSettings('/settings', { ...testUser, roles: ['REVIEWER'], modules: ['expense'] });
   await screen.findByRole('button', { name: '查询审计' });

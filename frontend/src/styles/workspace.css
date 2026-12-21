@@ -1396,3 +1396,24 @@ h1 {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.version-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 6px;
+}
+.version-filter-bar > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.version-confirm-scope {
+  max-height: 220px;
+  overflow: auto;
+  margin: 12px 0;
+}
