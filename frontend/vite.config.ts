@@ -1,0 +1,19 @@
+import { defineConfig } from 'vitest/config';
+import react from '@vitejs/plugin-react';
+
+export default defineConfig({
+  plugins: [react()],
+  server: { port: 5173, proxy: { '/api': 'http://127.0.0.1:8080' } },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (/node_modules\/.*(?:@antv|@ant-design\/(?:plots|charts-util))\//.test(id)) return 'antd-charts';
+          if (/node_modules\/.*(?:react-dom|scheduler|react-router|@tanstack)\//.test(id))
+            return 'application-runtime';
+        },
+      },
+    },
+  },
+  test: { environment: 'jsdom', setupFiles: ['./src/test/setup.ts'], css: true },
+});

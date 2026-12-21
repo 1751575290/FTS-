@@ -1,0 +1,53 @@
+name: Verify FTS
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17.12@sha256:2c8b5bd9fc09bfde001dd6a6f7cd19294a20be098d555b64c945a1de8a233a49
+        env:
+          POSTGRES_DB: fts_test
+          POSTGRES_USER: fts
+          POSTGRES_PASSWORD: ci-synthetic-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U fts -d fts_test"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      FTS_TEST_DB_URL: jdbc:postgresql://127.0.0.1:5432/fts_test
+      FTS_TEST_DB_USER: fts
+      FTS_TEST_DB_PASSWORD: ci-synthetic-password
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: mvn -B -f backend/pom.xml verify
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r scripts/requirements.txt
+      - run: python -m unittest discover -s scripts/tests -v
+      - run: pnpm --dir frontend install --frozen-lockfile
+      - run: pnpm --dir frontend test --run
+      - run: pnpm --dir frontend typecheck
+      - run: pnpm --dir frontend format:check
+      - run: pnpm --dir frontend build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verification-reports
+          path: backend/target/surefire-reports/

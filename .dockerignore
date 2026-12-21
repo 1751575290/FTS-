@@ -1,0 +1,13 @@
+.git
+.local
+.runtime
+.superpowers
+.env
+.env.*
+**/node_modules
+**/dist
+**/target
+**/*.xlsx
+**/*.xls
+docs/private
+var

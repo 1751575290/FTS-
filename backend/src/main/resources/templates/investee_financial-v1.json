@@ -1,0 +1,449 @@
+{
+  "id": "investee_financial-v1",
+  "name": "被投企业分期财务",
+  "module": "investment",
+  "dataset": "investee_financial",
+  "version": 1,
+  "status": "ACTIVE",
+  "description": "从持仓两个期间组分别规范化；年份必须按组明确，两组不得覆盖。",
+  "fieldCount": 16,
+  "fields": [
+    {
+      "key": "investeeName",
+      "label": "被投资企业",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "sourceColumn": 4
+    },
+    {
+      "key": "sourceMonth",
+      "label": "原始月份",
+      "type": "string",
+      "required": false,
+      "derived": false
+    },
+    {
+      "key": "cash",
+      "label": "现金(RMB)",
+      "type": "decimal",
+      "required": false,
+      "derived": false
+    },
+    {
+      "key": "netAssets",
+      "label": "净资产",
+      "type": "decimal",
+      "required": false,
+      "derived": false
+    },
+    {
+      "key": "revenue",
+      "label": "营业收入",
+      "type": "decimal",
+      "required": false,
+      "derived": false
+    },
+    {
+      "key": "netProfit",
+      "label": "净利润",
+      "type": "decimal",
+      "required": false,
+      "derived": false
+    },
+    {
+      "key": "companyId",
+      "label": "公司编码（已确认主数据）",
+      "type": "string",
+      "required": true,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。"
+    },
+    {
+      "key": "ledger",
+      "label": "核算账簿编码",
+      "type": "string",
+      "required": true,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。"
+    },
+    {
+      "key": "investeeId",
+      "label": "被投资企业编码",
+      "type": "string",
+      "required": true,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。"
+    },
+    {
+      "key": "period",
+      "label": "会计期间",
+      "type": "period",
+      "required": true,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。"
+    },
+    {
+      "key": "periodGroup",
+      "label": "原始期间组",
+      "type": "integer",
+      "required": true,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。"
+    },
+    {
+      "key": "unit",
+      "label": "金额单位",
+      "type": "string",
+      "required": true,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。",
+      "allowedValues": [
+        "元",
+        "万元",
+        "百万元"
+      ]
+    },
+    {
+      "key": "cashCurrency",
+      "label": "现金币种",
+      "type": "string",
+      "required": false,
+      "requiredWhenPresent": "cash",
+      "derived": true,
+      "description": "源表头明确现金(RMB)，币种固定CNY；冲突阻断，不继承通用currency。",
+      "sourceConstant": "CNY"
+    },
+    {
+      "key": "netAssetsCurrency",
+      "label": "净资产币种",
+      "type": "string",
+      "required": false,
+      "requiredWhenPresent": "netAssets",
+      "derived": true,
+      "description": "仅适用于对应指标；该指标有值（包括0）时必须明确币种，不继承通用currency。"
+    },
+    {
+      "key": "revenueCurrency",
+      "label": "营业收入币种",
+      "type": "string",
+      "required": false,
+      "requiredWhenPresent": "revenue",
+      "derived": true,
+      "description": "仅适用于对应指标；该指标有值（包括0）时必须明确币种，不继承通用currency。"
+    },
+    {
+      "key": "netProfitCurrency",
+      "label": "净利润币种",
+      "type": "string",
+      "required": false,
+      "requiredWhenPresent": "netProfit",
+      "derived": true,
+      "description": "仅适用于对应指标；该指标有值（包括0）时必须明确币种，不继承通用currency。"
+    }
+  ],
+  "partitionFields": [
+    "companyId",
+    "ledger",
+    "period",
+    "investeeId",
+    "periodGroup"
+  ],
+  "units": {
+    "unitField": "unit",
+    "unknownPolicy": "BLOCK_FORMAL_METRICS",
+    "conversion": "EXPLICIT_RULE_ONLY",
+    "metricCurrencyFields": {
+      "cash": "cashCurrency",
+      "netAssets": "netAssetsCurrency",
+      "revenue": "revenueCurrency",
+      "netProfit": "netProfitCurrency"
+    }
+  },
+  "instructions": [
+    "使用数据表第1行的固定字段键，不改名、不移列。",
+    "原始文件、单元格值、公式、缓存、批次和规则版本留存；不执行上传公式。",
+    "编码必须精确匹配已确认主数据；未确认的币种、单位、年份及口径需补充。",
+    "小计、合计、备注、重复表头、披露和透视结果仅作证据，不作为新增可加事实。",
+    "任一阻断错误使整批不可激活；空文件不能清空现有版本。"
+  ],
+  "layout": {
+    "dataSheet": "数据",
+    "headerRow": 1,
+    "metadataSheet": "_fts_metadata",
+    "metadata": {
+      "templateId": "investee_financial-v1",
+      "templateVersion": 1
+    },
+    "headerSignature": [
+      "investeeName",
+      "sourceMonth",
+      "cash",
+      "netAssets",
+      "revenue",
+      "netProfit",
+      "companyId",
+      "ledger",
+      "investeeId",
+      "period",
+      "periodGroup",
+      "unit",
+      "cashCurrency",
+      "netAssetsCurrency",
+      "revenueCurrency",
+      "netProfitCurrency"
+    ]
+  },
+  "sourceLayouts": [
+    {
+      "workbookRole": "investment_detail",
+      "sheetOrdinal": 1,
+      "headerRows": [
+        1
+      ],
+      "headerSignature": [
+        "类别",
+        "报表核算科目",
+        "核算账簿名称",
+        "被投资企业",
+        "持股比例",
+        "账面价值(2025.12.31)",
+        "累计减值金额",
+        "2025年利润影响",
+        "其中：投资收益",
+        "其中：公允价值变动",
+        "其中：资产减值损失",
+        "月份",
+        "现金(RMB)",
+        "净资产",
+        "营业收入",
+        "净利润",
+        "月份",
+        "现金(RMB)",
+        "净资产",
+        "营业收入",
+        "净利润",
+        "现金流不足",
+        "收入大幅下滑",
+        "净资产为负"
+      ],
+      "columns": [
+        {
+          "column": 1,
+          "key": "category",
+          "header": "类别",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 2,
+          "key": "accountName",
+          "header": "报表核算科目",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 3,
+          "key": "ledgerName",
+          "header": "核算账簿名称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 4,
+          "key": "investeeName",
+          "header": "被投资企业",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 5,
+          "key": "ownershipRatio",
+          "header": "持股比例",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 6,
+          "key": "carryingValue",
+          "header": "账面价值(2025.12.31)",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 7,
+          "key": "accumulatedImpairment",
+          "header": "累计减值金额",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 8,
+          "key": "annualProfitImpact",
+          "header": "2025年利润影响",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 9,
+          "key": "investmentIncome",
+          "header": "其中：投资收益",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 10,
+          "key": "fairValueChange",
+          "header": "其中：公允价值变动",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 11,
+          "key": "impairmentLoss",
+          "header": "其中：资产减值损失",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 12,
+          "key": "financial1Month",
+          "header": "月份",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 13,
+          "key": "financial1Cash",
+          "header": "现金(RMB)",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 14,
+          "key": "financial1NetAssets",
+          "header": "净资产",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 15,
+          "key": "financial1Revenue",
+          "header": "营业收入",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 16,
+          "key": "financial1NetProfit",
+          "header": "净利润",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 17,
+          "key": "financial2Month",
+          "header": "月份",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 18,
+          "key": "financial2Cash",
+          "header": "现金(RMB)",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 19,
+          "key": "financial2NetAssets",
+          "header": "净资产",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 20,
+          "key": "financial2Revenue",
+          "header": "营业收入",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 21,
+          "key": "financial2NetProfit",
+          "header": "净利润",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 22,
+          "key": "insufficientCashFlag",
+          "header": "现金流不足",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 23,
+          "key": "revenueDeclineFlag",
+          "header": "收入大幅下滑",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 24,
+          "key": "negativeNetAssetsFlag",
+          "header": "净资产为负",
+          "classification": "source",
+          "targetDataset": null
+        }
+      ],
+      "rowHandling": "facts",
+      "row_kind": "PERIOD_GROUP",
+      "periodGroups": [
+        {
+          "group": 1,
+          "monthColumn": 12,
+          "valueColumns": [
+            13,
+            14,
+            15,
+            16
+          ]
+        },
+        {
+          "group": 2,
+          "monthColumn": 17,
+          "valueColumns": [
+            18,
+            19,
+            20,
+            21
+          ]
+        }
+      ]
+    }
+  ],
+  "rawEvidence": {
+    "identity": [
+      "sourceSha256",
+      "sheetOrdinal",
+      "row",
+      "column"
+    ],
+    "cells": [
+      "rawValue",
+      "value",
+      "cellType",
+      "formula",
+      "cachedValue",
+      "numberFormat",
+      "mergeAnchor",
+      "comment",
+      "hyperlink"
+    ],
+    "allSheets": true,
+    "unknownColumns": "PRESERVE_AND_BLOCK",
+    "blankHeaders": "POSITIONAL_KEY",
+    "formulas": "EVIDENCE_ONLY"
+  }
+}

@@ -1,0 +1,2227 @@
+{
+  "id": "fund_valuation-v1",
+  "name": "基金项目估值快照",
+  "module": "investment",
+  "dataset": "fund_valuation",
+  "version": 1,
+  "status": "ACTIVE",
+  "description": "分开项目、轮次和估值粒度；小计/合计只作对账证据，禁止跨粒度直接相加。",
+  "fieldCount": 41,
+  "fields": [
+    {
+      "key": "fundNarrative",
+      "label": "基金原始说明",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "按sourceLayouts工作表/列位置取值；金额不跨合并区域填充。"
+    },
+    {
+      "key": "sourceSequence",
+      "label": "原始序号",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "按sourceLayouts工作表/列位置取值；金额不跨合并区域填充。"
+    },
+    {
+      "key": "projectName",
+      "label": "被投企业简称",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "按sourceLayouts工作表/列位置取值；金额不跨合并区域填充。"
+    },
+    {
+      "key": "industry",
+      "label": "行业领域",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "按sourceLayouts工作表/列位置取值；金额不跨合并区域填充。"
+    },
+    {
+      "key": "action",
+      "label": "Action",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "按sourceLayouts工作表/列位置取值；金额不跨合并区域填充。"
+    },
+    {
+      "key": "statusText",
+      "label": "状态",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "按sourceLayouts工作表/列位置取值；金额不跨合并区域填充。"
+    },
+    {
+      "key": "investmentDateText",
+      "label": "Inv. Date",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "按sourceLayouts工作表/列位置取值；金额不跨合并区域填充。"
+    },
+    {
+      "key": "investmentCost",
+      "label": "Costing\n （万元） ",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "按sourceLayouts工作表/列位置取值；金额不跨合并区域填充。"
+    },
+    {
+      "key": "initialValuation",
+      "label": "首次投资估值\n （万元）",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "按sourceLayouts工作表/列位置取值；金额不跨合并区域填充。"
+    },
+    {
+      "key": "latestValuation",
+      "label": "最新估值\n （万元）",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "按sourceLayouts工作表/列位置取值；金额不跨合并区域填充。"
+    },
+    {
+      "key": "ownershipText",
+      "label": "最新持股比例",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "按sourceLayouts工作表/列位置取值；金额不跨合并区域填充。"
+    },
+    {
+      "key": "heldValue",
+      "label": "最新所持股权价值（万元）",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "按sourceLayouts工作表/列位置取值；金额不跨合并区域填充。"
+    },
+    {
+      "key": "appreciationRate",
+      "label": "增值率",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "按sourceLayouts工作表/列位置取值；金额不跨合并区域填充。"
+    },
+    {
+      "key": "companyDescription",
+      "label": "公司简介",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "按sourceLayouts工作表/列位置取值；金额不跨合并区域填充。"
+    },
+    {
+      "key": "latestUpdate",
+      "label": "最新情况",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "按sourceLayouts工作表/列位置取值；金额不跨合并区域填充。"
+    },
+    {
+      "key": "realizedAmount",
+      "label": "已退出金额",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "按sourceLayouts工作表/列位置取值；金额不跨合并区域填充。"
+    },
+    {
+      "key": "returnMultiple",
+      "label": "回报倍数",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "按sourceLayouts工作表/列位置取值；金额不跨合并区域填充。"
+    },
+    {
+      "key": "distributionAmount",
+      "label": "分红",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "按sourceLayouts工作表/列位置取值；金额不跨合并区域填充。"
+    },
+    {
+      "key": "sourceC17",
+      "label": "未命名原始列17",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "按sourceLayouts工作表/列位置取值；金额不跨合并区域填充。"
+    },
+    {
+      "key": "sourceC18",
+      "label": "未命名原始列18",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "按sourceLayouts工作表/列位置取值；金额不跨合并区域填充。"
+    },
+    {
+      "key": "roundName",
+      "label": "Round",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "按sourceLayouts工作表/列位置取值；金额不跨合并区域填充。"
+    },
+    {
+      "key": "shares",
+      "label": "持有股数（股）",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "按sourceLayouts工作表/列位置取值；金额不跨合并区域填充。"
+    },
+    {
+      "key": "fairValuePerShare",
+      "label": "FMV/share",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "按sourceLayouts工作表/列位置取值；金额不跨合并区域填充。"
+    },
+    {
+      "key": "website",
+      "label": "官网链接",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "按sourceLayouts工作表/列位置取值；金额不跨合并区域填充。"
+    },
+    {
+      "key": "totalEquityValue",
+      "label": "总股权价值（万）",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "按sourceLayouts工作表/列位置取值；金额不跨合并区域填充。"
+    },
+    {
+      "key": "priorityProjectMarker",
+      "label": "重点投资项目",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 18
+    },
+    {
+      "key": "investmentDateTextProject",
+      "label": "Inv. Date",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 20
+    },
+    {
+      "key": "projectCostText",
+      "label": "Costing",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 21
+    },
+    {
+      "key": "latestFairValueText",
+      "label": "Latest FV",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 22
+    },
+    {
+      "key": "multipleText",
+      "label": "Multiple",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 23
+    },
+    {
+      "key": "latestRoundDateText",
+      "label": "最近一轮融资 / 时间",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 24
+    },
+    {
+      "key": "latestRoundStage",
+      "label": "最近一轮融资 / Stage",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 25
+    },
+    {
+      "key": "latestPostMoneyValuationText",
+      "label": "最近一轮融资 / 投后估值",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 26
+    },
+    {
+      "key": "memo",
+      "label": "Memo",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 27
+    },
+    {
+      "key": "sourceC28",
+      "label": "原始未命名列28",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 28
+    },
+    {
+      "key": "reportingCompanyId",
+      "label": "报送公司编码",
+      "type": "string",
+      "required": true,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。"
+    },
+    {
+      "key": "fundId",
+      "label": "基金编码",
+      "type": "string",
+      "required": true,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。"
+    },
+    {
+      "key": "projectId",
+      "label": "项目编码",
+      "type": "string",
+      "required": true,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。"
+    },
+    {
+      "key": "asOfDate",
+      "label": "快照日期",
+      "type": "date",
+      "required": true,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。"
+    },
+    {
+      "key": "currency",
+      "label": "币种",
+      "type": "string",
+      "required": true,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。"
+    },
+    {
+      "key": "unit",
+      "label": "金额单位",
+      "type": "string",
+      "required": true,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。",
+      "allowedValues": [
+        "元",
+        "万元",
+        "百万元"
+      ]
+    }
+  ],
+  "partitionFields": [
+    "reportingCompanyId",
+    "fundId",
+    "asOfDate"
+  ],
+  "units": {
+    "currencyField": "currency",
+    "unitField": "unit",
+    "unknownPolicy": "BLOCK_FORMAL_METRICS",
+    "conversion": "EXPLICIT_RULE_ONLY"
+  },
+  "instructions": [
+    "使用数据表第1行的固定字段键，不改名、不移列。",
+    "原始文件、单元格值、公式、缓存、批次和规则版本留存；不执行上传公式。",
+    "编码必须精确匹配已确认主数据；未确认的币种、单位、年份及口径需补充。",
+    "小计、合计、备注、重复表头、披露和透视结果仅作证据，不作为新增可加事实。",
+    "任一阻断错误使整批不可激活；空文件不能清空现有版本。"
+  ],
+  "layout": {
+    "dataSheet": "数据",
+    "headerRow": 1,
+    "metadataSheet": "_fts_metadata",
+    "metadata": {
+      "templateId": "fund_valuation-v1",
+      "templateVersion": 1
+    },
+    "headerSignature": [
+      "fundNarrative",
+      "sourceSequence",
+      "projectName",
+      "industry",
+      "action",
+      "statusText",
+      "investmentDateText",
+      "investmentCost",
+      "initialValuation",
+      "latestValuation",
+      "ownershipText",
+      "heldValue",
+      "appreciationRate",
+      "companyDescription",
+      "latestUpdate",
+      "realizedAmount",
+      "returnMultiple",
+      "distributionAmount",
+      "sourceC17",
+      "sourceC18",
+      "roundName",
+      "shares",
+      "fairValuePerShare",
+      "website",
+      "totalEquityValue",
+      "priorityProjectMarker",
+      "investmentDateTextProject",
+      "projectCostText",
+      "latestFairValueText",
+      "multipleText",
+      "latestRoundDateText",
+      "latestRoundStage",
+      "latestPostMoneyValuationText",
+      "memo",
+      "sourceC28",
+      "reportingCompanyId",
+      "fundId",
+      "projectId",
+      "asOfDate",
+      "currency",
+      "unit"
+    ]
+  },
+  "sourceLayouts": [
+    {
+      "workbookRole": "fund_external",
+      "sheetOrdinal": 1,
+      "headerRows": [
+        1
+      ],
+      "headerSignature": [
+        "",
+        "",
+        "被投企业简称",
+        "行业领域",
+        "Action",
+        "状态",
+        "Inv. Date",
+        "Costing\n （万元） ",
+        "首次投资估值\n （万元）",
+        "最新估值\n （万元）",
+        "最新持股比例",
+        "最新所持股权价值（万元）",
+        "增值率",
+        "公司简介",
+        "最新情况"
+      ],
+      "columns": [
+        {
+          "column": 1,
+          "key": "fundNarrative",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 2,
+          "key": "sourceSequence",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 3,
+          "key": "projectName",
+          "header": "被投企业简称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 4,
+          "key": "industry",
+          "header": "行业领域",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 5,
+          "key": "action",
+          "header": "Action",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 6,
+          "key": "statusText",
+          "header": "状态",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 7,
+          "key": "investmentDateText",
+          "header": "Inv. Date",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 8,
+          "key": "investmentCost",
+          "header": "Costing\n （万元） ",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 9,
+          "key": "initialValuation",
+          "header": "首次投资估值\n （万元）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 10,
+          "key": "latestValuation",
+          "header": "最新估值\n （万元）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 11,
+          "key": "ownershipText",
+          "header": "最新持股比例",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 12,
+          "key": "heldValue",
+          "header": "最新所持股权价值（万元）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 13,
+          "key": "appreciationRate",
+          "header": "增值率",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 14,
+          "key": "companyDescription",
+          "header": "公司简介",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 15,
+          "key": "latestUpdate",
+          "header": "最新情况",
+          "classification": "source",
+          "targetDataset": null
+        }
+      ],
+      "rowHandling": "PROJECT_ROUND_AND_RECONCILIATION",
+      "projectColumn": 3,
+      "roundColumn": null,
+      "dateColumn": 7
+    },
+    {
+      "workbookRole": "fund_external",
+      "sheetOrdinal": 2,
+      "headerRows": [
+        1
+      ],
+      "headerSignature": [
+        "",
+        "",
+        "被投企业简称",
+        "行业领域",
+        "Action",
+        "状态",
+        "Inv. Date",
+        "Costing\n （万元）",
+        "首次投资估值\n （万元）",
+        "最新估值\n （万元）",
+        "最新持股比例",
+        "最新所持股权价值（万元）",
+        "已退出金额",
+        "回报倍数",
+        "公司简介",
+        "最新情况"
+      ],
+      "columns": [
+        {
+          "column": 1,
+          "key": "fundNarrative",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 2,
+          "key": "sourceSequence",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 3,
+          "key": "projectName",
+          "header": "被投企业简称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 4,
+          "key": "industry",
+          "header": "行业领域",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 5,
+          "key": "action",
+          "header": "Action",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 6,
+          "key": "statusText",
+          "header": "状态",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 7,
+          "key": "investmentDateText",
+          "header": "Inv. Date",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 8,
+          "key": "investmentCost",
+          "header": "Costing\n （万元）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 9,
+          "key": "initialValuation",
+          "header": "首次投资估值\n （万元）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 10,
+          "key": "latestValuation",
+          "header": "最新估值\n （万元）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 11,
+          "key": "ownershipText",
+          "header": "最新持股比例",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 12,
+          "key": "heldValue",
+          "header": "最新所持股权价值（万元）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 13,
+          "key": "realizedAmount",
+          "header": "已退出金额",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 14,
+          "key": "returnMultiple",
+          "header": "回报倍数",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 15,
+          "key": "companyDescription",
+          "header": "公司简介",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 16,
+          "key": "latestUpdate",
+          "header": "最新情况",
+          "classification": "source",
+          "targetDataset": null
+        }
+      ],
+      "rowHandling": "PROJECT_ROUND_AND_RECONCILIATION",
+      "projectColumn": 3,
+      "roundColumn": null,
+      "dateColumn": 7
+    },
+    {
+      "workbookRole": "fund_external",
+      "sheetOrdinal": 3,
+      "headerRows": [
+        1
+      ],
+      "headerSignature": [
+        "",
+        "",
+        "被投企业简称",
+        "行业领域",
+        "Action",
+        "状态",
+        "Inv. Date",
+        "Costing\n （万元）",
+        "首次投资估值\n （万元）",
+        "最新估值\n （万元）",
+        "最新持股比例",
+        "最新所持股权价值（万元）",
+        "分红",
+        "回报倍数",
+        "公司简介",
+        "最新情况",
+        "",
+        ""
+      ],
+      "columns": [
+        {
+          "column": 1,
+          "key": "fundNarrative",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 2,
+          "key": "sourceSequence",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 3,
+          "key": "projectName",
+          "header": "被投企业简称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 4,
+          "key": "industry",
+          "header": "行业领域",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 5,
+          "key": "action",
+          "header": "Action",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 6,
+          "key": "statusText",
+          "header": "状态",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 7,
+          "key": "investmentDateText",
+          "header": "Inv. Date",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 8,
+          "key": "investmentCost",
+          "header": "Costing\n （万元）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 9,
+          "key": "initialValuation",
+          "header": "首次投资估值\n （万元）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 10,
+          "key": "latestValuation",
+          "header": "最新估值\n （万元）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 11,
+          "key": "ownershipText",
+          "header": "最新持股比例",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 12,
+          "key": "heldValue",
+          "header": "最新所持股权价值（万元）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 13,
+          "key": "distributionAmount",
+          "header": "分红",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 14,
+          "key": "returnMultiple",
+          "header": "回报倍数",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 15,
+          "key": "companyDescription",
+          "header": "公司简介",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 16,
+          "key": "latestUpdate",
+          "header": "最新情况",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 17,
+          "key": "sourceC17",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 18,
+          "key": "sourceC18",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        }
+      ],
+      "rowHandling": "PROJECT_ROUND_AND_RECONCILIATION",
+      "projectColumn": 3,
+      "roundColumn": null,
+      "dateColumn": 7
+    },
+    {
+      "workbookRole": "fund_external",
+      "sheetOrdinal": 4,
+      "headerRows": [
+        1
+      ],
+      "headerSignature": [
+        "",
+        "",
+        "被投企业简称",
+        "行业领域",
+        "Action",
+        "状态",
+        "Inv. Date",
+        "Costing\n （万元）",
+        "首次投资估值\n （万元）",
+        "最新估值\n （万元）",
+        "最新持股比例",
+        "最新所持股权价值（万元）",
+        "回报倍数",
+        "公司简介",
+        "最新情况"
+      ],
+      "columns": [
+        {
+          "column": 1,
+          "key": "fundNarrative",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 2,
+          "key": "sourceSequence",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 3,
+          "key": "projectName",
+          "header": "被投企业简称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 4,
+          "key": "industry",
+          "header": "行业领域",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 5,
+          "key": "action",
+          "header": "Action",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 6,
+          "key": "statusText",
+          "header": "状态",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 7,
+          "key": "investmentDateText",
+          "header": "Inv. Date",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 8,
+          "key": "investmentCost",
+          "header": "Costing\n （万元）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 9,
+          "key": "initialValuation",
+          "header": "首次投资估值\n （万元）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 10,
+          "key": "latestValuation",
+          "header": "最新估值\n （万元）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 11,
+          "key": "ownershipText",
+          "header": "最新持股比例",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 12,
+          "key": "heldValue",
+          "header": "最新所持股权价值（万元）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 13,
+          "key": "returnMultiple",
+          "header": "回报倍数",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 14,
+          "key": "companyDescription",
+          "header": "公司简介",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 15,
+          "key": "latestUpdate",
+          "header": "最新情况",
+          "classification": "source",
+          "targetDataset": null
+        }
+      ],
+      "rowHandling": "PROJECT_ROUND_AND_RECONCILIATION",
+      "projectColumn": 3,
+      "roundColumn": null,
+      "dateColumn": 7
+    },
+    {
+      "workbookRole": "fund_external",
+      "sheetOrdinal": 5,
+      "headerRows": [
+        1
+      ],
+      "headerSignature": [
+        "",
+        "",
+        "被投企业简称",
+        "行业领域",
+        "Action",
+        "状态",
+        "Inv. Date",
+        "Costing\n （万元）",
+        "最新估值\n （万元）",
+        "最新持股比例",
+        "最新所持股权价值（万元）",
+        "已退出金额",
+        "回报倍数",
+        "公司简介",
+        "最新情况"
+      ],
+      "columns": [
+        {
+          "column": 1,
+          "key": "fundNarrative",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 2,
+          "key": "sourceSequence",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 3,
+          "key": "projectName",
+          "header": "被投企业简称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 4,
+          "key": "industry",
+          "header": "行业领域",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 5,
+          "key": "action",
+          "header": "Action",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 6,
+          "key": "statusText",
+          "header": "状态",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 7,
+          "key": "investmentDateText",
+          "header": "Inv. Date",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 8,
+          "key": "investmentCost",
+          "header": "Costing\n （万元）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 9,
+          "key": "latestValuation",
+          "header": "最新估值\n （万元）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 10,
+          "key": "ownershipText",
+          "header": "最新持股比例",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 11,
+          "key": "heldValue",
+          "header": "最新所持股权价值（万元）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 12,
+          "key": "realizedAmount",
+          "header": "已退出金额",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 13,
+          "key": "returnMultiple",
+          "header": "回报倍数",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 14,
+          "key": "companyDescription",
+          "header": "公司简介",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 15,
+          "key": "latestUpdate",
+          "header": "最新情况",
+          "classification": "source",
+          "targetDataset": null
+        }
+      ],
+      "rowHandling": "PROJECT_ROUND_AND_RECONCILIATION",
+      "projectColumn": 3,
+      "roundColumn": null,
+      "dateColumn": 7
+    },
+    {
+      "workbookRole": "fund_external",
+      "sheetOrdinal": 6,
+      "headerRows": [
+        1
+      ],
+      "headerSignature": [
+        "",
+        "",
+        "被投企业简称",
+        "行业领域",
+        "Action",
+        "状态",
+        "Inv. Date（初次）",
+        "Costing\n （万元）",
+        "持股比例",
+        "最新所持股权价值（万元）",
+        "已退出金额",
+        "回报倍数",
+        "公司简介",
+        "最新情况"
+      ],
+      "columns": [
+        {
+          "column": 1,
+          "key": "fundNarrative",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 2,
+          "key": "sourceSequence",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 3,
+          "key": "projectName",
+          "header": "被投企业简称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 4,
+          "key": "industry",
+          "header": "行业领域",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 5,
+          "key": "action",
+          "header": "Action",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 6,
+          "key": "statusText",
+          "header": "状态",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 7,
+          "key": "investmentDateText",
+          "header": "Inv. Date（初次）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 8,
+          "key": "investmentCost",
+          "header": "Costing\n （万元）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 9,
+          "key": "ownershipText",
+          "header": "持股比例",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 10,
+          "key": "heldValue",
+          "header": "最新所持股权价值（万元）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 11,
+          "key": "realizedAmount",
+          "header": "已退出金额",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 12,
+          "key": "returnMultiple",
+          "header": "回报倍数",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 13,
+          "key": "companyDescription",
+          "header": "公司简介",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 14,
+          "key": "latestUpdate",
+          "header": "最新情况",
+          "classification": "source",
+          "targetDataset": null
+        }
+      ],
+      "rowHandling": "PROJECT_ROUND_AND_RECONCILIATION",
+      "projectColumn": 3,
+      "roundColumn": null,
+      "dateColumn": 7
+    },
+    {
+      "workbookRole": "fund_external",
+      "sheetOrdinal": 7,
+      "headerRows": [
+        1
+      ],
+      "headerSignature": [
+        "",
+        "",
+        "被投企业简称",
+        "行业领域",
+        "Action",
+        "状态",
+        "Inv. Date",
+        "Costing\n （万元）",
+        "首次投资估值\n （cost/share）",
+        "Round",
+        "持有股数（股）",
+        "FMV/share",
+        "最新所持股权价值（万元）",
+        "已退出金额",
+        "回报倍数",
+        "公司简介",
+        "最新情况"
+      ],
+      "columns": [
+        {
+          "column": 1,
+          "key": "fundNarrative",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 2,
+          "key": "sourceSequence",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 3,
+          "key": "projectName",
+          "header": "被投企业简称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 4,
+          "key": "industry",
+          "header": "行业领域",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 5,
+          "key": "action",
+          "header": "Action",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 6,
+          "key": "statusText",
+          "header": "状态",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 7,
+          "key": "investmentDateText",
+          "header": "Inv. Date",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 8,
+          "key": "investmentCost",
+          "header": "Costing\n （万元）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 9,
+          "key": "initialValuation",
+          "header": "首次投资估值\n （cost/share）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 10,
+          "key": "roundName",
+          "header": "Round",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 11,
+          "key": "shares",
+          "header": "持有股数（股）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 12,
+          "key": "fairValuePerShare",
+          "header": "FMV/share",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 13,
+          "key": "heldValue",
+          "header": "最新所持股权价值（万元）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 14,
+          "key": "realizedAmount",
+          "header": "已退出金额",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 15,
+          "key": "returnMultiple",
+          "header": "回报倍数",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 16,
+          "key": "companyDescription",
+          "header": "公司简介",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 17,
+          "key": "latestUpdate",
+          "header": "最新情况",
+          "classification": "source",
+          "targetDataset": null
+        }
+      ],
+      "rowHandling": "PROJECT_ROUND_AND_RECONCILIATION",
+      "projectColumn": 3,
+      "roundColumn": 10,
+      "dateColumn": 7
+    },
+    {
+      "workbookRole": "fund_external",
+      "sheetOrdinal": 8,
+      "headerRows": [
+        1
+      ],
+      "headerSignature": [
+        "",
+        "",
+        "被投企业简称",
+        "官网链接",
+        "行业领域",
+        "Action",
+        "状态",
+        "Inv. Date",
+        "Costing\n （万元）",
+        "持有比例",
+        "最新所持股权价值（万元）",
+        "已退出金额",
+        "回报倍数",
+        "公司简介",
+        "最新情况"
+      ],
+      "columns": [
+        {
+          "column": 1,
+          "key": "fundNarrative",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 2,
+          "key": "sourceSequence",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 3,
+          "key": "projectName",
+          "header": "被投企业简称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 4,
+          "key": "website",
+          "header": "官网链接",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 5,
+          "key": "industry",
+          "header": "行业领域",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 6,
+          "key": "action",
+          "header": "Action",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 7,
+          "key": "statusText",
+          "header": "状态",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 8,
+          "key": "investmentDateText",
+          "header": "Inv. Date",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 9,
+          "key": "investmentCost",
+          "header": "Costing\n （万元）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 10,
+          "key": "ownershipText",
+          "header": "持有比例",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 11,
+          "key": "heldValue",
+          "header": "最新所持股权价值（万元）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 12,
+          "key": "realizedAmount",
+          "header": "已退出金额",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 13,
+          "key": "returnMultiple",
+          "header": "回报倍数",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 14,
+          "key": "companyDescription",
+          "header": "公司简介",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 15,
+          "key": "latestUpdate",
+          "header": "最新情况",
+          "classification": "source",
+          "targetDataset": null
+        }
+      ],
+      "rowHandling": "PROJECT_ROUND_AND_RECONCILIATION",
+      "projectColumn": 3,
+      "roundColumn": null,
+      "dateColumn": 8
+    },
+    {
+      "workbookRole": "fund_external",
+      "sheetOrdinal": 9,
+      "headerRows": [
+        1
+      ],
+      "headerSignature": [
+        "",
+        "",
+        "被投企业简称",
+        "行业领域",
+        "Action",
+        "状态",
+        "Inv. Date",
+        "Costing（万）",
+        "Round",
+        "持有股数（股）",
+        "最新所持股权价值（万）",
+        "已退出金额",
+        "回报倍数",
+        "公司简介",
+        "最新情况"
+      ],
+      "columns": [
+        {
+          "column": 1,
+          "key": "fundNarrative",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 2,
+          "key": "sourceSequence",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 3,
+          "key": "projectName",
+          "header": "被投企业简称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 4,
+          "key": "industry",
+          "header": "行业领域",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 5,
+          "key": "action",
+          "header": "Action",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 6,
+          "key": "statusText",
+          "header": "状态",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 7,
+          "key": "investmentDateText",
+          "header": "Inv. Date",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 8,
+          "key": "investmentCost",
+          "header": "Costing（万）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 9,
+          "key": "roundName",
+          "header": "Round",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 10,
+          "key": "shares",
+          "header": "持有股数（股）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 11,
+          "key": "heldValue",
+          "header": "最新所持股权价值（万）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 12,
+          "key": "realizedAmount",
+          "header": "已退出金额",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 13,
+          "key": "returnMultiple",
+          "header": "回报倍数",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 14,
+          "key": "companyDescription",
+          "header": "公司简介",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 15,
+          "key": "latestUpdate",
+          "header": "最新情况",
+          "classification": "source",
+          "targetDataset": null
+        }
+      ],
+      "rowHandling": "PROJECT_ROUND_AND_RECONCILIATION",
+      "projectColumn": 3,
+      "roundColumn": 9,
+      "dateColumn": 7
+    },
+    {
+      "workbookRole": "fund_external",
+      "sheetOrdinal": 10,
+      "headerRows": [
+        1
+      ],
+      "headerSignature": [
+        "",
+        "",
+        "被投企业简称",
+        "行业领域",
+        "Action",
+        "状态",
+        "Inv. Date",
+        "Costing（万）",
+        "Round",
+        "持股比例",
+        "最新所持股权价值（万）",
+        "已退出金额",
+        "回报倍数",
+        "公司简介",
+        "最新情况"
+      ],
+      "columns": [
+        {
+          "column": 1,
+          "key": "fundNarrative",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 2,
+          "key": "sourceSequence",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 3,
+          "key": "projectName",
+          "header": "被投企业简称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 4,
+          "key": "industry",
+          "header": "行业领域",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 5,
+          "key": "action",
+          "header": "Action",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 6,
+          "key": "statusText",
+          "header": "状态",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 7,
+          "key": "investmentDateText",
+          "header": "Inv. Date",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 8,
+          "key": "investmentCost",
+          "header": "Costing（万）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 9,
+          "key": "roundName",
+          "header": "Round",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 10,
+          "key": "ownershipText",
+          "header": "持股比例",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 11,
+          "key": "heldValue",
+          "header": "最新所持股权价值（万）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 12,
+          "key": "realizedAmount",
+          "header": "已退出金额",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 13,
+          "key": "returnMultiple",
+          "header": "回报倍数",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 14,
+          "key": "companyDescription",
+          "header": "公司简介",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 15,
+          "key": "latestUpdate",
+          "header": "最新情况",
+          "classification": "source",
+          "targetDataset": null
+        }
+      ],
+      "rowHandling": "PROJECT_ROUND_AND_RECONCILIATION",
+      "projectColumn": 3,
+      "roundColumn": 9,
+      "dateColumn": 7
+    },
+    {
+      "workbookRole": "fund_external",
+      "sheetOrdinal": 11,
+      "headerRows": [
+        1
+      ],
+      "headerSignature": [
+        "",
+        "",
+        "被投企业简称",
+        "行业领域",
+        "Action",
+        "状态",
+        "Inv. Date",
+        "Costing（万）",
+        "Round",
+        "持股比例",
+        "最新所持股权价值（万）",
+        "已退出金额",
+        "回报倍数",
+        "公司简介",
+        "最新情况"
+      ],
+      "columns": [
+        {
+          "column": 1,
+          "key": "fundNarrative",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 2,
+          "key": "sourceSequence",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 3,
+          "key": "projectName",
+          "header": "被投企业简称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 4,
+          "key": "industry",
+          "header": "行业领域",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 5,
+          "key": "action",
+          "header": "Action",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 6,
+          "key": "statusText",
+          "header": "状态",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 7,
+          "key": "investmentDateText",
+          "header": "Inv. Date",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 8,
+          "key": "investmentCost",
+          "header": "Costing（万）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 9,
+          "key": "roundName",
+          "header": "Round",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 10,
+          "key": "ownershipText",
+          "header": "持股比例",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 11,
+          "key": "heldValue",
+          "header": "最新所持股权价值（万）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 12,
+          "key": "realizedAmount",
+          "header": "已退出金额",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 13,
+          "key": "returnMultiple",
+          "header": "回报倍数",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 14,
+          "key": "companyDescription",
+          "header": "公司简介",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 15,
+          "key": "latestUpdate",
+          "header": "最新情况",
+          "classification": "source",
+          "targetDataset": null
+        }
+      ],
+      "rowHandling": "PROJECT_ROUND_AND_RECONCILIATION",
+      "projectColumn": 3,
+      "roundColumn": 9,
+      "dateColumn": 7
+    },
+    {
+      "workbookRole": "fund_external",
+      "sheetOrdinal": 12,
+      "headerRows": [
+        1
+      ],
+      "headerSignature": [
+        "",
+        "",
+        "被投企业简称",
+        "行业领域",
+        "Action",
+        "状态",
+        "Costing（万）",
+        "持股比例",
+        "已实现",
+        "持有价值",
+        "总股权价值（万）",
+        "回报倍数",
+        "公司简介",
+        "最新情况"
+      ],
+      "columns": [
+        {
+          "column": 1,
+          "key": "fundNarrative",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 2,
+          "key": "sourceSequence",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 3,
+          "key": "projectName",
+          "header": "被投企业简称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 4,
+          "key": "industry",
+          "header": "行业领域",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 5,
+          "key": "action",
+          "header": "Action",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 6,
+          "key": "statusText",
+          "header": "状态",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 7,
+          "key": "investmentCost",
+          "header": "Costing（万）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 8,
+          "key": "ownershipText",
+          "header": "持股比例",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 9,
+          "key": "realizedAmount",
+          "header": "已实现",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 10,
+          "key": "heldValue",
+          "header": "持有价值",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 11,
+          "key": "totalEquityValue",
+          "header": "总股权价值（万）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 12,
+          "key": "returnMultiple",
+          "header": "回报倍数",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 13,
+          "key": "companyDescription",
+          "header": "公司简介",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 14,
+          "key": "latestUpdate",
+          "header": "最新情况",
+          "classification": "source",
+          "targetDataset": null
+        }
+      ],
+      "rowHandling": "PROJECT_ROUND_AND_RECONCILIATION",
+      "projectColumn": 3,
+      "roundColumn": null,
+      "dateColumn": null
+    },
+    {
+      "workbookRole": "fund_external",
+      "sheetOrdinal": 13,
+      "headerRows": [
+        1
+      ],
+      "headerSignature": [
+        "",
+        "",
+        "被投企业简称",
+        "行业领域",
+        "Action",
+        "状态",
+        "Inv. Date",
+        "Costing（万）",
+        "最新所持股权价值（万）",
+        "已退出金额",
+        "回报倍数",
+        "公司简介",
+        "最新情况"
+      ],
+      "columns": [
+        {
+          "column": 1,
+          "key": "fundNarrative",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 2,
+          "key": "sourceSequence",
+          "header": "",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 3,
+          "key": "projectName",
+          "header": "被投企业简称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 4,
+          "key": "industry",
+          "header": "行业领域",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 5,
+          "key": "action",
+          "header": "Action",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 6,
+          "key": "statusText",
+          "header": "状态",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 7,
+          "key": "investmentDateText",
+          "header": "Inv. Date",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 8,
+          "key": "investmentCost",
+          "header": "Costing（万）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 9,
+          "key": "heldValue",
+          "header": "最新所持股权价值（万）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 10,
+          "key": "realizedAmount",
+          "header": "已退出金额",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 11,
+          "key": "returnMultiple",
+          "header": "回报倍数",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 12,
+          "key": "companyDescription",
+          "header": "公司简介",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 13,
+          "key": "latestUpdate",
+          "header": "最新情况",
+          "classification": "source",
+          "targetDataset": null
+        }
+      ],
+      "rowHandling": "PROJECT_ROUND_AND_RECONCILIATION",
+      "projectColumn": 3,
+      "roundColumn": null,
+      "dateColumn": 7
+    }
+  ],
+  "rawEvidence": {
+    "identity": [
+      "sourceSha256",
+      "sheetOrdinal",
+      "row",
+      "column"
+    ],
+    "cells": [
+      "rawValue",
+      "value",
+      "cellType",
+      "formula",
+      "cachedValue",
+      "numberFormat",
+      "mergeAnchor",
+      "comment",
+      "hyperlink"
+    ],
+    "allSheets": true,
+    "unknownColumns": "PRESERVE_AND_BLOCK",
+    "blankHeaders": "POSITIONAL_KEY",
+    "formulas": "EVIDENCE_ONLY"
+  },
+  "aggregationPolicy": {
+    "crossDatasetSum": false,
+    "mergedFinancialFill": false,
+    "subtotal": "EVIDENCE_ONLY",
+    "unknownRowKind": "BLOCK"
+  }
+}

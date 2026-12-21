@@ -1,0 +1,634 @@
+{
+  "id": "expense-v1",
+  "name": "费用明细",
+  "module": "expense",
+  "dataset": "expense",
+  "version": 1,
+  "status": "ACTIVE",
+  "description": "29个原始字段；缩小金额的单位必须明确，成本重叠不自动合并。",
+  "fieldCount": 32,
+  "fields": [
+    {
+      "key": "period",
+      "label": "年月",
+      "type": "period",
+      "required": true,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 1
+    },
+    {
+      "key": "companyId",
+      "label": "财务组织编码",
+      "type": "string",
+      "required": true,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 2
+    },
+    {
+      "key": "companyName",
+      "label": "财务组织名称",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 3
+    },
+    {
+      "key": "accountCode",
+      "label": "科目编码",
+      "type": "string",
+      "required": true,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 4
+    },
+    {
+      "key": "accountName",
+      "label": "科目显示名称",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 5
+    },
+    {
+      "key": "budgetItemCode",
+      "label": "预算项目编码",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 6
+    },
+    {
+      "key": "budgetItemName",
+      "label": "预算项目名称",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 7
+    },
+    {
+      "key": "departmentId",
+      "label": "部门编码",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 8
+    },
+    {
+      "key": "departmentName",
+      "label": "部门名称",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 9
+    },
+    {
+      "key": "budgetOrganizationCode",
+      "label": "预算组织编码",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 10
+    },
+    {
+      "key": "budgetOrganizationName",
+      "label": "预算组织名称",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 11
+    },
+    {
+      "key": "studioFlag",
+      "label": "是否工作室",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 12
+    },
+    {
+      "key": "projectId",
+      "label": "项目编码",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 13
+    },
+    {
+      "key": "projectName",
+      "label": "项目名称",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 14
+    },
+    {
+      "key": "specialProjectCode",
+      "label": "专项项目编码",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 15
+    },
+    {
+      "key": "specialProjectName",
+      "label": "专项项目名称",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 16
+    },
+    {
+      "key": "reclassificationType",
+      "label": "重分类类型",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 17
+    },
+    {
+      "key": "counterpartyId",
+      "label": "客商编码",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 18
+    },
+    {
+      "key": "counterpartyName",
+      "label": "客商名称",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 19
+    },
+    {
+      "key": "counterpartyAttribute",
+      "label": "客商属性",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 20
+    },
+    {
+      "key": "consolidationScope",
+      "label": "是否合并范围内",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 21
+    },
+    {
+      "key": "accountLevel1",
+      "label": "一级科目",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 22
+    },
+    {
+      "key": "specialName",
+      "label": "专项名称",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 23
+    },
+    {
+      "key": "mainCostType",
+      "label": "主营成本类型",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 24
+    },
+    {
+      "key": "currency",
+      "label": "币种",
+      "type": "string",
+      "required": true,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 25
+    },
+    {
+      "key": "fxRate",
+      "label": "12月平均汇率",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 26
+    },
+    {
+      "key": "originalAmount",
+      "label": "缩小金额-原币",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 27
+    },
+    {
+      "key": "amount",
+      "label": "缩小金额-本位币",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 28
+    },
+    {
+      "key": "costBehavior",
+      "label": "成本性态",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 29
+    },
+    {
+      "key": "ledger",
+      "label": "核算账簿编码",
+      "type": "string",
+      "required": true,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。"
+    },
+    {
+      "key": "unit",
+      "label": "金额单位",
+      "type": "string",
+      "required": true,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。",
+      "allowedValues": [
+        "元",
+        "万元",
+        "百万元"
+      ]
+    },
+    {
+      "key": "amountCurrency",
+      "label": "本位币或报表金额币种",
+      "type": "string",
+      "required": true,
+      "derived": true,
+      "description": "amount对应币种；currency仍保留原币币种。本位币需按已确认账簿口径填报，不推测。"
+    }
+  ],
+  "partitionFields": [
+    "companyId",
+    "ledger",
+    "period"
+  ],
+  "units": {
+    "currencyField": "currency",
+    "unitField": "unit",
+    "unknownPolicy": "BLOCK_FORMAL_METRICS",
+    "conversion": "EXPLICIT_RULE_ONLY",
+    "amountCurrencyField": "amountCurrency",
+    "originalAmountCurrencyField": "currency"
+  },
+  "instructions": [
+    "使用数据表第1行的固定字段键，不改名、不移列。",
+    "原始文件、单元格值、公式、缓存、批次和规则版本留存；不执行上传公式。",
+    "编码必须精确匹配已确认主数据；未确认的币种、单位、年份及口径需补充。",
+    "小计、合计、备注、重复表头、披露和透视结果仅作证据，不作为新增可加事实。",
+    "任一阻断错误使整批不可激活；空文件不能清空现有版本。"
+  ],
+  "layout": {
+    "dataSheet": "数据",
+    "headerRow": 1,
+    "metadataSheet": "_fts_metadata",
+    "metadata": {
+      "templateId": "expense-v1",
+      "templateVersion": 1
+    },
+    "headerSignature": [
+      "period",
+      "companyId",
+      "companyName",
+      "accountCode",
+      "accountName",
+      "budgetItemCode",
+      "budgetItemName",
+      "departmentId",
+      "departmentName",
+      "budgetOrganizationCode",
+      "budgetOrganizationName",
+      "studioFlag",
+      "projectId",
+      "projectName",
+      "specialProjectCode",
+      "specialProjectName",
+      "reclassificationType",
+      "counterpartyId",
+      "counterpartyName",
+      "counterpartyAttribute",
+      "consolidationScope",
+      "accountLevel1",
+      "specialName",
+      "mainCostType",
+      "currency",
+      "fxRate",
+      "originalAmount",
+      "amount",
+      "costBehavior",
+      "ledger",
+      "unit",
+      "amountCurrency"
+    ]
+  },
+  "sourceLayouts": [
+    {
+      "workbookRole": "expense",
+      "sheetOrdinal": 1,
+      "headerRows": [
+        1
+      ],
+      "headerSignature": [
+        "年月",
+        "财务组织编码",
+        "财务组织名称",
+        "科目编码",
+        "科目显示名称",
+        "预算项目编码",
+        "预算项目名称",
+        "部门编码",
+        "部门名称",
+        "预算组织编码",
+        "预算组织名称",
+        "是否工作室",
+        "项目编码",
+        "项目名称",
+        "专项项目编码",
+        "专项项目名称",
+        "重分类类型",
+        "客商编码",
+        "客商名称",
+        "客商属性",
+        "是否合并范围内",
+        "一级科目",
+        "专项名称",
+        "主营成本类型",
+        "币种",
+        "12月平均汇率",
+        "缩小金额-原币",
+        "缩小金额-本位币",
+        "成本性态"
+      ],
+      "columns": [
+        {
+          "column": 1,
+          "key": "period",
+          "header": "年月",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 2,
+          "key": "companyId",
+          "header": "财务组织编码",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 3,
+          "key": "companyName",
+          "header": "财务组织名称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 4,
+          "key": "accountCode",
+          "header": "科目编码",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 5,
+          "key": "accountName",
+          "header": "科目显示名称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 6,
+          "key": "budgetItemCode",
+          "header": "预算项目编码",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 7,
+          "key": "budgetItemName",
+          "header": "预算项目名称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 8,
+          "key": "departmentId",
+          "header": "部门编码",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 9,
+          "key": "departmentName",
+          "header": "部门名称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 10,
+          "key": "budgetOrganizationCode",
+          "header": "预算组织编码",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 11,
+          "key": "budgetOrganizationName",
+          "header": "预算组织名称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 12,
+          "key": "studioFlag",
+          "header": "是否工作室",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 13,
+          "key": "projectId",
+          "header": "项目编码",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 14,
+          "key": "projectName",
+          "header": "项目名称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 15,
+          "key": "specialProjectCode",
+          "header": "专项项目编码",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 16,
+          "key": "specialProjectName",
+          "header": "专项项目名称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 17,
+          "key": "reclassificationType",
+          "header": "重分类类型",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 18,
+          "key": "counterpartyId",
+          "header": "客商编码",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 19,
+          "key": "counterpartyName",
+          "header": "客商名称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 20,
+          "key": "counterpartyAttribute",
+          "header": "客商属性",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 21,
+          "key": "consolidationScope",
+          "header": "是否合并范围内",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 22,
+          "key": "accountLevel1",
+          "header": "一级科目",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 23,
+          "key": "specialName",
+          "header": "专项名称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 24,
+          "key": "mainCostType",
+          "header": "主营成本类型",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 25,
+          "key": "currency",
+          "header": "币种",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 26,
+          "key": "fxRate",
+          "header": "12月平均汇率",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 27,
+          "key": "originalAmount",
+          "header": "缩小金额-原币",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 28,
+          "key": "amount",
+          "header": "缩小金额-本位币",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 29,
+          "key": "costBehavior",
+          "header": "成本性态",
+          "classification": "source",
+          "targetDataset": null
+        }
+      ],
+      "rowHandling": "facts"
+    }
+  ],
+  "rawEvidence": {
+    "identity": [
+      "sourceSha256",
+      "sheetOrdinal",
+      "row",
+      "column"
+    ],
+    "cells": [
+      "rawValue",
+      "value",
+      "cellType",
+      "formula",
+      "cachedValue",
+      "numberFormat",
+      "mergeAnchor",
+      "comment",
+      "hyperlink"
+    ],
+    "allSheets": true,
+    "unknownColumns": "PRESERVE_AND_BLOCK",
+    "blankHeaders": "POSITIONAL_KEY",
+    "formulas": "EVIDENCE_ONLY"
+  }
+}

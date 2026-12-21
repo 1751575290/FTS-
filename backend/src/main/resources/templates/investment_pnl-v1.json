@@ -1,0 +1,429 @@
+{
+  "id": "investment_pnl-v1",
+  "name": "投资月度损益",
+  "module": "investment",
+  "dataset": "investment_pnl",
+  "version": 1,
+  "status": "ACTIVE",
+  "description": "重复方向列分别为期初/期末方向；月份缺年份时阻断；允许负数及父级科目。",
+  "fieldCount": 21,
+  "fields": [
+    {
+      "key": "period",
+      "label": "月份",
+      "type": "period",
+      "required": true,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 1
+    },
+    {
+      "key": "ledgerName",
+      "label": "核算账簿名称",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 2
+    },
+    {
+      "key": "accountName",
+      "label": "科目名称",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 3
+    },
+    {
+      "key": "counterpartyName",
+      "label": "客商名称",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 4
+    },
+    {
+      "key": "openingDirection",
+      "label": "方向",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 5
+    },
+    {
+      "key": "openingBalance",
+      "label": "期初余额",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 6
+    },
+    {
+      "key": "periodDebit",
+      "label": "本期借方",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 7
+    },
+    {
+      "key": "periodCredit",
+      "label": "本期贷方",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 8
+    },
+    {
+      "key": "cumulativeDebit",
+      "label": "借方累计",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 9
+    },
+    {
+      "key": "cumulativeCredit",
+      "label": "贷方累计",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 10
+    },
+    {
+      "key": "closingDirection",
+      "label": "方向",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 11
+    },
+    {
+      "key": "closingBalance",
+      "label": "期末余额",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 12
+    },
+    {
+      "key": "originalAmount",
+      "label": "本期发生（本位币）",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 13
+    },
+    {
+      "key": "currency",
+      "label": "币种",
+      "type": "string",
+      "required": true,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 14
+    },
+    {
+      "key": "fxRate",
+      "label": "汇率",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 15
+    },
+    {
+      "key": "amount",
+      "label": "本期发生（人民币）",
+      "type": "decimal",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 16
+    },
+    {
+      "key": "companyId",
+      "label": "公司编码（已确认主数据）",
+      "type": "string",
+      "required": true,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。"
+    },
+    {
+      "key": "ledger",
+      "label": "核算账簿编码",
+      "type": "string",
+      "required": true,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。"
+    },
+    {
+      "key": "unit",
+      "label": "金额单位",
+      "type": "string",
+      "required": true,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。",
+      "allowedValues": [
+        "元",
+        "万元",
+        "百万元"
+      ]
+    },
+    {
+      "key": "accountCode",
+      "label": "科目编码",
+      "type": "string",
+      "required": true,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。"
+    },
+    {
+      "key": "amountCurrency",
+      "label": "本位币或报表金额币种",
+      "type": "string",
+      "required": true,
+      "derived": true,
+      "description": "原始金额表头明确为人民币金额，amountCurrency据此固定为CNY；currency仍保留原币币种。",
+      "sourceConstant": "CNY"
+    }
+  ],
+  "partitionFields": [
+    "companyId",
+    "ledger",
+    "period"
+  ],
+  "units": {
+    "currencyField": "currency",
+    "unitField": "unit",
+    "unknownPolicy": "BLOCK_FORMAL_METRICS",
+    "conversion": "EXPLICIT_RULE_ONLY",
+    "amountCurrencyField": "amountCurrency",
+    "originalAmountCurrencyField": "currency"
+  },
+  "instructions": [
+    "使用数据表第1行的固定字段键，不改名、不移列。",
+    "原始文件、单元格值、公式、缓存、批次和规则版本留存；不执行上传公式。",
+    "编码必须精确匹配已确认主数据；未确认的币种、单位、年份及口径需补充。",
+    "小计、合计、备注、重复表头、披露和透视结果仅作证据，不作为新增可加事实。",
+    "任一阻断错误使整批不可激活；空文件不能清空现有版本。"
+  ],
+  "layout": {
+    "dataSheet": "数据",
+    "headerRow": 1,
+    "metadataSheet": "_fts_metadata",
+    "metadata": {
+      "templateId": "investment_pnl-v1",
+      "templateVersion": 1
+    },
+    "headerSignature": [
+      "period",
+      "ledgerName",
+      "accountName",
+      "counterpartyName",
+      "openingDirection",
+      "openingBalance",
+      "periodDebit",
+      "periodCredit",
+      "cumulativeDebit",
+      "cumulativeCredit",
+      "closingDirection",
+      "closingBalance",
+      "originalAmount",
+      "currency",
+      "fxRate",
+      "amount",
+      "companyId",
+      "ledger",
+      "unit",
+      "accountCode",
+      "amountCurrency"
+    ]
+  },
+  "sourceLayouts": [
+    {
+      "workbookRole": "investment_detail",
+      "sheetOrdinal": 2,
+      "headerRows": [
+        1
+      ],
+      "headerSignature": [
+        "月份",
+        "核算账簿名称",
+        "科目名称",
+        "客商名称",
+        "方向",
+        "期初余额",
+        "本期借方",
+        "本期贷方",
+        "借方累计",
+        "贷方累计",
+        "方向",
+        "期末余额",
+        "本期发生（本位币）",
+        "币种",
+        "汇率",
+        "本期发生（人民币）"
+      ],
+      "columns": [
+        {
+          "column": 1,
+          "key": "period",
+          "header": "月份",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 2,
+          "key": "ledgerName",
+          "header": "核算账簿名称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 3,
+          "key": "accountName",
+          "header": "科目名称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 4,
+          "key": "counterpartyName",
+          "header": "客商名称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 5,
+          "key": "openingDirection",
+          "header": "方向",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 6,
+          "key": "openingBalance",
+          "header": "期初余额",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 7,
+          "key": "periodDebit",
+          "header": "本期借方",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 8,
+          "key": "periodCredit",
+          "header": "本期贷方",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 9,
+          "key": "cumulativeDebit",
+          "header": "借方累计",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 10,
+          "key": "cumulativeCredit",
+          "header": "贷方累计",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 11,
+          "key": "closingDirection",
+          "header": "方向",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 12,
+          "key": "closingBalance",
+          "header": "期末余额",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 13,
+          "key": "originalAmount",
+          "header": "本期发生（本位币）",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 14,
+          "key": "currency",
+          "header": "币种",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 15,
+          "key": "fxRate",
+          "header": "汇率",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 16,
+          "key": "amount",
+          "header": "本期发生（人民币）",
+          "classification": "source",
+          "targetDataset": null
+        }
+      ],
+      "rowHandling": "facts"
+    }
+  ],
+  "rawEvidence": {
+    "identity": [
+      "sourceSha256",
+      "sheetOrdinal",
+      "row",
+      "column"
+    ],
+    "cells": [
+      "rawValue",
+      "value",
+      "cellType",
+      "formula",
+      "cachedValue",
+      "numberFormat",
+      "mergeAnchor",
+      "comment",
+      "hyperlink"
+    ],
+    "allSheets": true,
+    "unknownColumns": "PRESERVE_AND_BLOCK",
+    "blankHeaders": "POSITIONAL_KEY",
+    "formulas": "EVIDENCE_ONLY"
+  },
+  "accountRules": {
+    "allowedLevels": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "leafOnly": false
+  }
+}

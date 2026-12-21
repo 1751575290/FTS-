@@ -1,0 +1,481 @@
+{
+  "id": "fund_master-v1",
+  "name": "基金主数据",
+  "module": "master",
+  "dataset": "fund_master",
+  "version": 1,
+  "status": "ACTIVE",
+  "description": "基金主数据与公司持仓、项目快照分离；联系人是受保护原始字段。",
+  "fieldCount": 15,
+  "fields": [
+    {
+      "key": "fundCategory",
+      "label": "分类",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 1
+    },
+    {
+      "key": "fundName",
+      "label": "基金名称",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 2
+    },
+    {
+      "key": "generalPartner",
+      "label": "GP",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 3
+    },
+    {
+      "key": "contact",
+      "label": "联系人",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 4
+    },
+    {
+      "key": "investmentDateText",
+      "label": "投资时间",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 5
+    },
+    {
+      "key": "fundraisingEndText",
+      "label": "基金募集结束期",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 6
+    },
+    {
+      "key": "investmentTermText",
+      "label": "投资年限",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 7
+    },
+    {
+      "key": "remainingTermText",
+      "label": "基金剩余存续期",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 8
+    },
+    {
+      "key": "fundSizeText",
+      "label": "Fund Size",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 14
+    },
+    {
+      "key": "paidInStatus",
+      "label": "实缴情况",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 15
+    },
+    {
+      "key": "fundTermText",
+      "label": "基金存续期",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 16
+    },
+    {
+      "key": "activeProjectsText",
+      "label": "存续项目",
+      "type": "string",
+      "required": false,
+      "derived": false,
+      "description": "保留原始列值；规范化值与原值分别存储。",
+      "sourceColumn": 17
+    },
+    {
+      "key": "reportingCompanyId",
+      "label": "报送公司编码",
+      "type": "string",
+      "required": true,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。"
+    },
+    {
+      "key": "fundId",
+      "label": "基金编码",
+      "type": "string",
+      "required": true,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。"
+    },
+    {
+      "key": "referenceSetId",
+      "label": "参考集编码",
+      "type": "string",
+      "required": true,
+      "derived": true,
+      "description": "需明确填报或经版本化精确映射确认；缺失不得推测。"
+    }
+  ],
+  "partitionFields": [
+    "reportingCompanyId",
+    "referenceSetId"
+  ],
+  "units": {
+    "currencyField": "currency",
+    "unitField": "unit",
+    "unknownPolicy": "BLOCK_FORMAL_METRICS",
+    "conversion": "EXPLICIT_RULE_ONLY"
+  },
+  "instructions": [
+    "使用数据表第1行的固定字段键，不改名、不移列。",
+    "原始文件、单元格值、公式、缓存、批次和规则版本留存；不执行上传公式。",
+    "编码必须精确匹配已确认主数据；未确认的币种、单位、年份及口径需补充。",
+    "小计、合计、备注、重复表头、披露和透视结果仅作证据，不作为新增可加事实。",
+    "任一阻断错误使整批不可激活；空文件不能清空现有版本。"
+  ],
+  "layout": {
+    "dataSheet": "数据",
+    "headerRow": 1,
+    "metadataSheet": "_fts_metadata",
+    "metadata": {
+      "templateId": "fund_master-v1",
+      "templateVersion": 1
+    },
+    "headerSignature": [
+      "fundCategory",
+      "fundName",
+      "generalPartner",
+      "contact",
+      "investmentDateText",
+      "fundraisingEndText",
+      "investmentTermText",
+      "remainingTermText",
+      "fundSizeText",
+      "paidInStatus",
+      "fundTermText",
+      "activeProjectsText",
+      "reportingCompanyId",
+      "fundId",
+      "referenceSetId"
+    ]
+  },
+  "sourceLayouts": [
+    {
+      "workbookRole": "fund_overview",
+      "sheetOrdinal": 1,
+      "headerRows": [
+        1,
+        2
+      ],
+      "headerSignature": [
+        "分类",
+        "基金名称",
+        "GP",
+        "联系人",
+        "投资时间",
+        "基金募集结束期",
+        "投资年限",
+        "基金剩余存续期",
+        "投资成本",
+        "DPI",
+        "账面价值",
+        "持股比例",
+        "2025年\n利润影响",
+        "Fund Size",
+        "实缴情况",
+        "基金存续期",
+        "存续项目",
+        "重点投资项目",
+        null,
+        "Inv. Date",
+        "Costing",
+        "Latest FV",
+        "Multiple",
+        "最近一轮融资 / 时间",
+        "最近一轮融资 / Stage",
+        "最近一轮融资 / 投后估值",
+        "Memo",
+        null
+      ],
+      "columns": [
+        {
+          "column": 1,
+          "key": "fundCategory",
+          "header": "分类",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 2,
+          "key": "fundName",
+          "header": "基金名称",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 3,
+          "key": "generalPartner",
+          "header": "GP",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 4,
+          "key": "contact",
+          "header": "联系人",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 5,
+          "key": "investmentDateText",
+          "header": "投资时间",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 6,
+          "key": "fundraisingEndText",
+          "header": "基金募集结束期",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 7,
+          "key": "investmentTermText",
+          "header": "投资年限",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 8,
+          "key": "remainingTermText",
+          "header": "基金剩余存续期",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 9,
+          "key": "investmentCostText",
+          "header": "投资成本",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 10,
+          "key": "dpiText",
+          "header": "DPI",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 11,
+          "key": "carryingValueText",
+          "header": "账面价值",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 12,
+          "key": "ownershipRatioText",
+          "header": "持股比例",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 13,
+          "key": "annualProfitImpactText",
+          "header": "2025年\n利润影响",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 14,
+          "key": "fundSizeText",
+          "header": "Fund Size",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 15,
+          "key": "paidInStatus",
+          "header": "实缴情况",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 16,
+          "key": "fundTermText",
+          "header": "基金存续期",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 17,
+          "key": "activeProjectsText",
+          "header": "存续项目",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 18,
+          "key": "priorityProjectMarker",
+          "header": "重点投资项目",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 19,
+          "key": "projectName",
+          "header": null,
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 20,
+          "key": "investmentDateTextProject",
+          "header": "Inv. Date",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 21,
+          "key": "projectCostText",
+          "header": "Costing",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 22,
+          "key": "latestFairValueText",
+          "header": "Latest FV",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 23,
+          "key": "multipleText",
+          "header": "Multiple",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 24,
+          "key": "latestRoundDateText",
+          "header": "最近一轮融资 / 时间",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 25,
+          "key": "latestRoundStage",
+          "header": "最近一轮融资 / Stage",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 26,
+          "key": "latestPostMoneyValuationText",
+          "header": "最近一轮融资 / 投后估值",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 27,
+          "key": "memo",
+          "header": "Memo",
+          "classification": "source",
+          "targetDataset": null
+        },
+        {
+          "column": 28,
+          "key": "sourceC28",
+          "header": null,
+          "classification": "source",
+          "targetDataset": null
+        }
+      ],
+      "rowHandling": "FUND_BLOCK_AND_PROJECT",
+      "parentColumns": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17
+      ],
+      "projectColumns": [
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28
+      ]
+    }
+  ],
+  "rawEvidence": {
+    "identity": [
+      "sourceSha256",
+      "sheetOrdinal",
+      "row",
+      "column"
+    ],
+    "cells": [
+      "rawValue",
+      "value",
+      "cellType",
+      "formula",
+      "cachedValue",
+      "numberFormat",
+      "mergeAnchor",
+      "comment",
+      "hyperlink"
+    ],
+    "allSheets": true,
+    "unknownColumns": "PRESERVE_AND_BLOCK",
+    "blankHeaders": "POSITIONAL_KEY",
+    "formulas": "EVIDENCE_ONLY"
+  }
+}

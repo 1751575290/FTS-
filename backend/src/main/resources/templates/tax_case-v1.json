@@ -1,0 +1,167 @@
+{
+  "id": "tax_case-v1",
+  "name": "税务事项与里程碑",
+  "module": "tax",
+  "dataset": "tax_case",
+  "version": 1,
+  "status": "ACTIVE",
+  "description": "经人工核对后按固定模板转置录入；原表源值展示，不推算税额、比例或到期金额。",
+  "fieldCount": 15,
+  "fields": [
+    {
+      "key": "companyId",
+      "label": "公司编码",
+      "type": "string",
+      "required": true,
+      "derived": false
+    },
+    {
+      "key": "period",
+      "label": "报告期间",
+      "type": "period",
+      "required": true,
+      "derived": false
+    },
+    {
+      "key": "caseId",
+      "label": "事项编号",
+      "type": "string",
+      "required": true,
+      "derived": false
+    },
+    {
+      "key": "category",
+      "label": "事项类别",
+      "type": "string",
+      "required": true,
+      "derived": false
+    },
+    {
+      "key": "description",
+      "label": "事项说明",
+      "type": "string",
+      "required": true,
+      "derived": false
+    },
+    {
+      "key": "owner",
+      "label": "责任人",
+      "type": "string",
+      "required": false,
+      "derived": false
+    },
+    {
+      "key": "status",
+      "label": "处理状态",
+      "type": "string",
+      "required": true,
+      "derived": false,
+      "allowedValues": [
+        "待处理",
+        "处理中",
+        "已完成",
+        "待确认"
+      ]
+    },
+    {
+      "key": "occurredOn",
+      "label": "发生日期",
+      "type": "date",
+      "required": false,
+      "derived": false
+    },
+    {
+      "key": "dueOn",
+      "label": "里程碑截止日期",
+      "type": "date",
+      "required": false,
+      "derived": false
+    },
+    {
+      "key": "milestone",
+      "label": "里程碑说明",
+      "type": "string",
+      "required": false,
+      "derived": false
+    },
+    {
+      "key": "sourcePeriod",
+      "label": "原表期间或所属年度",
+      "type": "string",
+      "required": true,
+      "derived": false
+    },
+    {
+      "key": "sourceFile",
+      "label": "原始文件名",
+      "type": "string",
+      "required": true,
+      "derived": false
+    },
+    {
+      "key": "sourceSheet",
+      "label": "原始工作表",
+      "type": "string",
+      "required": true,
+      "derived": false
+    },
+    {
+      "key": "sourceCell",
+      "label": "原始单元格或范围",
+      "type": "string",
+      "required": true,
+      "derived": false
+    },
+    {
+      "key": "basis",
+      "label": "取数口径说明",
+      "type": "string",
+      "required": true,
+      "derived": false
+    }
+  ],
+  "partitionFields": [
+    "companyId",
+    "period"
+  ],
+  "instructions": [
+    "按数据表固定字段键填报，不改表头。",
+    "只覆盖本文件包含的公司和报告期间；每个分区必须包含该数据表当月全量记录。",
+    "原表期间/年度与报告期间分别保留；单位未确认时填未确认，不能换算。",
+    "只录入已确认所属公司的记录，不根据简称猜测公司。",
+    "保留原文件、原表名、单元格位置和取数说明；原始附件可随导入文件保存为证据页。",
+    "数值来自原表，不执行上传公式；空白不填零，不重复导入合计和明细。",
+    "演示数据不进入此模板。"
+  ],
+  "layout": {
+    "dataSheet": "数据",
+    "headerRow": 1,
+    "metadataSheet": "_fts_metadata",
+    "metadata": {
+      "templateId": "tax_case-v1",
+      "templateVersion": 1
+    },
+    "headerSignature": [
+      "companyId",
+      "period",
+      "caseId",
+      "category",
+      "description",
+      "owner",
+      "status",
+      "occurredOn",
+      "dueOn",
+      "milestone",
+      "sourcePeriod",
+      "sourceFile",
+      "sourceSheet",
+      "sourceCell",
+      "basis"
+    ]
+  },
+  "rawEvidence": {
+    "allSheets": true,
+    "formulas": "EVIDENCE_ONLY",
+    "unknownColumns": "PRESERVE_AND_BLOCK"
+  }
+}
