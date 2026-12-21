@@ -17,21 +17,20 @@ Accepted decisions:
 9. Local accounts; admin, maintainer, reviewer and viewer actions with explicit company/module grants. Expected <=50 users, about 10 concurrent.
 10. Deliver to GitHub FTS-, then the supplied GitLab and Linux SSH test server. Docker Compose is the deployment baseline. Credentials are supplied privately through environment/config, never committed.
 
-## Source review findings to encode
+## Source preservation requirements
 
-Private workbooks have been fully inspected. Names and structural findings are retained here, without their private financial values:
+Private source inspection stays local. Public requirements describe how to preserve and validate the input, without publishing its record counts, financial results or coverage.
 
-- Expense: a flat 29-column, 54,600-row source plus a totals row. Periods mix numeric/text forms; identifiers require string handling. Cost accounts overlap revenue/cost data. 25 account-code cells conflict with an accompanying display path; flag, do not repair silently.
-- Revenue/cost: 16 sheets including hidden disclosures, mappings and pivots; 17,519 source rows. Keep all 23 detail columns. Original relationship/classification, formula-derived mapping and manual overrides are distinct fields. Stale pivots are not facts. Preserve uncertainty instead of treating missing relationship mappings as third-party.
-- Account chart: 1,282 accounts, five levels, 88 roots; infer the sample parent pattern from validated 4/6/8/10/12-character codes. Names are not unique. Allowed account levels are template-specific: investment monthly aggregates legitimately use parent accounts.
-- Investment detail: position snapshot plus 327 monthly P&L and 1,136 monthly balance records. Preserve two financial period groups while requesting explicit year/period semantics. Negative values are valid.
-- Fund overview: 17 fund blocks with parent-child project rows. Separate fund master, company fund position, project financial snapshot. Explicit currencies and units; blank DPI is unknown.
-- Fund external investments: 13 heterogeneous sheets; separate projects, rounds, valuations, repeated headers and subtotals. Do not fill amounts down merged ranges or double-count round details and project totals.
-- Never infer the business year from a downloaded filename. Historical 2025 data exists in files named 2026.
+- Expense: preserve mixed numeric/text period forms and string identifiers. Detect conflicting account codes and display paths; do not silently repair them or double-count costs that overlap other datasets.
+- Revenue/cost: preserve every declared detail field. Original relationship/classification, formula-derived mappings and fixed overrides are distinct. Pivot summaries are not additional facts; missing relationship mappings are not proof of third-party status.
+- Account chart: build hierarchy from validated codes and explicit rules, never name equality alone. Allowed levels are template-specific; monthly investment aggregates may legitimately use parent accounts.
+- Investment: keep position snapshots, period profit/loss and balances separate. Preserve independent financial-period groups until their semantics are confirmed; negative values are valid.
+- Funds: separate fund masters, company positions, project financial snapshots, rounds and valuations. Retain currencies and units; blank ratios remain unknown. Never fill financial amounts down merged ranges or add subtotals to details.
+- Never infer a business year from a downloaded filename. Preserve source period and report period independently.
 
 ## Architecture and data invariants
 
-Java 21 / Spring Boot modular monolith plus an independently runnable worker. PostgreSQL with Flyway; local protected file storage with storage adapter. React/TypeScript/Vite, Ant Design controls, TanStack Query and ECharts.
+Java 21 / Spring Boot modular monolith plus an independently runnable worker. PostgreSQL with Flyway; local protected file storage with storage adapter. React/TypeScript/Vite, Ant Design controls, TanStack Query and Ant Design Charts (`@ant-design/plots`, Column/Line), as approved on 2026-12-18. Chart tooltips expose source-detail drilldown; columns also support direct clicking. The equivalent table retains exact values and keyboard drilldown.
 
 Immutable source file and row payload plus typed financial projections. Use NUMERIC/BigDecimal and decimal strings at API boundaries. Preserve source formulas/cached values as evidence, never execute them. Uploaded archives are bounded by file, expanded size, row and column limits.
 
@@ -45,9 +44,15 @@ Draft results reference active versions. A monthly release records a complete ma
 
 Desktop-first, Chinese, shallow navigation, a restrained dark navigation rail and light workspace. Dense useful tables, thin dividers, modest radii and typographic hierarchy; avoid decorative gradients, giant rounded cards and marketing copy. Main modules have analysis/data tabs with a persistent applied-filter bar.
 
-Import center: choose template/version, download instructions/example, upload, progress, partition preview, issue filters, source row drilldown, annotated report download, apply and revision chain. Distinguish business invalidity from system failure.
+The user's latest navigation clarification removes the former 01/02/06/08 entries from the financial workspace. This group now contains only 收入、成本、毛利、费用管理、投资管理、税务管理 (former 03/04/05/07; no visible numeric prefixes). The topic workspace contains 合并经营、主体经营、减值测算、AI 风险预警; its duplicate tax entry has been removed. Remove the separate monthly-collaboration sidebar group and all monthly checking/publication buttons and dialogs from business modules. Keep `/releases` compatible with existing bookmarks and release-only home access; the underlying company/month-wide checklist, immutable snapshot, locking, reopening and authorization semantics remain unchanged.
+
+Settings navigation (corrected with the user's screenshot on 2026-12-18): “系统设置” is an expandable inline Ant Design sidebar submenu, with the standard template library, master data, user permissions and audit as four indented child items. There are no additional horizontal settings tabs. Clicking its title/chevron only expands or collapses the submenu and preserves the current page. Opening a settings child route automatically expands the parent and highlights the child; manual collapse remains effective until another settings route is opened. Original feature URLs, master-data subtype links, query parameters and permission gates remain supported. The legacy /settings URL opens the first authorized function. Import/export history remains in the shared header dialog. The screenshot supplies the navigation pattern; the existing orange/gray/black/white theme is retained.
+
+Import dialog: choose template/version, download instructions/example, upload, progress, partition preview, issue filters, source row drilldown, annotated report download, apply and revision chain. Distinguish business invalidity from system failure.
 
 Row browser: company/period/currency and domain dimensions, search, query/reset, saved views, columns, server sorting, totals and asynchronous export; source drawer shows raw versus normalized values, batch, file, row, template and rules.
+
+Import/export placement (corrected and merged by the user on 2026-12-18): a single compact “导入导出” header icon opens one centered Ant Design modal, with an internal segmented switch for imports and exports. It includes global import history and the authenticated user's export history across authorized functions. All contextual import and export task entry points reuse this same modal component: module/template imports select the import workflow, and exports select the created job's details. Revenue, expense, investment and template-library imports retain fixed templates, validation, revision and explicit apply. Switching between imports and exports preserves selected upload files, revision context, filters and history pagination. Hidden histories/details pause polling; closing preserves the underlying page and its filter draft. Detail exports remain initiated in the data browser, and analysis pages export source details with applied filters and pinned source versions without navigating away. History/detail, revision and template selection stay inside the shared modal. No import scope means the import switch is disabled and import data is not requested. Existing direct task/detail URLs remain supported for compatibility. No owner, module, company or release permissions change.
 
 Dashboards: revenue/cost/margin trends and customer/game/region analysis; expense monthly composition, rates and department/vendor special topics; investment asset mix, P&L impact, concentration, fund/project drilldown. Show missing versus zero explicitly; display units, period, comparison basis and source version. Every chart has equivalent tabular data. Preserve navigation/filter state when returning from drilldown.
 
@@ -56,6 +61,14 @@ Monthly workspace: required dataset checklist per company/month, validation/rule
 Master data: company, account tree, customer/counterparty, project, department, fund and mappings. Exact code/approved alias matching only. Name conflicts and missing references route to an explicit mapping queue. Users and scope grants are admin-managed.
 
 ## Acceptance
+
+### 2026-12-18 business-priority update
+
+The user's newer mind map prioritizes revenue/cost/margin, expense, investment and tax (03/04/05/07). The detailed source inventory, record-model alignment, completed UI/workflow changes and unanswered financial rules are in [business-alignment-2026-12.md](business-alignment-2026-12.md). This supersedes tax's earlier low-priority prototype classification, while formal tax ingestion/calculation remains blocked on confirmed source and calculation rules. The user confirmed monthly full replacement applies only to company/period partitions represented in the file; omitted partitions retain their active versions. Existing atomic partition replacement implements this scope. Revenue mapping columns and their lookup keys have been verified directly from source formulas; external FX snapshot provenance remains unconfirmed.
+
+The subsequent tax mind map resolves the numbered priority: 1 invoice quota monitoring, 2 tax payment analysis, 3 tax burden monitoring, 4 tax risk; prioritize 2/3/4. These are business sections, not workbook sheet numbers. Payment analysis includes inflow/outflow, region and tax type. Burden monitoring includes R&D incentives, key tax adjustments and available losses. Risk includes annual counts, category details and item timelines. Existing advertising, entertainment and loss source structures remain under burden monitoring. The supplied chart examples guide presentation; screenshot amounts, years, thresholds and completion rates are not approved calculation rules. Source/period/currency alignment, tax policies and real risk records still require confirmation before data integration or calculation.
+
+Reviewers/admins may return completed unapplied imports with an immutable reason and uploaders correct through a new revision. One merged import/export dialog remains mandatory. Financial pages use dashboard/detail tabs and business topic presets; investment project details open as same-page tabs with missing values distinct from zero. Business menu order follows 01–08, with 09 public fields/rules beneath system settings.
 
 - End-to-end valid/invalid fixed-template import with annotated errors, apply, rows, dashboard, release/lock, reopen, revised import and old-version replay.
 - Field crosswalk covers every supplied column including duplicated headers and supplemental text. Legacy totals remain reconciliation evidence, not additional facts.

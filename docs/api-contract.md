@@ -4,9 +4,11 @@
 
 Base `/api`. JSON uses camelCase, UUID/string identifiers, `YYYY-MM` periods, ISO instants and decimal strings. Successful responses are the object itself; pagination is `{items,total,page,pageSize}`. Errors are RFC-style `{status,code,title,detail,traceId,fieldErrors?}`. Invalid user input=400/422; unauthenticated=401; forbidden=403; stale version/closed month=409. One-based pages; max pageSize=100. Download routes return files with safe Content-Disposition.
 
-Session login uses an HttpOnly cookie; CSRF protection applies to mutations. `GET /auth/csrf` provides the CSRF token/header name. `POST /auth/login {username,password}`, `POST /auth/logout`, `GET /auth/me` -> `{id,username,displayName,roles,companyIds,modules}`. No default production password: bootstrap admin uses environment variables, demo profile gets a generated local secret in an ignored file.
+Session login uses an HttpOnly cookie; CSRF protection applies to mutations. `GET /auth/csrf` provides the CSRF token/header name. `POST /auth/login {username,password}`, `POST /auth/logout`, `GET /auth/me` -> `{id,username,displayName,roles,companyIds,modules,companies:[{id,name}]}`. Login and me both include the current names of only the user's authorized companies, including historical/inactive companies still authorized. This display directory requires an authenticated session, not master-data module access; it does not grant access to master records. Filtering continues to submit stable `companyIds`, never names. Clients tolerate older sessions without `companies` and explicitly label missing names. No default production password: bootstrap admin uses environment variables, demo profile gets a generated local secret in an ignored file.
 
 Missing/invalid CSRF returns HTTP 403 with `code=CSRF_INVALID`, distinct from normal permission denial. A client clears cached CSRF/session state on 401; after CSRF_INVALID it can refresh the token and check login state but must not silently replay a business mutation.
+
+The existing computed `admin` boolean is retained in login/me responses for compatibility; server authorization continues to use the current grants and roles.
 
 Modules: `revenue`, `expense`, `investment`, `master`, `imports`, `releases`, `admin`; prototypes `consolidation`, `entities`, `impairment`, `tax`, `risk`. Functional datasets initially `expense`, `revenue_cost`, `investment_position`, `investment_pnl`, `investment_balance`, `investee_financial`, `fund_master`, `fund_position`, `fund_project`, `fund_round`, `fund_valuation`, `account_chart`. Each is a named versioned template, never inferred with AI.
 
@@ -21,6 +23,10 @@ Shared `CurrentUser` provides `UUID id()`, `boolean isAdmin()`, `Set<String> rol
 Concrete client shapes: CSRF is `{token,headerName}`. Dataset catalog entries are `{id,name,module,description,fields,partitionFields}`. Saved views return `{id,name,module,configuration,version,createdAt,updatedAt}`. Export job detail is `{id,dataset,status,totalRows,progress,createdAt,finishedAt,filename,error,canDownload}` with states `QUEUED,RUNNING,READY,FAILED`. Import detail includes `expectedRevision`, an opaque string binding the entire declared partition/version preview; clients return it unmodified when applying. Empty or stale tokens cannot activate data.
 
 ## Imports and templates
+
+2026-12-18 review addition: `POST /imports/{id}/return {reason}` returns the updated batch. Requires REVIEWER/ADMIN plus current imports, dataset module and every batch company grant. Only completed, unapplied READY/INVALID batches may be returned. Reason is required (1–1000 trimmed characters). The transaction serializes with apply on the batch row; a concurrent apply/return has one winner. RETURNED is a terminal batch state: cannot apply, cannot overwrite its review reason, and workers do not reprocess it. Use the existing `revisionOf` upload to correct data in a new batch. Original file, parsed rows, issues, prior active partitions and history remain intact.
+
+Batch detail/list now include `canReturn`, `returnReason`, `returnedBy`, `returnedAt` (ISO instant). Returned batches remain readable/downloadable subject to existing complete source-scope checks. Invalid role/scope -> 403; missing/invalid reason -> 400 `RETURN_REASON_REQUIRED`; incompatible state -> 409 `BATCH_NOT_RETURNABLE`. `IMPORT_RETURNED` audit stores the reason and previous state. No financial formula, import partition key or active-version semantics changed.
 
 - `GET /templates` -> template catalog `{id,name,module,dataset,version,description,status,fieldCount}`.
 - `GET /templates/{id}` -> manifest with fields `{key,label,type,required,sourceColumn?,derived?,description?,allowedValues?}` and partition fields, units and instructions.
@@ -60,13 +66,15 @@ Dataset results also expose `totalsByCurrency: [{currency,unit,kind:'REPORTING'|
 - `GET /releases?companyId=&period=&page=1&pageSize=50` -> paginated authorized history; `GET /releases/{id}` -> the same release shape. `status` is LOCKED only for the currently locked latest release, otherwise HISTORICAL.
 - `POST /releases/{id}/reopen {reason}` -> `{id,companyId,period,status:'DRAFT',reason,reopenedAt}`. REVIEWER/ADMIN only, nonblank reason required. Only the current latest locked release may be reopened; attempting an older release returns 409. Reopening appends an audit event and preserves the original immutable snapshot.
 
-The latest company rule with key `monthly-requirements` must be ACTIVE and contain `requiredDatasets:[datasetId,...]` (nonempty) and `requiredRules:[ruleKey,...]`. No configuration means no inferred completeness. Configured requiredRules are additional requirements: intrinsic dependencies are always included for required or existing applicable datasets (`revenue_cost` requires `revenue-classification` and `cost-source`; `investment_pnl` requires `investment-pnl`). Each dependency must have a latest ACTIVE version with valid configuration; an older ACTIVE row never overrides a later PENDING/DISABLED row. Every selected revenue_cost category must belong to that company's confirmed revenue/cost category sets; unknown or null values mark the dataset PENDING and block publication with 422. Superseded versions, other months and other companies are excluded from that check. The release pins the latest version of every company rule, including PENDING/DISABLED records, as `ruleVersions:[{companyId,ruleKey,versionId,version}]`; `versionId` identifies `fts_rule_version.id`.
+The latest company rule with key `monthly-requirements` must be ACTIVE and contain `requiredDatasets:[datasetId,...]` (nonempty) and `requiredRules:[ruleKey,...]`. No configuration means no inferred completeness. Configured requiredRules are additional requirements: intrinsic dependencies are always included for required or existing applicable datasets (`revenue_cost` requires `revenue-classification` and `cost-source`; `investment_pnl` requires `investment-pnl`). Each dependency must have a latest ACTIVE version with valid configuration; an older ACTIVE row never overrides a later PENDING/DISABLED row. Every selected revenue_cost classification value must belong to that company's confirmed revenue/cost sets; unknown or null values mark the dataset PENDING and block publication with 422. The `revenue-classification` configuration accepts `classificationField: "category" | "accountCode"` (omitted defaults to `category` for existing rules). `revenueCategories` and `costCategories` hold exact values of that field; account codes are not prefix matches. Both sets must be nonempty and disjoint, and `revenueSign`/`costSign` must be 1 or -1. Unsupported fields keep analytics and publication pending. Superseded versions, other months and other companies are excluded from that check. The release pins the latest version of every company rule, including PENDING/DISABLED records, as `ruleVersions:[{companyId,ruleKey,versionId,version}]`; `versionId` identifies `fts_rule_version.id`.
 
 `manifest` contains `{partitions:[{partitionId,versionId,dataset,companyId,asOfDate?}],asOfDate}` for all existing applicable company datasets. `requiredDatasets` defines which missing datasets block publication, not which existing facts may be omitted; missing nonrequired datasets do not block, but any existing selected data that is unready does. Monthly data uses the exact month. Snapshot data selects the latest active snapshot at or before month end per dataset/company/ledger/fund/reference-set grain; actual snapshot dates accompany the partition references and earlier snapshots are not added together. Reference datasets pin their current active reference sets. All selected versions participate in the preview token, lock set and immutable release.
 
 Publication and import application lock in this order: sorted `company-data|companyId`, sorted `month|companyId|YYYY-MM`, sorted `partition|keyHash`, using PostgreSQL transaction advisory locks on `hashtextextended(key,0)`. Publication briefly prevents concurrent rule-version insertion while checking/pinning rules. Snapshot imports conservatively reject when any same-company locked month is at or after the snapshot month; those affected months must be reopened before applying the revision.
 
 ## Master data, configuration, views and exports
+
+- `GET /exports?status=&page=1&pageSize=50` -> `{items,total,page,pageSize}` of the authenticated user's export jobs across currently authorized modules. Items use the same public summary as `GET /exports/{id}`. Apply owner, module, full company scope and published-version access checks before counting and paging; never return another user's jobs or filesystem paths. Optional status: QUEUED/RUNNING/READY/FAILED. Maximum page size 100. Download continues to revalidate current scope separately.
 
 - `GET /master/{type}` query/page (types companies/accounts/counterparties/projects/departments/funds/mappings/rules); `POST /master/{type}` and `PUT /master/{type}/{id}` create a new effective version with reason rather than destructive historical rewrite. Account tree supports more than four levels.
 - `GET /views?module=&page=1&pageSize=50` -> paginated private views; `GET /views/{id}` -> one owned view. `POST /views {name,module,configuration}` -> 201. `PUT /views/{id} {name,module,configuration,expectedVersion}` -> 200; stale version=409. `DELETE /views/{id}` -> 204. All authenticated roles may manage their own views, subject to current module/company grants; another owner sees 404. Response `{id,name,module,configuration,version,createdAt,updatedAt}`.
@@ -75,6 +83,18 @@ Publication and import application lock in this order: sorted `company-data|comp
 - `GET/POST /admin/users`, `PUT /admin/users/{id}`; roles/grants and password reset require ADMIN; secrets never returned.
 - `GET /audit-events` authorized filters; security-sensitive writes and business transitions append audit events.
 
+## Revenue analysis additions (December 2026)
+
+`POST /analytics/revenue/query` accepts optional `versionIds` using DataQuery's exact version semantics, including an explicit empty list. Version IDs fix a single dataset; expenseRatio and multi-dataset investment selections with versionIds return `400 MULTI_DATASET_FIXED_SCOPE`. Multi-dataset released queries remain supported. Fixed sources/releases return PENDING comparison until an explicit comparable-version selection is supported; they never compare a partial pinned selection to a wider active period.
+
+Revenue dimension `projectRegion` groups `(projectName,mappedRegion)` in PostgreSQL. Returned rows include `dimensionKey` (opaque tuple identity), a display `dimension`, and `dimensionFilters` (the two exact `eq` filters, retaining nulls). Pass the filters to source queries; do not split human-readable labels. Plain dimensions are unchanged.
+
+Revenue/cost breakdowns include `share` (percentage decimal string or null) and `shareStatus`; the denominator is the full same-currency/source-unit total before the 200-group chart limit. Missing data/rules remain PENDING; only a known, complete zero denominator is UNDEFINED. Nonperiod revenue/cost groups sort by precise amount descending; periods remain chronological.
+
+Revenue dimension/trend rows include `comparison` with `status`, `value`, `change`, `changeRate`, and corresponding prior `dimension`. Missing comparable groups are not inferred as zero. Gross-margin change is in percentage points; changeRate uses the absolute previous value. Truncated comparisons remain PENDING. The response also exposes `comparisonScope`, `comparisonSourceVersions`, `comparisonRuleVersions`; use those exact versions/periods for prior-row drilldown, never current-source versions.
+
+For projectName/projectRegion and a selected grossProfit metric, `lossProjectsStatus` and `lossProjects` expose negative gross-profit groups only when the complete grouping is ready. Truncated or incomplete results return PENDING and no formal loss list. Unassigned costs remain their own null-project group; no allocation or anomaly threshold is inferred. Source scope, authorization, decimal-string transport, immutable versions and snapshot FX are unchanged.
+
 ## Shared SQL contract (coordinator-owned)
 
 Use UUID primary keys for transactional rows, string codes for master IDs, `timestamptz`, `numeric`, JSONB for full source payload and manifest. Core migration `V001__platform.sql` owns `fts_user`, `fts_user_role`, `fts_user_company`, `fts_user_module`, `fts_company`, `fts_audit_event`, `fts_master_record`, `fts_rule_version`, `fts_saved_view`, `fts_month_state`, `fts_month_release`.
@@ -82,3 +102,41 @@ Use UUID primary keys for transactional rows, string codes for master IDs, `time
 Import migration `V002__imports.sql` owns `fts_template`, `fts_import_batch`, `fts_import_row`, `fts_import_issue`, `fts_data_partition`, `fts_partition_version`, `fts_data_row`, `fts_job`, `fts_export`. `fts_data_row` is a typed analytical projection of an immutable import row: `dataset,company_id,ledger,period,as_of_date,currency,account_code,account_name,counterparty_id,counterparty_name,project_id,project_name,department_id,department_name,fund_id,category,amount,original_amount,fx_rate,unit,values_json,source_values_json,batch_id,sheet_name,row_number,partition_version_id`. Index scope/version/dataset/period and common dimensions; explicitly retain all original domain fields in named JSON keys and expose them through template columns. Separate position/project/round grains use their dataset IDs and cannot be blindly unioned.
 
 Module agents must synchronize exact table columns before accessing another module's tables. Core and import schema owners publish their complete SQL definitions before dependent analytics code. No feature may bypass active partition version joins.
+
+## Tax source observations (2026-12)
+
+`POST /api/tax/{dataset}/query` accepts the existing `DataQuery` for `tax_observation` or `tax_case` only. All company/module authorization and active/released/pinned version validation are inherited from `QueryScope`. Response extends the dataset query response with `chartRows: DataRow[]`, `chartTruncated: boolean`, `versionIds: UUID[]`, and `dataMode: "SOURCE_VALUES"`. The service resolves versions once for the table and chart. Up to 200 matching records are returned in full for the chart regardless of table pagination; above 200, `chartRows=[]` and `chartTruncated=true`. Export through the existing `/api/exports` with the same filters and returned version IDs. Normal row-lineage endpoints remain available.
+
+`tax_observation-v1`: companyId, period, report, metric, category, nullable decimal-string value, currency, unit, sourcePeriod, sourceFile, sourceSheet, sourceCell, basis. Report/metric combinations are fixed; the service does not calculate tax metrics or aggregate unlike observations. Unit may explicitly be `未确认`; such observations cannot be used for comparative plots or proportions. Value never projects into the generic `amount` total.
+
+`tax_case-v1`: companyId, period, caseId, category, description, nullable owner, status, nullable occurredOn/dueOn/milestone, and the same source provenance fields. A duplicate company/period/caseId in one batch blocks activation. Dates/statuses are source facts, not inferred deadlines or risk conclusions. Chart counts from tax_observation are not implicitly recomputed from tax_case across unconfirmed reporting periods.
+
+Both fixed templates replace only included company/report-month partitions and preserve all prior versions. Existing blocking validation, preview, return, revision, apply and source evidence endpoints apply. There is no tax demo API: client demo fixtures are synthetic, separately labeled, and never serve as fallback for real query errors or empty source records.
+# 收入分析指标卡双比较（2026-12）
+
+`POST /analytics/revenue/query` 的每项 `metrics` 追加 `comparisons`，键为 `previous-year`、`previous-period`，值沿用 `comparison` 的十进制字符串、状态、基期范围和版本字段。两种基期与本期在同一个 REPEATABLE READ 事务内读取。`comparison`、图表行和 `comparisonSourceVersions` 继续对应请求指定的比较模式；`none` 不生成图表比较。
+
+顶层 `cardComparisonSources[mode]` 返回基期 `sourceVersions`、`ruleVersions`、`scope`，以及比较本期的 `currentSourceVersions`、`currentRuleVersions`、`currentScope`，供追溯。固定发布／源版本不扩大到活动基期，比较标为 PENDING；缺少完整期间或可比数据也为 PENDING。零基期的 changeRate 为 null，毛利率 change 为百分点。
+
+收入模块：卡片总额仍是所选期间合计；同比将所选期间平移 12 个月，与上年同期比较。卡片月环比单独计算筛选截止月对上月，不以累计总额代替截止月金额；`comparisons[mode]` 增加 `currentValue`（十进制字符串或 null）、`currentPeriodFrom`、`currentPeriodTo`、`currentVersion`。截止月缺数保持 PENDING，不自动回退至最近有数月份。月度图形和表格的环比将每个月对应到上月，`comparisonScope` 为完整查询范围前移一个月，其来源版本与卡片月环比的单月来源分别返回。费用、投资原有等长期间比较不变。
+# Revenue dimension ordering
+
+`POST /analytics/revenue/query` accepts optional `dimensionOrder: "asc" | "desc"` (default `desc`). Revenue and cost dimension groups are ranked by their exact aggregated amount before the chart limit, then returned in that order; monthly series remain chronological. Totals and contribution shares use the complete authorized range. This does not change source-row `sort` or version scope. Comparison groups retain their existing matching and truncation rules; derived gross profit/margin charts remain suppressed when group coverage is incomplete.
+
+### 导入结果核对（2026-12-18）
+- 相同原文件允许创建新的校验批次；相同幂等键仍返回同一批次。上传和校验不直接改变生效数据。
+- 批次新增 `requiresOverwriteConfirmation`、`fieldLabels`；已有版本或文件内重复需用户确认。`POST /imports/{id}/apply` 接受 `overwriteConfirmed`，未确认时返回 `409 OVERWRITE_CONFIRMATION_REQUIRED`；继续校验 `expectedRevision`，原子覆盖文件包含的完整分区，保留其他范围和历史。
+- `GET /imports/{id}/preview` 增加服务端 `result=errors|valid`、`change=duplicate|new|replacement|fileDuplicate` 筛选。行返回 `changeType=DUPLICATE|NEW|UNRESOLVED`、`replacesPartition`、`fileDuplicate`、`importResult=SUCCESS|ERROR|PENDING`、`errors`。重复按校验时保存的版本和完整规范值一致判断；NEW 指没有完全相同的内容，覆盖范围内可能是修改或新增，不推断未经确认的业务唯一键。
+- `GET /imports/{id}/existing?partition={keyHash}` 分页查看本批次覆盖范围的原版本明细；省略 partition 为所有受影响的原版本。相同批次及公司权限检查，不能任意指定版本读取。
+- 反馈 Excel 在原始数据与校验问题页之外增加“失败数据”页：错误行的原字段、原位置、失败原因和修改建议。全量覆盖仍需修正完整数据文件后上传；反馈下载继续遵守完整来源公司范围授权。
+- `GET /imports/{id}/failures` 独立导出“失败数据与原因.xlsx”，只含已解析且有错误的来源行、完整原字段、原位置和失败原因。`canDownloadFailedRows` 独立于整本原件/反馈授权；批次权限、公司范围及非拥有者来源核验照常检查，生成前后及分页时复核授权。允许拥有者下载自己提交的未知公司错误行，不包含任何附属工作表或旧业务数据。无错误行返回 `404 NO_FAILED_ROWS`。
+- 新上传入口在 READY 且 `requiresOverwriteConfirmation=false`、具备维护权限/应用令牌、无错误及旧版本时自动以 `overwriteConfirmed=false` 发起应用；历史记录入口不自动应用。有重复或覆盖仍需显式确认。按钮文案为“上传并导入”，表单提前说明这个行为。
+
+### 收入成本取消聚合维度（2026-12-18）
+`POST /analytics/revenue/query` 支持显式 `dimension: "none"`，表示不按业务维度拆组，展示所选范围整体指标。继续按币种、单位分别计算，不混加；table/breakdowns 每个指标及币种单位一条“所选范围”，series 为空，不偷偷恢复月度聚合。公司、期间、filters、releaseId/versionIds 与同比环比口径保持原有规则。省略 dimension 继续使用旧默认行为，其他模块维度行为不变。
+
+### 收入仪表盘默认期间（2026-12-18）
+
+收入分析可传 `periodMode: "latest-year"`。仅在未提供起止期间且非发布／固定版本时，从授权活动版本内、符合当前筛选的实际数据取得最新月份。`metrics` 使用该月金额、上年同月同比及上月环比；`series/table/breakdowns` 使用该年1月至最新数据月。显式期间或 `periodMode: "selected"` 按所选范围汇总卡片、同范围分月绘图；累计同比为上年同范围，月环比仍为截止月对上月。省略 periodMode 保持原接口语义。
+
+收入响应增加 `metricScope`、`metricSourceVersions`、`metricRuleVersions`、`metricVersion`，用于卡片标题和卡片来源追溯；原 `scope/sourceVersions/ruleVersions/version` 对应主图与导出范围。两组数据及其比较在同一只读事务中读取。固定版本（含空列表）不扩大范围；无实际数据不猜测最新月份；缺基期明确返回缺失期间，不生成同比数值。
