@@ -1,0 +1,450 @@
+/* Keep the application's Ant Design controls. Size the analysis by available
+   content width so a collapsed navigation rail and a narrow preview both fit. */
+.revenue-analysis-workspace {
+  container: income / inline-size;
+}
+.revenue-analysis-workspace .page-heading {
+  margin: 0 0 4px;
+}
+.revenue-analysis-workspace .page-heading h1 {
+  font-size: 21px;
+  font-weight: 650;
+  line-height: 32px;
+  letter-spacing: 0.2px;
+}
+.revenue-analysis-workspace .analysis-filter-strip .filter-strip {
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 12px 16px;
+  overflow: visible;
+}
+.revenue-analysis-workspace .analysis-filter-strip .filter-field {
+  font-size: 12px;
+  flex: 1 1 170px;
+}
+.revenue-analysis-workspace .analysis-filter-strip .company-scope-field {
+  flex: 1.4 1 195px;
+}
+.revenue-analysis-workspace .analysis-filter-strip .filter-field[role='group'] {
+  flex: 1.5 1 284px;
+}
+.revenue-analysis-workspace .analysis-filter-strip .filter-field .ant-select,
+.revenue-analysis-workspace .analysis-filter-strip .filter-field .ant-picker-range {
+  flex: auto;
+  width: 0;
+  min-width: 0;
+}
+.revenue-analysis-workspace .analysis-filter-strip .ant-picker-input input {
+  font-size: 13px;
+}
+.revenue-analysis-workspace .analysis-filter-strip .filter-strip-actions {
+  margin-inline-start: auto;
+  margin-right: 0;
+  right: auto;
+  padding: 0;
+  position: static;
+  border: 0;
+  box-shadow: none;
+}
+.revenue-scope {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+.revenue-scope strong {
+  margin-left: 6px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.revenue-analysis-workspace .analysis-filter-strip .applied-bar .ant-tag {
+  font-size: 11px;
+}
+.revenue-analysis-workspace .analysis-filter-strip .applied-bar {
+  padding-block: 5px;
+}
+body:has(.revenue-analysis-workspace) {
+  min-width: 0;
+}
+@media (max-width: 1079px) {
+  .workspace-content:has(.revenue-analysis-workspace) {
+    padding-inline: 12px;
+  }
+}
+@media (max-width: 760px) {
+  .revenue-analysis-workspace .page-heading {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
+.revenue-coverage.ant-btn {
+  font-size: 12px;
+  color: #875115;
+  background: #fff6e5;
+  border: 1px solid #ffdfb5;
+  padding: 0 9px;
+}
+.revenue-coverage span:last-child {
+  color: var(--accent-text);
+  font-weight: 500;
+}
+.revenue-coverage-detail {
+  max-width: min(490px, 80vw);
+  max-height: 300px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.8;
+}
+.revenue-coverage-detail p {
+  margin: 2px 0;
+}
+.revenue-analysis-workspace .revenue-metric-section {
+  margin: 12px 0;
+}
+.revenue-analysis-workspace .revenue-metric-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.revenue-analysis-workspace .revenue-metric-card {
+  border-radius: 6px;
+  position: relative;
+  min-width: 0;
+  transition: border-color 0.18s;
+}
+.revenue-analysis-workspace .revenue-metric-card:hover {
+  border-color: #f7be96;
+}
+.revenue-analysis-workspace .revenue-metric-card.is-selected {
+  border-color: var(--accent);
+  background: #fffaf5;
+}
+.revenue-analysis-workspace .revenue-metric-select.ant-btn {
+  padding: 13px 16px 8px;
+  gap: 3px;
+  min-height: 0;
+}
+.revenue-analysis-workspace .revenue-metric-select.ant-btn:hover {
+  background: #fffaf5;
+  color: var(--text);
+}
+.revenue-analysis-workspace .revenue-metric-select .metric-label {
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 20px;
+  display: flex;
+  color: #343434;
+  gap: 7px;
+  justify-content: start;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 0;
+}
+.revenue-metric-select .metric-label::before {
+  content: '';
+  height: 10px;
+  width: 10px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+[data-metric='cost'] .revenue-metric-select .metric-label::before {
+  background: #8b9098;
+}
+[data-metric='grossProfit'] .revenue-metric-select .metric-label::before {
+  background: #fff3e5;
+  border: 2px solid #da5b00;
+}
+[data-metric='grossMargin'] .revenue-metric-select .metric-label::before {
+  border-radius: 50%;
+  background: #262626;
+}
+.revenue-analysis-workspace .revenue-metric-select .metric-value {
+  font-family: Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  color: #1c1e21;
+  font-size: clamp(23px, 2.5cqi, 30px);
+  letter-spacing: -0.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  margin: 2px 0 6px;
+  display: block;
+}
+.revenue-analysis-workspace [data-metric='grossProfit'] .metric-value {
+  color: #c25205;
+}
+.revenue-analysis-workspace .revenue-metric-unit {
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0;
+}
+.revenue-analysis-workspace [data-metric='grossMargin'] .revenue-metric-unit {
+  font-size: 0.72em;
+  color: inherit;
+  margin-left: 2px;
+  font-weight: 500;
+}
+.revenue-analysis-workspace .revenue-card-comparison {
+  font-size: 12px;
+  color: #666;
+  line-height: 18px;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.revenue-analysis-workspace .revenue-card-comparison > span:first-child {
+  flex: none;
+}
+.revenue-analysis-workspace .revenue-card-comparison:last-child > span:last-child {
+  color: #27292e;
+  font-weight: 500;
+}
+.revenue-analysis-workspace .revenue-card-footer {
+  margin: 0 16px;
+  align-items: center;
+  padding: 5px 0;
+  border-color: #f1f1f1;
+}
+.revenue-card-footer .ant-btn-link {
+  font-size: 12px;
+  padding: 0;
+  gap: 3px;
+}
+.revenue-analysis-workspace .data-panel > .table-toolbar {
+  padding: 10px 16px;
+  flex-wrap: wrap;
+}
+.revenue-analysis-workspace .table-title {
+  font-size: 15px;
+}
+.revenue-analysis-workspace .table-title .small {
+  font-weight: 400;
+  font-size: 12px;
+}
+.revenue-analysis-workspace .data-panel .ant-tag {
+  margin: 0;
+}
+.revenue-analysis-workspace .analysis-chart-group {
+  padding: 16px 14px 0;
+  border-bottom: 0;
+}
+.revenue-duo {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(305px, 1fr);
+  align-items: start;
+}
+.revenue-duo > * {
+  min-width: 0;
+}
+.revenue-duo .revenue-overview-charts {
+  grid-template-columns: minmax(0, 1fr);
+}
+.revenue-analysis-workspace .revenue-combined-chart h3,
+.revenue-projects h3 {
+  font-size: 14px;
+  margin: 0 0 10px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.revenue-projects {
+  border-left: 1px solid var(--line);
+  padding: 16px 18px;
+  align-self: stretch;
+}
+.revenue-projects h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.revenue-projects h3 span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.contribution-head,
+.contribution-values {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
+  text-align: right;
+  gap: 5px;
+  align-items: center;
+  width: 100%;
+  font-size: 12px;
+  padding: 0;
+}
+.contribution-head {
+  color: #68696b;
+  font-size: 12px;
+  background: #f7f8f9;
+  padding: 6px 5px;
+}
+.contribution-head span:first-child,
+.contribution-name {
+  text-align: left;
+}
+.contribution-item {
+  padding: 8px 5px 11px;
+  border-bottom: 1px solid #efefef;
+}
+.contribution-item:focus-within,
+.contribution-item:hover {
+  background: #fff8f2;
+}
+.contribution-values {
+  line-height: 20px;
+  font-weight: 500;
+  font-size: 13px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+  margin-bottom: 5px;
+}
+.contribution-item .ant-btn.ant-btn-link:hover {
+  background: transparent;
+  color: var(--accent-text);
+}
+.contribution-name {
+  font-weight: 550;
+}
+.contribution-track,
+.contribution-note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted);
+}
+.contribution-track .ant-progress {
+  margin: 0;
+  flex: 1;
+}
+.contribution-note {
+  padding: 12px 5px 0;
+  flex-wrap: wrap;
+}
+@container income (max-width:1030px) {
+  .revenue-analysis-workspace .revenue-metric-grid {
+    gap: 8px;
+  }
+  .revenue-analysis-workspace .revenue-metric-select.ant-btn {
+    padding: 12px 12px 8px;
+  }
+  .revenue-analysis-workspace .revenue-card-footer {
+    margin: 0 12px;
+  }
+  .revenue-analysis-workspace .analysis-filter-strip .filter-strip {
+    gap: 10px;
+    padding: 10px 12px;
+  }
+  .revenue-analysis-workspace .analysis-filter-strip .filter-field {
+    flex-basis: 156px;
+  }
+  .revenue-analysis-workspace .analysis-filter-strip .company-scope-field {
+    flex-basis: 182px;
+  }
+  .revenue-analysis-workspace .analysis-filter-strip .filter-field[role='group'] {
+    flex-basis: 268px;
+  }
+  .revenue-projects {
+    padding: 16px 12px;
+  }
+}
+@container income (max-width:795px) {
+  .revenue-analysis-workspace .revenue-metric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .revenue-duo {
+    display: block;
+  }
+  .revenue-projects {
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+  .revenue-analysis-workspace .table-toolbar-actions {
+    flex-wrap: wrap;
+  }
+}
+@container income (max-width:405px) {
+  .revenue-analysis-workspace .revenue-metric-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.contribution-values .ant-btn {
+  height: auto;
+  padding: 0;
+  font-size: 13px;
+  white-space: normal;
+  justify-content: end;
+  line-height: 20px;
+  min-width: 0;
+  text-align: right;
+}
+.contribution-values .ant-btn:hover {
+  text-decoration: underline;
+}
+
+.coverage-band {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 10px 16px 0;
+}
+.coverage-calendar {
+  display: flex;
+  min-width: 0;
+  gap: 4px;
+  flex: 1;
+  max-width: 620px;
+}
+.coverage-calendar span {
+  font-size: 11px;
+  min-width: 26px;
+  text-align: center;
+  flex: 1;
+  background: #f4f5f6;
+  color: #73767b;
+  border-radius: 3px;
+  line-height: 23px;
+}
+.coverage-calendar span.has-data {
+  color: #a44300;
+  background: #ffead9;
+  font-weight: 600;
+}
+.revenue-stacked .revenue-projects {
+  border-left: 0;
+  border-top: 1px solid var(--line);
+}
+@container income (max-width:700px) {
+  .coverage-calendar {
+    flex-basis: 100%;
+    flex-wrap: wrap;
+  }
+}
+
+.revenue-analysis-workspace .data-panel {
+  margin-top: 12px;
+}
+.revenue-analysis-workspace .revenue-metric-select .metric-value {
+  font-variant-numeric: tabular-nums;
+}
+.revenue-analysis-workspace .revenue-card-comparison > span:last-child {
+  overflow-wrap: anywhere;
+}
+@media (max-height: 820px) {
+  .revenue-analysis-workspace .revenue-metric-select.ant-btn {
+    padding-block: 10px 6px;
+    gap: 2px;
+  }
+  .revenue-analysis-workspace .revenue-card-footer {
+    padding: 3px 0;
+  }
+  .revenue-analysis-workspace .revenue-metric-select .metric-value {
+    margin: 1px 0 3px;
+  }
+  .revenue-analysis-workspace .analysis-chart-group,
+  .revenue-projects {
+    padding-top: 12px;
+  }
+}

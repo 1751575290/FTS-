@@ -45,6 +45,9 @@ const server = setupServer(
   http.get('*/api/exports/history-export', () => HttpResponse.json(exportJob)),
   http.get('*/api/imports', () => HttpResponse.json({ items: [batch], total: 1, page: 1, pageSize: 50 })),
   http.get('*/api/imports/history-batch', () => HttpResponse.json(batch)),
+  http.get('*/api/imports/history-batch/preview', () =>
+    HttpResponse.json({ items: [], total: 0, page: 1, pageSize: 50 }),
+  ),
   http.get('*/api/imports/history-batch/issues', () =>
     HttpResponse.json({ items: [], total: 0, page: 1, pageSize: 50 }),
   ),

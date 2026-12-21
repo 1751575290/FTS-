@@ -18,6 +18,7 @@ export function AnalyticsFilters({
   onChange,
   onApply,
   onReset,
+  metricPeriod,
   amountOrder = false,
 }: {
   module: string;
@@ -27,6 +28,7 @@ export function AnalyticsFilters({
   onChange: (query: AnalyticsQuery) => void;
   onApply: () => void;
   onReset: () => void;
+  metricPeriod?: string;
   amountOrder?: boolean;
 }) {
   const labels: Record<string, string> = {
@@ -170,12 +172,25 @@ export function AnalyticsFilters({
           {applied.periodFrom || '起始不限'} ～ {applied.periodTo || '截止不限'}
         </Tag>
         {(module !== 'revenue' || applied.currency) && <Tag>{applied.currency || '分别列示各币种'}</Tag>}
-        <Tag>{dimensions.find((field) => field.key === applied.dimension)?.label || applied.dimension}</Tag>
+        <Tag>
+          {applied.dimension === 'none'
+            ? '不聚合'
+            : dimensions.find((field) => field.key === applied.dimension)?.label || applied.dimension}
+        </Tag>
         {(module !== 'revenue' || applied.comparison !== 'none') && (
           <Tag>{labels[applied.comparison] || applied.comparison}</Tag>
         )}
         {JSON.stringify(draft) !== JSON.stringify(applied) && (
           <span className="draft-indicator">条件已修改，请应用</span>
+        )}
+        {module === 'revenue' && applied.versionIds !== undefined && (
+          <Tag>已固定 {applied.versionIds.length} 个来源版本</Tag>
+        )}
+        {metricPeriod && (
+          <span className="revenue-scope">
+            {applied.periodMode === 'latest-year' ? '最新月指标' : '所选期间指标'}{' '}
+            <strong>{metricPeriod}</strong>
+          </span>
         )}
       </div>
     </section>

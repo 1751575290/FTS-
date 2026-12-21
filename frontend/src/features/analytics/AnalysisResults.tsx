@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Button, Radio, Select, Table, Tag } from 'antd';
 import type { DataQuery, Dataset } from '../../api/types';
 import { EmptyState } from '../../components/States';
 import { formatDecimal } from '../../components/format';
 import { AnalysisChart } from './AnalysisChart';
+import { RevenueCoverage } from './RevenueInsights';
 import { RevenueOverviewChart } from './RevenueOverviewChart';
 import { ExportAction, type ExportOption } from '../datasets/ExportAction';
 import { RevenueLossProjects } from './RevenueLossProjects';
@@ -37,6 +38,7 @@ export function AnalysisResults({
   exportOptions = [],
   activeMetric = 'all',
   onMetricSelect,
+  projectPanel,
   secondary = false,
   sourceQuery,
 }: {
@@ -53,6 +55,7 @@ export function AnalysisResults({
   exportOptions?: ExportOption[];
   activeMetric?: string;
   onMetricSelect?: (metric: string) => void;
+  projectPanel?: ReactNode;
   secondary?: boolean;
   sourceQuery?: (row: AnalysisRecord) => DataQuery | undefined;
 }) {
@@ -76,18 +79,44 @@ export function AnalysisResults({
   const tableRows = ((chartMode === 'trend' ? data?.series : data?.table) || []).filter((row) =>
     selectedMetrics.includes(row.metric),
   );
+  const months =
+    module === 'revenue' && chartMode === 'trend'
+      ? chartRows
+          .filter((r) => r.status === 'READY' && r.dimension)
+          .map((r) => r.dimension!)
+          .sort()
+      : [];
+  const last = months.at(-1);
+  const span = last
+    ? (Number(last.slice(0, 4)) - Number(months[0].slice(0, 4))) * 12 +
+      Number(last.slice(-2)) -
+      Number(months[0].slice(-2)) +
+      1
+    : 0;
   return (
     <section className="surface data-panel" aria-label={title}>
       <div className="table-toolbar">
         <div className="table-title">
-          {title}
+          {module === 'revenue'
+            ? chartMode === 'trend'
+              ? '月度趋势'
+              : applied.dimension === 'none'
+                ? '范围汇总'
+                : '分组对比'
+            : title}
           {module === 'revenue' && (
             <span className="small muted">
               {' '}
               · {displayedMetric === 'all' ? '综合对比' : metricNames[displayedMetric]}
             </span>
           )}
-          <Tag>{data ? statusLabels[data.readiness.status] || data.readiness.status : '等待查询'}</Tag>
+          <Tag>
+            {module === 'revenue' && data?.readiness.missingCoverage?.length
+              ? '期间不完整'
+              : data
+                ? statusLabels[data.readiness.status] || data.readiness.status
+                : '等待查询'}
+          </Tag>
         </div>
         <div className="table-toolbar-actions">
           <>
@@ -132,6 +161,11 @@ export function AnalysisResults({
           )}
         </div>
       </div>
+      {module === 'revenue' && data && !!data.readiness.reasons.length && <RevenueCoverage data={data} />}
+      {chartMode === 'breakdown' &&
+        data?.metrics
+          .filter((m) => selectedMetrics.includes(m.key) && m.dimensionNotice)
+          .map((m) => <Alert type="info" showIcon key={m.key} title={m.dimensionNotice} />)}
       {data?.readiness.groupsTruncated && (
         <Alert
           type="warning"
@@ -142,13 +176,16 @@ export function AnalysisResults({
       {mode === 'chart' &&
       module === 'revenue' &&
       ['revenue', 'cost', 'grossMargin'].every((metric) => selectedMetrics.includes(metric)) ? (
-        <RevenueOverviewChart
-          periodLabel={revenuePeriodLabel(data?.scope)}
-          rows={chartRows.filter((row) => row.metric !== 'grossProfit')}
-          dimension={chartMode === 'trend' ? 'period' : applied.dimension}
-          trend={chartMode === 'trend'}
-          onSelect={(row) => onDrill(row, chartMode === 'trend' ? 'period' : applied.dimension)}
-        />
+        <div className={projectPanel ? (span > 5 ? 'revenue-stacked' : 'revenue-duo') : undefined}>
+          <RevenueOverviewChart
+            periodLabel={revenuePeriodLabel(data?.scope)}
+            rows={chartRows.filter((row) => row.metric !== 'grossProfit')}
+            dimension={chartMode === 'trend' ? 'period' : applied.dimension}
+            trend={chartMode === 'trend'}
+            onSelect={(row) => onDrill(row, chartMode === 'trend' ? 'period' : applied.dimension)}
+          />
+          {projectPanel}
+        </div>
       ) : mode === 'chart' ? (
         <AnalysisChart
           rows={chartRows}

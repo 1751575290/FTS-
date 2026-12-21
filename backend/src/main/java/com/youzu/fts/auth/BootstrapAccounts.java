@@ -6,6 +6,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.AclEntry;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Base64;
@@ -67,8 +71,29 @@ public class BootstrapAccounts implements ApplicationRunner {
         Path target=Path.of(secretFile).toAbsolutePath().normalize();
         try {
             Files.createDirectories(target.getParent());
-            Path temporary=Files.createTempFile(target.getParent(),".fts-bootstrap-",".secret",PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+            boolean posix=Files.getFileStore(target.getParent()).supportsFileAttributeView("posix");
+            Path temporary=posix
+                    ? Files.createTempFile(target.getParent(),".fts-bootstrap-",".secret",PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
+                    : Files.createTempFile(target.getParent(),".fts-bootstrap-",".secret");
             try {
+                if(!posix) {
+                    // Restrict and verify the empty file before any secret is written on Windows.
+                    var acl=Files.getFileAttributeView(temporary,AclFileAttributeView.class);
+                    if(acl==null) throw new IOException("Owner-only file permissions unavailable");
+                    // Elevated processes may create files owned by the Administrators group.
+                    var user=new com.sun.security.auth.module.NTSystem();
+                    var owner=temporary.getFileSystem().getUserPrincipalLookupService()
+                            .lookupPrincipalByName(user.getDomain()+"\\"+user.getName());
+                    if(owner instanceof java.nio.file.attribute.GroupPrincipal)
+                        throw new IOException("The demo secret needs an individual file owner");
+                    if(!owner.equals(acl.getOwner())) acl.setOwner(owner);
+                    var entry=AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(owner)
+                            .setPermissions(java.util.EnumSet.allOf(AclEntryPermission.class)).build();
+                    acl.setAcl(java.util.List.of(entry));
+                    var saved=acl.getAcl();
+                    if(saved.size()!=1 || saved.getFirst().type()!=AclEntryType.ALLOW || !saved.getFirst().principal().equals(owner))
+                        throw new IOException("Owner-only ACL could not be verified");
+                }
                 Files.writeString(temporary,"username="+username+"\npassword="+password+"\n");
                 Files.move(temporary,target,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
             } finally { Files.deleteIfExists(temporary); }

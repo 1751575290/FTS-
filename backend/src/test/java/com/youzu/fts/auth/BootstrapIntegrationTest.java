@@ -5,6 +5,9 @@ import com.youzu.fts.common.AuditService;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -51,7 +54,18 @@ class BootstrapIntegrationTest {
     @Test void demoCreatesProtectedRandomSecretAndRetainsExistingAccountOnRestart() throws Exception {
         var initializer=bootstrap("demo","","");initializer.run(new DefaultApplicationArguments());
         Path file=temporary.resolve("admin-secret.txt");String text=Files.readString(file);
-        assertThat(Files.getPosixFilePermissions(file)).isEqualTo(PosixFilePermissions.fromString("rw-------"));
+        if(Files.getFileStore(file).supportsFileAttributeView("posix")) {
+            assertThat(Files.getPosixFilePermissions(file)).isEqualTo(PosixFilePermissions.fromString("rw-------"));
+        } else {
+            var acl=Files.getFileAttributeView(file,AclFileAttributeView.class);
+            var owner=Files.getOwner(file);
+            assertThat(owner).isNotInstanceOf(java.nio.file.attribute.GroupPrincipal.class);
+            assertThat(acl.getAcl()).singleElement().satisfies(entry->{
+                assertThat(entry.type()).isEqualTo(AclEntryType.ALLOW);
+                assertThat(entry.principal()).isEqualTo(owner);
+                assertThat(entry.permissions()).contains(AclEntryPermission.READ_DATA,AclEntryPermission.WRITE_DATA);
+            });
+        }
         String secret=text.lines().filter(line->line.startsWith("password=")).findFirst().orElseThrow().substring(9);
         assertThat(secret).hasSizeGreaterThanOrEqualTo(24);
         var authenticated=accounts.authenticate("admin",secret);

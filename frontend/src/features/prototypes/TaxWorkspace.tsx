@@ -17,23 +17,36 @@ import { taxReports, taxSections } from './taxReports';
 import { TaxFieldTable } from './TaxFieldTable';
 import { TaxCharts } from './TaxCharts';
 import { TaxPanel, type TaxPanelScope } from './TaxPanel';
+import { TaxSnapshot } from './TaxSnapshot';
 import { TaxDemoSource, TaxMilestones, TaxRecords } from './TaxRecords';
 import { taxRequest, type TaxDataset, type TaxResult } from './taxData';
 import { demoTaxCompanies, demoTaxPeriods, queryTaxDemo, taxDemoCsv, demoTaxMetrics } from './taxDemo';
 
 export function TaxWorkspace() {
+  const [params] = useSearchParams();
+  if (params.has('query')) return <TaxSnapshot key={params.toString()} params={params} />;
+  return <TaxReports />;
+}
+
+function TaxReports() {
   const user = useUser();
   const location = useLocation();
   const { remember } = useWorkspacePageState();
   const [params, setParams] = useSearchParams();
   const tab = ['data', 'timeline'].includes(params.get('tab') || '') ? params.get('tab')! : 'dashboard';
   const mode = params.get('dataMode') === 'actual' ? 'actual' : 'demo';
-  const scopeKey = params.get('view') || params.get('batch') || 'default';
+  const initialCompany = params.get('companyId');
+  const initialPeriod = params.get('period');
+  const scopeKey =
+    params.get('view') || params.get('batch') || JSON.stringify([initialCompany, initialPeriod]);
   const initialFilters = {
     key: scopeKey,
     scope: 'summary',
-    companies: { demo: [] as string[], actual: [] as string[] },
-    period: params.get('period') === 'all' ? '' : '2025-12',
+    companies: { demo: [] as string[], actual: initialCompany ? [initialCompany] : ([] as string[]) },
+    periods: {
+      demo: '2025-12',
+      actual: initialPeriod && /^\d{4}-(0[1-9]|1[0-2])$/.test(initialPeriod) ? initialPeriod : '',
+    },
   };
   const saved = location.state?.workspaceTax as
     | {
@@ -42,12 +55,15 @@ export function TaxWorkspace() {
         view: { key: string; page: number; search: string; draftSearch: string };
       }
     | undefined;
-  const [filters, setFilters] = useState(saved?.userId === user.id ? saved.filters : initialFilters);
-  const { scope, companies, period } = filters.key === scopeKey ? filters : initialFilters;
+  const [filters, setFilters] = useState(
+    saved?.userId === user.id && saved.filters.periods ? saved.filters : initialFilters,
+  );
+  const { scope, companies, periods } = filters.key === scopeKey ? filters : initialFilters;
+  const period = periods[mode];
   const updateFilters = (patch: Partial<typeof filters>) =>
     setFilters((previous) => ({ ...(previous.key === scopeKey ? previous : initialFilters), ...patch }));
   const setScope = (scope: string) => updateFilters({ scope });
-  const setPeriod = (period: string) => updateFilters({ period });
+  const setPeriod = (period: string) => updateFilters({ periods: { ...periods, [mode]: period } });
   const selectedCompanies = scope === 'company' ? companies[mode].slice(0, 1) : companies[mode];
   const [view, setView] = useState<{
     key: string;

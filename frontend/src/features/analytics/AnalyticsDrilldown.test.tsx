@@ -71,7 +71,7 @@ const server = setupServer(
       sourceVersions: [
         { dataset: 'revenue_cost', companyId: 'C001', partitionId: 'p', versionId: 'source-fixed' },
       ],
-      ruleVersions: [],
+      ruleVersions: [{ ruleKey: 'revenue-classification', versionId: 'classified' }],
     });
   }),
 );
@@ -115,6 +115,7 @@ it.each(['table', 'chart'])(
       companyIds: ['C001'],
       currency: 'CNY',
       versionIds: ['source-fixed'],
+      revenueSource: { metric: 'revenue', ruleVersionIds: ['classified'] },
       filters: [
         { field: 'projectName', operator: 'eq', value: '合成项目' },
         { field: 'unit', operator: 'eq', value: '元' },
@@ -127,6 +128,7 @@ it.each(['table', 'chart'])(
     expect(JSON.parse(screen.getByLabelText('下钻范围').textContent!)).toEqual({
       companyIds: ['C001'],
       versionIds: ['source-fixed'],
+      revenueSource: { metric: 'revenue', ruleVersionIds: ['classified'] },
       filters: [],
       sort: [],
       page: 1,
@@ -222,6 +224,7 @@ it('drills from a trend tooltip by period with its currency, unit and fixed sour
     companyIds: ['C001'],
     currency: 'USD',
     versionIds: ['source-fixed'],
+    revenueSource: { metric: 'revenue', ruleVersionIds: ['classified'] },
     filters: [
       { field: 'period', operator: 'eq', value: '2026-11' },
       { field: 'unit', operator: 'eq', value: '元' },

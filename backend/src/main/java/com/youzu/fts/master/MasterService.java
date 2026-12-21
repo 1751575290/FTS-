@@ -3,6 +3,7 @@ package com.youzu.fts.master;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.youzu.fts.analytics.AnalyticsRules;
 import com.youzu.fts.auth.AccessPolicy;
 import com.youzu.fts.common.ApiException;
 import com.youzu.fts.common.AuditService;
@@ -32,8 +33,10 @@ public class MasterService {
     private final ObjectMapper mapper;
     private final AuditService audit;
     private final Clock clock;
-    public MasterService(AccessPolicy access,JdbcTemplate jdbc,NamedParameterJdbcTemplate named,ObjectMapper mapper,AuditService audit,Clock clock) {
+    private final AnalyticsRules metricRules;
+    public MasterService(AccessPolicy access,JdbcTemplate jdbc,NamedParameterJdbcTemplate named,ObjectMapper mapper,AuditService audit,Clock clock,AnalyticsRules metricRules) {
         this.access=access;this.jdbc=jdbc;this.named=named;this.mapper=mapper;this.audit=audit;this.clock=clock;
+        this.metricRules=metricRules;
     }
     public PageResponse<MasterRecord> list(String type,String companyId,String query,String parentId,boolean rootsOnly,Paging paging) {
         checkType(type); access.requireModule("master");
@@ -92,6 +95,10 @@ public class MasterService {
         if(!revise && existing>0) throw new ApiException(409,"MASTER_EXISTS","编码已存在，请修订现有版本");
         if(revise && existing==0) throw new ApiException(404,"MASTER_NOT_FOUND","未找到主数据记录");
         if(revise && !existing.equals(input.expectedVersion())) throw new ApiException(409,"STALE_VERSION","主数据已被修改，请刷新后重试");
+        if(type.equals("rules") && ruleStatus.equals("ACTIVE")) {
+            var issues=metricRules.configurationIssues(id,mapper.valueToTree(input.data()));
+            if(!issues.isEmpty()) throw new ApiException(422,"INVALID_RULE_CONFIGURATION",String.join("。",issues));
+        }
         int version=existing+1;
         UUID versionId=UUID.randomUUID();var actor=access.currentUser();var now=clock.instant();
         if(company && !revise) {

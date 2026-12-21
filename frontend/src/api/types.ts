@@ -69,6 +69,7 @@ export interface DataQuery {
   currency?: string;
   releaseId?: string;
   versionIds?: string[];
+  revenueSource?: { metric: string; ruleVersionIds: string[] };
   filters: Filter[];
   sort: Sort[];
   page: number;
@@ -83,6 +84,7 @@ export interface DataRow {
   sourceValues?: Record<string, unknown>;
 }
 export interface DataResult extends Page<DataRow> {
+  versionIds?: string[];
   columns: Field[];
   totals: Record<string, string | null>;
   totalsByCurrency?: {

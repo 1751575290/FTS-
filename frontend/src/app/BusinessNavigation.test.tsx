@@ -66,7 +66,8 @@ it('keeps tax only in the financial workspace and preserves the remaining topic 
 
 it('opens the authorized tax workspace for a tax-only account', async () => {
   renderApp(<App />, user);
-  expect(await screen.findByRole('heading', { name: '税务管理' })).toBeInTheDocument();
+  // This is the first navigation that loads the lazy tax workspace chunk.
+  expect(await screen.findByRole('heading', { name: '税务管理' }, { timeout: 4000 })).toBeInTheDocument();
   expect(screen.queryByText('尚未分配业务模块')).not.toBeInTheDocument();
 });
 

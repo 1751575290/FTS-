@@ -1,4 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import './revenue.css';
+import { ReloadOutlined } from '@ant-design/icons';
+import { RevenueProjects } from './RevenueInsights';
+import { revenuePeriodLabel } from './revenuePeriodLabel';
 import { Alert, Button } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
@@ -10,6 +14,7 @@ import { AnalyticsFilters } from './AnalyticsFilters';
 import { AnalysisTopics } from './AnalysisTopics';
 import { revenueDimensions } from './revenueDimensions';
 import { AnalysisMetrics } from './AnalysisMetrics';
+import { revenueSource } from './revenueSource';
 import { RevenueMetricCards } from './RevenueMetricCards';
 import { PendingImportNotice } from '../imports/PendingImportNotice';
 import { AnalysisEvidence } from './AnalysisEvidence';
@@ -228,11 +233,22 @@ export function AnalyticsWorkspace({
     row?: AnalysisRecord,
     field = applied.dimension,
     previous = false,
-    forCard = false,
+    cardMetric?: string,
   ): DataQuery | undefined => {
     if (!data) return;
     const dataset = datasets.find((candidate) => candidate.id === datasetId);
     if (!dataset) return;
+    const forCard = !!cardMetric;
+    const metric =
+      module === 'expense' && datasetId === 'revenue_cost'
+        ? 'revenue'
+        : cardMetric || row?.metric || activeMetric;
+    const rules = previous
+      ? data.comparisonRuleVersions || []
+      : forCard
+        ? data.metricRuleVersions || data.ruleVersions
+        : data.ruleVersions;
+    if (row && field === 'period' && dataset.partitionFields?.includes('asOfDate')) field = 'asOfDate';
     const scope = forCard ? data.metricScope || data.scope : data.scope;
     const versionIds = (
       previous
@@ -271,6 +287,8 @@ export function AnalyticsWorkspace({
       filters.push({ field: reportingCurrencyField, operator: 'eq', value: null });
     return {
       companyIds: scope.companyIds,
+      ...(datasetId === 'revenue_cost' &&
+        metric !== 'all' && { revenueSource: revenueSource(metric, rules) }),
       ...(!dataset.partitionFields?.includes('asOfDate') && {
         periodFrom: previous ? data.comparisonScope?.periodFrom : scope.periodFrom,
         periodTo: previous ? data.comparisonScope?.periodTo : scope.periodTo,
@@ -293,9 +311,9 @@ export function AnalyticsWorkspace({
     row?: AnalysisRecord,
     field = applied.dimension,
     previous = false,
-    forCard = false,
+    cardMetric?: string,
   ) => {
-    const query = sourceQuery(datasetId, row, field, previous, forCard);
+    const query = sourceQuery(datasetId, row, field, previous, cardMetric);
     if (query) onDrilldown(datasetId, query, { applied, mode, chartMode, activeMetric });
   };
   const exportOptions = datasets
@@ -394,18 +412,22 @@ export function AnalyticsWorkspace({
   return (
     <div className={module === 'revenue' ? 'revenue-analysis-workspace' : undefined}>
       <PageHeader
-        eyebrow="FINANCIAL ANALYSIS"
+        eyebrow={module === 'revenue' ? undefined : 'FINANCIAL ANALYSIS'}
         title={titles[module]}
         description={
           module === 'investment'
             ? '投资与基金快照分别展示；按截止日读取各主体最近快照，损益单独按期间统计。'
             : module === 'revenue'
-              ? '默认指标展示最新数据月，主图展示该年度；应用筛选后使用同一期间范围。'
+              ? undefined
               : '指标、图表与明细使用同一筛选范围和数据版本。'
         }
         extra={
           <>
-            <Button loading={result.isFetching} onClick={() => result.refetch()}>
+            <Button
+              icon={module === 'revenue' ? <ReloadOutlined /> : undefined}
+              loading={result.isFetching}
+              onClick={() => result.refetch()}
+            >
               刷新分析
             </Button>
           </>
@@ -454,6 +476,9 @@ export function AnalyticsWorkspace({
         module={module}
         draft={filterDraft}
         applied={filterApplied}
+        metricPeriod={
+          module === 'revenue' && data ? revenuePeriodLabel(data.metricScope || data.scope) : undefined
+        }
         dimensions={dimensions}
         onChange={change}
         onApply={() => {
@@ -489,7 +514,7 @@ export function AnalyticsWorkspace({
         <ErrorState error={result.error} retry={() => result.refetch()} />
       ) : (
         <>
-          {data && !!data.readiness.reasons.length && (
+          {module !== 'revenue' && data && !!data.readiness.reasons.length && (
             <Alert
               showIcon
               type="warning"
@@ -511,7 +536,7 @@ export function AnalyticsWorkspace({
               busy={result.isFetching}
               activeMetric={activeMetric}
               onSelect={selectMetric}
-              onSource={(dataset) => drill(dataset, undefined, applied.dimension, false, true)}
+              onSource={(dataset, metric) => drill(dataset, undefined, applied.dimension, false, metric)}
             />
           ) : (
             <AnalysisMetrics data={data} datasets={datasets} busy={result.isFetching} onSource={drill} />
@@ -527,6 +552,17 @@ export function AnalyticsWorkspace({
             chartMode={chartMode}
             setMode={setMode}
             setChartMode={setChartMode}
+            projectPanel={
+              module === 'revenue' &&
+              applied.dimension === 'period' &&
+              activeMetric === 'all' &&
+              data?.cardProjects?.rows.length ? (
+                <RevenueProjects
+                  data={data}
+                  onDrill={(row) => drill('revenue_cost', row, 'projectName', false, row.metric)}
+                />
+              ) : undefined
+            }
             onDrill={rowDrill}
             exportOptions={exportOptions}
             activeMetric={module === 'revenue' ? activeMetric : 'all'}

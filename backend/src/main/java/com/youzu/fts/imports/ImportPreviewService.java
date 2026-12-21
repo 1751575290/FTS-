@@ -30,8 +30,10 @@ public class ImportPreviewService {
             CASE WHEN r.partition_key IS NULL OR r.company_id IS NULL OR NOT jsonb_exists(CAST(:companies AS jsonb),r.company_id) THEN 'UNRESOLVED'
               WHEN EXISTS (SELECT 1 FROM fts_data_row d WHERE d.partition_version_id=(p->>'activeVersionId')::uuid
                 AND d.company_id=r.company_id AND d.values_json=r.normalized_values) THEN 'DUPLICATE' ELSE 'NEW' END AS change_type,
-            dup.row_hash IS NOT NULL AS file_duplicate
+            dup.row_hash IS NOT NULL AS file_duplicate, m.message AS master_replacement
           FROM fts_import_row r LEFT JOIN partitions ON p->'key'=r.partition_key
+            LEFT JOIN fts_import_issue m ON m.batch_id=r.batch_id AND m.sheet_name=r.sheet_name
+                AND m.row_number=r.row_number AND m.code='MASTER_REPLACEMENT'
             LEFT JOIN duplicates dup ON dup.row_hash=r.row_hash WHERE r.batch_id=:id)
         """;
     public PageResponse<Map<String,Object>> preview(UUID id,String sheet,Integer row,String result,String change,Paging paging){
@@ -41,7 +43,7 @@ public class ImportPreviewService {
         if(sheet!=null&&!sheet.isBlank()){where+=" AND sheet_name=:sheet";params.addValue("sheet",sheet);}
         if(row!=null){if(row<0)throw new ApiException(400,"INVALID_ROW","行号无效");where+=" AND row_number=:row";params.addValue("row",row);}
         if(result!=null&&!result.isBlank())where+=switch(result){case "errors"->" AND has_errors";case "valid"->" AND NOT has_errors";default->throw new ApiException(400,"INVALID_RESULT_FILTER","导入结果筛选无效");};
-        if(change!=null&&!change.isBlank())where+=switch(change){case "duplicate"->" AND change_type='DUPLICATE'";case "new"->" AND change_type='NEW'";case "replacement"->" AND previous_version IS NOT NULL";case "fileDuplicate"->" AND file_duplicate";default->throw new ApiException(400,"INVALID_CHANGE_FILTER","重复检测筛选无效");};
+        if(change!=null&&!change.isBlank())where+=switch(change){case "duplicate"->" AND change_type='DUPLICATE'";case "new"->" AND change_type='NEW' AND master_replacement IS NULL";case "replacement"->" AND (previous_version IS NOT NULL OR master_replacement IS NOT NULL)";case "fileDuplicate"->" AND file_duplicate";default->throw new ApiException(400,"INVALID_CHANGE_FILTER","重复检测筛选无效");};
         long total=jdbc.queryForObject(PREVIEW+" SELECT count(*) FROM classified"+where,params,Long.class);
         var items=new ArrayList<Map<String,Object>>();
         String sql=PREVIEW+"""
@@ -55,6 +57,7 @@ public class ImportPreviewService {
             item.put("sourceValues",json.read(record.get("raw_values")).path("values"));item.put("normalizedValues",json.read(record.get("normalized_values")));
             item.put("hasErrors",record.get("has_errors"));item.put("hasWarnings",record.get("has_warnings"));
             item.put("changeType",record.get("change_type"));item.put("replacesPartition",record.get("previous_version")!=null);
+            if(record.get("master_replacement")!=null)item.put("masterReplacement",record.get("master_replacement"));
             item.put("fileDuplicate",record.get("file_duplicate"));item.put("errors",json.read(record.get("errors")));
             item.put("importResult",batch.get("status").equals("APPLIED")?"SUCCESS":Boolean.TRUE.equals(record.get("has_errors"))?"ERROR":"PENDING");
             items.add(item);

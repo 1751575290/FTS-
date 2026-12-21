@@ -59,8 +59,9 @@ def upload(api, company, fields, template_bytes, values, path, revision_of=None)
     return wait_for(api, '/imports/' + batch['id'], {'QUEUED', 'PARSING', 'VALIDATING'})
 
 
-def apply(api, batch):
-    return api.call('POST', '/imports/' + batch['id'] + '/apply', {'expectedRevision': batch['expectedRevision']})
+def apply(api, batch, *, overwrite=False):
+    return api.call('POST', '/imports/' + batch['id'] + '/apply', {'expectedRevision': batch['expectedRevision'],
+                                                                    'overwriteConfirmed': overwrite})
 
 
 def assert_money(value, expected):
@@ -146,6 +147,7 @@ def main():
     passed('corrected revision: explicit apply, 3 rows, exact revenue/cost/profit/margin and source lineage')
 
     export_scope = dict(scope, pageSize=1, filters=[{'field': 'category', 'operator': 'eq', 'value': '收入'}])
+    export_scope['versionIds'] = api.call('POST', '/datasets/revenue_cost/query', export_scope)['versionIds']
     export = api.call('POST', '/exports', {'dataset': 'revenue_cost', 'query': export_scope})
     export = wait_for(api, '/exports/' + export['id'], {'QUEUED', 'RUNNING'})
     assert export['status'] == 'READY' and export['totalRows'] == 2
@@ -169,7 +171,7 @@ def main():
     revised = upload(api, company, fields, template_bytes, rows, folder / 'revised.xlsx', corrected['id'])
     assert revised['status'] == 'READY'
     try:
-        apply(api, revised)
+        apply(api, revised, overwrite=True)
         raise AssertionError('Locked month accepted revised apply')
     except RuntimeError as error:
         assert isinstance(error.__cause__, urllib.error.HTTPError) and error.__cause__.code == 409
@@ -179,8 +181,18 @@ def main():
 
     api.call('POST', '/releases/' + release['id'] + '/reopen', {'reason': '合成验收：测试修订及历史回放'})
     revised = api.call('GET', '/imports/' + revised['id'])
-    assert apply(api, revised)['status'] == 'APPLIED'
+    assert apply(api, revised, overwrite=True)['status'] == 'APPLIED'
     assert_money(api.call('POST', '/datasets/revenue_cost/query', scope)['totals']['amount'], '480')
+    pinned = api.call('POST', '/exports', {'dataset': 'revenue_cost', 'query': export_scope})
+    pinned = wait_for(api, '/exports/' + pinned['id'], {'QUEUED', 'RUNNING'})
+    assert pinned['status'] == 'READY' and pinned['totalRows'] == 2
+    book = load_workbook(io.BytesIO(api.call('GET', '/exports/' + pinned['id'] + '/download', raw=True)))
+    try:
+        pinned_rows = list(book['数据'].values)
+        assert sum(Decimal(row[amount_column]) for row in pinned_rows[1:]) == Decimal('150')
+    finally:
+        book.close()
+    passed('export after replacement: the displayed version still exports exactly 150')
     replay_scope = dict(scope, releaseId=release['id'])
     historical = api.call('POST', '/datasets/revenue_cost/query', replay_scope)
     assert historical['total'] == 3

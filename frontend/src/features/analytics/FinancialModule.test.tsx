@@ -629,3 +629,90 @@ it.each([
     }
   },
 );
+
+it('opens expense ratio denominator as classified revenue and returns to the expense analysis', async () => {
+  const requested: DataQuery[] = [];
+  server.use(
+    http.get('*/api/datasets', () =>
+      HttpResponse.json([
+        { id: 'revenue_cost', name: '收入成本明细', module: 'revenue', fields },
+        {
+          id: 'expense',
+          name: '费用明细',
+          module: 'expense',
+          fields: [{ key: 'period', label: '期间', type: 'period' }],
+        },
+      ]),
+    ),
+    http.post('*/api/analytics/expense/query', () =>
+      HttpResponse.json({
+        scope: { companyIds: ['C001'], periodFrom: '2026-12', periodTo: '2026-12' },
+        version: 'test',
+        readiness: { status: 'READY', reasons: [], groupsTruncated: false },
+        metrics: [
+          {
+            key: 'expenseRatio',
+            label: '费用率',
+            value: '10',
+            unit: '%',
+            currency: 'CNY',
+            groups: [],
+            status: 'READY',
+            reasons: [],
+            sourceDatasets: ['expense', 'revenue_cost'],
+            comparison: { status: 'NOT_REQUESTED' },
+          },
+        ],
+        table: [],
+        breakdowns: [],
+        series: [],
+        sourceVersions: [{ dataset: 'revenue_cost', companyId: 'C001', partitionId: 'p', versionId: 'v' }],
+        ruleVersions: [
+          { companyId: 'C001', ruleKey: 'revenue-classification', versionId: 'rule', version: 1 },
+        ],
+      }),
+    ),
+    http.post('*/api/datasets/revenue_cost/query', async ({ request }) => {
+      requested.push((await request.json()) as DataQuery);
+      return HttpResponse.json({
+        items: [],
+        page: 1,
+        pageSize: 50,
+        total: 0,
+        columns: fields,
+        totals: {},
+        version: 'v',
+        readiness: { status: 'NO_DATA' },
+      });
+    }),
+    http.post('*/api/datasets/expense/query', () =>
+      HttpResponse.json({
+        items: [],
+        page: 1,
+        pageSize: 50,
+        total: 0,
+        columns: [],
+        totals: {},
+        version: 'none',
+        readiness: { status: 'NO_DATA' },
+      }),
+    ),
+  );
+  renderApp(
+    <Routes>
+      <Route path="/expense" element={<FinancialModule module="expense" />} />
+      <Route path="/revenue" element={<FinancialModule module="revenue" />} />
+    </Routes>,
+    testUser,
+    '/expense',
+  );
+  await userEvent.click(await screen.findByRole('button', { name: '收入成本明细来源' }, { timeout: 5000 }));
+  await waitFor(() =>
+    expect(requested[0]).toMatchObject({
+      versionIds: ['v'],
+      revenueSource: { metric: 'revenue', ruleVersionIds: ['rule'] },
+    }),
+  );
+  await userEvent.click(await screen.findByRole('button', { name: '返回原分析' }));
+  expect(await screen.findByRole('button', { name: '收入成本明细来源' })).toBeInTheDocument();
+});

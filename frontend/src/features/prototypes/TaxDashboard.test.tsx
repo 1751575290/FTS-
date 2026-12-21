@@ -196,12 +196,61 @@ it('uses separate company/month filters and never falls back to demo for empty a
   expect(requests.length).toBeGreaterThan(0);
   expect(requests.at(-1)).toMatchObject({
     companyIds: [],
-    periodFrom: '2025-12',
-    periodTo: '2025-12',
     filters: [{ field: 'report', operator: 'eq', value: 'payments' }],
   });
+  expect(requests.at(-1)).not.toHaveProperty('periodFrom');
+  expect(requests.at(-1)).not.toHaveProperty('periodTo');
+  expect(screen.getByLabelText('税务报告期间')).toHaveValue('');
   expect(screen.queryByText('演示数据 · 非真实财务结果')).not.toBeInTheDocument();
   expect(screen.queryAllByRole('img', { name: /税务图表/ })).toHaveLength(0);
+});
+
+it.each([
+  { dataset: 'tax_case', pin: { releaseId: 'released-month' } },
+  { dataset: 'tax_observation', pin: { versionIds: ['checked-version'] } },
+])(
+  'opens legacy $dataset links at their fixed month and versions without a report filter',
+  async ({ dataset, pin }) => {
+    const query = {
+      companyIds: ['C001'],
+      periodFrom: '2026-04',
+      periodTo: '2026-04',
+      filters: [],
+      sort: [],
+      page: 1,
+      pageSize: 50,
+      ...pin,
+    };
+    const params = new URLSearchParams({ tab: 'data', dataset, query: JSON.stringify(query) });
+    const seen: DataQuery[] = [];
+    server.use(
+      http.post(`*/api/tax/${dataset}/query`, async ({ request }) => {
+        seen.push((await request.json()) as DataQuery);
+        return HttpResponse.json({
+          items: [],
+          chartRows: [],
+          total: 0,
+          page: 1,
+          pageSize: 50,
+          versionIds: ['checked-version'],
+          chartTruncated: false,
+        });
+      }),
+    );
+    renderApp(<TaxWorkspace />, user, `/tax?${params}`);
+    expect(await screen.findByText('当前范围暂无已导入税务数据')).toBeInTheDocument();
+    expect(seen).toEqual([expect.objectContaining(query)]);
+    expect(screen.queryByText('演示数据 · 非真实财务结果')).not.toBeInTheDocument();
+    expect(screen.getByText(/2026-04/)).toBeInTheDocument();
+  },
+);
+
+it('does not widen an invalid tax snapshot to demo or all current data', async () => {
+  requests = [];
+  renderApp(<TaxWorkspace />, user, '/tax?dataset=tax_observation&tab=data&query=%7B');
+  expect(await screen.findByText(/核对链接无效/)).toBeInTheDocument();
+  expect(screen.queryByText('演示数据 · 非真实财务结果')).not.toBeInTheDocument();
+  expect(requests).toHaveLength(0);
 });
 
 it('shows searchable demo records and real milestones instead of an empty placeholder', async () => {
@@ -222,6 +271,36 @@ it.each(taxReports.map((report) => report.key))('provides populated chart series
     expect(data.some((row: { value: number }) => row.value === -320)).toBe(true);
     expect(data.some((row: { exact: string }) => row.exact.includes('320.00'))).toBe(true);
   }
+});
+
+it.each([
+  ['payments', 'inflow', '%', ''],
+  ['research', 'expenseRatio', '元', 'CNY'],
+  ['risk-overview', 'riskCount', '人', ''],
+  ['payments', 'unknown', '万元', 'CNY'],
+])('does not plot a mismatched unit or unknown metric for %s/%s', (key, metric, unit, currency) => {
+  const row = {
+    id: 'source-1',
+    batchId: 'batch-1',
+    sheet: '数据',
+    row: 2,
+    values: {
+      companyId: 'C001',
+      report: key,
+      metric,
+      category: '合成来源',
+      unit,
+      currency,
+      value: '100',
+      sourcePeriod: '2025',
+      basis: '原表值',
+    },
+  };
+  renderApp(
+    <TaxCharts rows={[row]} report={taxReports.find((report) => report.key === key)!} onSelect={() => {}} />,
+  );
+  expect(screen.getByText(/请先查看明细/)).toBeInTheDocument();
+  expect(plots.size).toBe(0);
 });
 
 it('does not build proportions from unconfirmed source units', () => {

@@ -50,12 +50,16 @@ Partition defaults: monthly datasets `dataset + companyId + ledger + period` whe
 ## Data and analytics
 
 - `GET /datasets` -> authorized dataset catalog.
-- `POST /datasets/{dataset}/query` with `{companyIds,periodFrom,periodTo,currency,releaseId?,versionIds?,filters:[{field,operator,value}],sort:[{field,direction}],page,pageSize}` -> `{items,total,page,pageSize,columns,totals,version,readiness}`.
+- `POST /datasets/{dataset}/query` with `{companyIds,periodFrom,periodTo,currency,releaseId?,versionIds?,revenueSource?,filters:[{field,operator,value}],sort:[{field,direction}],page,pageSize}` -> `{items,total,page,pageSize,columns,totals,version,versionIds,readiness}`.
 - Row `{id,batchId,sheet,row,values,sourceValues?}`; columns from template manifest. Supported operators `eq,in,contains,gte,lte`; allowlist per field. Raw/normalized field distinction is explicit.
 - `GET /datasets/{dataset}/rows/{id}/lineage` -> original values, normalized values, batch and rules. Re-check current access.
 - `POST /analytics/{module}/query` same scope/filter with `{metricIds,dimension,comparison}` -> `{version,scope,readiness,metrics:[{key,label,value,unit,status,definition,sourceDatasets}],series,breakdowns,table}`. Charts consume aggregate rows; no hidden full-file response. No currency conversion without explicit confirmed FX policy.
 
 Optional `versionIds` pins authorized immutable dataset versions for dashboard drilldown; a release further constrains pins to its manifest. Empty pins select no facts. Snapshot drilldown clears monthly range filters and uses the pinned latest snapshots. Analytics details and rule configuration are in `docs/analytics-contract.md`.
+
+The detail browser copies the response's exact `versionIds` (including an empty array) into its export request along with the displayed query. This does not pin subsequent live table refreshes. Existing export clients may still explicitly request a fresh snapshot by omitting versionIds.
+
+For `revenue_cost` query and export only, `revenueSource: {metric: "revenue"|"cost"|"grossProfit"|"grossMargin", ruleVersionIds: UUID[]}` selects the contributing rows from the pinned `versionIds` or `releaseId`. Supply only `revenue-classification` and `cost-source` references from the matching card, chart or comparison rule versions. The server uses authorized, validated rule versions per company, checks release membership and fails closed on missing or ambiguous rules. It adds read-only row fields `sourceKind` (营业收入/营业成本) and `metricContribution` (signed reporting amount, costs subtracted for gross profit and margin), preserving original row values. These computed fields cannot be used as raw filters or sort keys. In this mode only, monetary totals use `metricContribution` by reporting currency and unit, with `revenue`, `cost` and `grossMargin` (%) for reconciliation on derived metrics. Missing or zero denominators have no margin. The same fields and reconciliation appear in the XLSX data and notes. Regular dataset results retain the totals below.
 
 Dataset results also expose `totalsByCurrency: [{currency,unit,kind:'REPORTING'|'ORIGINAL',totals:{field:decimalString|null}}]`. REPORTING amount and ORIGINAL originalAmount have distinct groups. Flat totals are populated only for homogeneous reporting currency/unit scopes; mixed scopes return null monetary totals and a readiness explanation. Browser code never adds these groups together.
 
@@ -130,7 +134,7 @@ Both fixed templates replace only included company/report-month partitions and p
 - `GET /imports/{id}/existing?partition={keyHash}` 分页查看本批次覆盖范围的原版本明细；省略 partition 为所有受影响的原版本。相同批次及公司权限检查，不能任意指定版本读取。
 - 反馈 Excel 在原始数据与校验问题页之外增加“失败数据”页：错误行的原字段、原位置、失败原因和修改建议。全量覆盖仍需修正完整数据文件后上传；反馈下载继续遵守完整来源公司范围授权。
 - `GET /imports/{id}/failures` 独立导出“失败数据与原因.xlsx”，只含已解析且有错误的来源行、完整原字段、原位置和失败原因。`canDownloadFailedRows` 独立于整本原件/反馈授权；批次权限、公司范围及非拥有者来源核验照常检查，生成前后及分页时复核授权。允许拥有者下载自己提交的未知公司错误行，不包含任何附属工作表或旧业务数据。无错误行返回 `404 NO_FAILED_ROWS`。
-- 新上传入口在 READY 且 `requiresOverwriteConfirmation=false`、具备维护权限/应用令牌、无错误及旧版本时自动以 `overwriteConfirmed=false` 发起应用；历史记录入口不自动应用。有重复或覆盖仍需显式确认。按钮文案为“上传并导入”，表单提前说明这个行为。
+- 新上传入口提交 autoApplyNew，完成校验后由后台执行新增数据的自动生效。既有数据的覆盖仍需显式确认。详见[导入与审计](import-p1.md)。
 
 ### 收入成本取消聚合维度（2026-12-18）
 `POST /analytics/revenue/query` 支持显式 `dimension: "none"`，表示不按业务维度拆组，展示所选范围整体指标。继续按币种、单位分别计算，不混加；table/breakdowns 每个指标及币种单位一条“所选范围”，series 为空，不偷偷恢复月度聚合。公司、期间、filters、releaseId/versionIds 与同比环比口径保持原有规则。省略 dimension 继续使用旧默认行为，其他模块维度行为不变。
@@ -140,3 +144,9 @@ Both fixed templates replace only included company/report-month partitions and p
 收入分析可传 `periodMode: "latest-year"`。仅在未提供起止期间且非发布／固定版本时，从授权活动版本内、符合当前筛选的实际数据取得最新月份。`metrics` 使用该月金额、上年同月同比及上月环比；`series/table/breakdowns` 使用该年1月至最新数据月。显式期间或 `periodMode: "selected"` 按所选范围汇总卡片、同范围分月绘图；累计同比为上年同范围，月环比仍为截止月对上月。省略 periodMode 保持原接口语义。
 
 收入响应增加 `metricScope`、`metricSourceVersions`、`metricRuleVersions`、`metricVersion`，用于卡片标题和卡片来源追溯；原 `scope/sourceVersions/ruleVersions/version` 对应主图与导出范围。两组数据及其比较在同一只读事务中读取。固定版本（含空列表）不扩大范围；无实际数据不猜测最新月份；缺基期明确返回缺失期间，不生成同比数值。
+
+### 财务工作区补充约定
+
+- [分析维度、月份完整性和项目收入贡献](analytics-p1.md)
+- [税务来源、月度发布和规则校验](tax-rules-p1.md)
+- [导入和批次审计](import-p1.md)

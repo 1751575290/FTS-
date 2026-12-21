@@ -26,12 +26,20 @@ public class ImportValidation {
     }
     private final JdbcTemplate jdbc;private final ImportJson json;
     public ImportValidation(JdbcTemplate jdbc,ImportJson json){this.jdbc=jdbc;this.json=json;}
-    public JsonNode snapshot(CurrentUser user){
+    public JsonNode snapshot(CurrentUser user){return snapshot(user,"");}
+    JsonNode snapshot(CurrentUser user,String dataset){
+        String targetType=switch(dataset){case "account_chart"->"accounts";case "fund_master"->"funds";default->"";};
+        var masters=new LinkedHashMap<String,Map<String,Object>>();
         var references=new LinkedHashMap<String,Map<String,String>>();
         var mappings=new ArrayList<Map<String,Object>>();
         var companies=jdbc.queryForList("SELECT id FROM fts_company WHERE active",String.class);
         for(String company:user.companyIds()) {
-            for(var row:jdbc.queryForList("SELECT DISTINCT ON(type,record_id) type,record_id,id,data FROM fts_master_record WHERE company_id=? ORDER BY type,record_id,version DESC",company)) {
+            for(var row:jdbc.queryForList("SELECT DISTINCT ON(type,record_id) type,record_id,id,data,version,name FROM fts_master_record WHERE company_id=? ORDER BY type,record_id,version DESC",company)) {
+                // A reference-set import writes the canonical record even for a new partition.
+                // Keep this separate from the active lookup below, which may contain partition IDs.
+                if(targetType.equals(row.get("type")))
+                    masters.computeIfAbsent(company,key->new LinkedHashMap<>()).put(row.get("record_id").toString(),
+                        Map.of("name",row.get("name"),"version",row.get("version")));
                 if(json.read(row.get("data")).path("active").asText("true").equals("false"))continue;
                 if(row.get("type").equals("mappings")){mappings.add(Map.of("companyId",company,"versionId",row.get("id").toString(),"recordId",row.get("record_id"),"data",json.read(row.get("data"))));continue;}
                 references.computeIfAbsent(company+"|"+row.get("type"),key->new LinkedHashMap<>()).put(String.valueOf(row.get("record_id")),String.valueOf(row.get("id")));
@@ -41,7 +49,7 @@ public class ImportValidation {
                 references.computeIfAbsent(company+(account?"|accounts":"|funds"),key->new LinkedHashMap<>()).put(id,String.valueOf(row.get("partition_version_id")));
             }
         }
-        return json.read(json.write(Map.of("companies",companies,"grantedCompanies",user.companyIds(),"references",references,"mappings",mappings)));
+        return json.read(json.write(Map.of("companies",companies,"grantedCompanies",user.companyIds(),"references",references,"mappings",mappings,"masters",masters)));
     }
     private record Normalized(Map<String,Object> raw,Map<String,Object> values,List<Issue> issues,List<JsonNode> fields) {}
     private Normalized normalizeFields(Definition definition,String sheet,int row,List<WorkbookRows.Cell> cells,JsonNode supplied) {
@@ -88,6 +96,19 @@ public class ImportValidation {
         if(present(company)&&!known)issue(issues,"UNKNOWN_COMPANY",sheet,row,column(fields,values.containsKey("companyId")?"companyId":"reportingCompanyId"),"companyId","公司",company,"公司编码未确认","由主数据管理员确认编码后重新上传");
         if(known&&!granted)issue(issues,"COMPANY_FORBIDDEN",sheet,row,column(fields,values.containsKey("companyId")?"companyId":"reportingCompanyId"),"companyId","公司",company,"无权导入该公司数据","确认公司授权");
         if(known&&granted) {
+            if(Set.of("account_chart","fund_master").contains(definition.id())){
+                boolean chart=definition.id().equals("account_chart");
+                String field=chart?"accountCode":"fundId",code=text(values,field);
+                if(present(code)){
+                    var previous=snapshot.path("masters").path(company).path(code);
+                    if(previous.has("version")){
+                        String label=chart?"科目":"基金";
+                        issues.add(new Issue("WARNING","MASTER_REPLACEMENT",sheet,row,column(fields,field),field,label+"编码",code,
+                            "将覆盖"+label+" "+code+" · "+previous.path("name").asText()+"（第 "+previous.path("version").asInt()+" 版）",
+                            "请核对同公司同编码的主数据，确认后生效"));
+                    }
+                }
+            }
             if(definition.id().equals("account_chart"))validateChart(values,chartCodes,issues,sheet,row,fields);
             else reference(values,"accountCode","accounts","UNKNOWN_ACCOUNT",company,snapshot,issues,sheet,row,fields);
             for(var entry:Map.of("projectId","projects","departmentId","departments","counterpartyId","counterparties","investeeId","counterparties","fundId","funds").entrySet())if(!(definition.id().equals("fund_master")&&entry.getKey().equals("fundId")))reference(values,entry.getKey(),entry.getValue(),"UNKNOWN_REFERENCE",company,snapshot,issues,sheet,row,fields);

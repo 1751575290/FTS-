@@ -5,6 +5,7 @@ import { api } from '../../api/client';
 import { ErrorState, LoadingState } from '../../components/States';
 import { formatTime } from '../../components/format';
 import { useUser } from '../auth/session';
+import { checkedDataLink } from './checkedDataLink';
 import type { Release } from './releaseTypes';
 
 export function ReleaseDetails({ id, onClose }: { id: string; onClose: () => void }) {
@@ -57,6 +58,20 @@ export function ReleaseDetails({ id, onClose }: { id: string; onClose: () => voi
                     {label}
                   </Link>
                 ))}
+              {user.modules.includes('tax') &&
+                [
+                  ['tax_observation', '税务指标源值'],
+                  ['tax_case', '税务事项台账'],
+                ].map(([dataset, label]) => {
+                  const target = checkedDataLink(data, dataset, 'tax');
+                  return (
+                    target && (
+                      <Link key={dataset} to={target}>
+                        {label}
+                      </Link>
+                    )
+                  );
+                })}
             </div>
             <h3>固定数据版本</h3>
             <pre className="evidence-json">{JSON.stringify(data.manifest, null, 2)}</pre>

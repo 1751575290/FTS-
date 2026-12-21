@@ -33,6 +33,53 @@ afterEach(() => {
   vi.restoreAllMocks();
   plots.clear();
 });
+it('keeps missing calendar months empty, breaking the margin line and leaving real source rows selectable', () => {
+  const select = vi.fn();
+  const periods = ['2025-11', '2025-01', '2025-12'];
+  const sparse = periods.flatMap((dimension) => rows.map((row) => ({ ...row, dimension })));
+  renderApp(<RevenueOverviewChart rows={sparse} dimension="period" trend onSelect={select} />);
+  const chart = screen.getByRole('img');
+  const config = plots.get(chart)!.config;
+  const layout = config as unknown as {
+    scale: { x: { domain: string[] } };
+    axis: { x: { labelFormatter: (key: string) => string } };
+  };
+  const labels = layout.scale.x.domain.map(layout.axis.x.labelFormatter);
+  expect(labels.map((label) => label.replace(/\D/g, ''))).toEqual(
+    Array.from({ length: 12 }, (_, index) => '2025' + String(index + 1).padStart(2, '0')),
+  );
+  expect(parseFloat(chart.style.minWidth)).toBeLessThanOrEqual(840);
+  const marks = adaptor({
+    options: mergeWithArrayCoverage({}, DualAxesPlot.getDefaultOptions(), config),
+    chart: {},
+  } as Parameters<typeof adaptor>[0]).options.children as {
+    type: string;
+    data: { row: AnalysisRecord; rowKey: string; amount: number; segment?: string }[];
+    encode: { series?: string };
+    scale: { y: { key: string } };
+  }[];
+  const line = marks.find((mark) => mark.type === 'line')!;
+  const points = marks.find((mark) => mark.type === 'point')!;
+  expect(line.encode.series).toBe('segment');
+  expect(line.data[0].segment).not.toEqual(line.data[1].segment);
+  expect(line.data[1].segment).toEqual(line.data[2].segment);
+  expect(points.scale.y.key).toBe(line.scale.y.key);
+  expect(points.data.map((datum) => datum.row.dimension)).toEqual(['2025-01', '2025-11', '2025-12']);
+  expect(marks.find((mark) => mark.type === 'interval')!.data).toHaveLength(6);
+  expect(config.data).toHaveLength(9);
+  act(() => clickPlot(chart, Number(points.data[0].rowKey)));
+  expect(select).toHaveBeenCalledExactlyOnceWith(sparse[5]);
+});
+it('shows an isolated monthly margin as a point and retains the original source identity', () => {
+  const select = vi.fn();
+  renderApp(<RevenueOverviewChart rows={rows} dimension="period" trend onSelect={select} />);
+  const chart = screen.getByRole('img');
+  const config = plots.get(chart)!.config;
+  const marks = config.children as { type: string; data: { row: AnalysisRecord }[] }[];
+  expect(marks.find((mark) => mark.type === 'point')?.data.map((datum) => datum.row)).toEqual([rows[2]]);
+  act(() => clickPlot(chart, 2));
+  expect(select).toHaveBeenCalledExactlyOnceWith(rows[2]);
+});
 it('keeps both bar series and the margin color when StrictMode initializes the same config twice', () => {
   renderApp(<RevenueOverviewChart rows={rows} trend onSelect={() => {}} />);
   const config = plots.get(screen.getByRole('img'))!.config;

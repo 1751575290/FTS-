@@ -7,6 +7,28 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class RevenueAnalytics {
+    Map<String,Object> cardProjects(AnalyticsContext cards, List<MetricResult> metrics) {
+        var income=metrics.stream().filter(m->m.key.equals("revenue")).findFirst().orElseThrow();
+        if(!income.status().equals("READY")) return Map.of("status",income.status(),"rows",List.of());
+        var projects=new AnalyticsContext(cards.owner,cards.query,cards.companies,"projectName",
+                cards.asOfDate,cards.reader,cards.catalog,cards.rules);
+        var results=calculate(projects,true);
+        if(projects.truncated) return Map.of("status","TRUNCATED","rows",List.of());
+        var revenue=results.get(0);
+        var cost=results.get(1);
+        var profit=results.get(2);
+        var rows=revenue.rows(revenue.dimensions,true).stream().limit(5).toList();
+        for(var row:rows) {
+            var key=new MetricResult.Key((String)row.get("dimension"),(String)row.get("currency"),(String)row.get("sourceUnit"));
+            boolean present=cost.dimensions.containsKey(key);
+            var value=profit.dimensions.get(key);
+            row.put("costPresent",present);
+            row.put("profit",present && profit.status().equals("READY") && value!=null && value.missing()==0
+                    ?MetricResult.decimal(value.amount()):null);
+        }
+        return Map.of("status","READY","rows",rows,"count",revenue.dimensions.size());
+    }
+
     List<MetricResult> calculate(AnalyticsContext context,boolean includeCost) {
         var revenue=new MetricResult("revenue","营业收入","按各公司已确认收入分类和金额方向汇总；不包含未分类行。",List.of("revenue_cost"),false);
         var cost=new MetricResult("cost","营业成本","仅采用已确认 revenue_cost 成本来源，避免与费用数据重复。",List.of("revenue_cost"),false);
@@ -38,6 +60,11 @@ public class RevenueAnalytics {
         }
         if(!includeCost) return List.of(revenue);
         var profit=MetricResult.derive("grossProfit","毛利","营业收入减营业成本；两者须处于相同币种和单位。",revenue,cost,false);
+        if(Set.of("projectName","projectRegion").contains(context.dimension)) {
+            // A missing project cost is unknown. Keep cost-only rows as unallocated losses.
+            profit.dimensions.replaceAll((key,value)->revenue.dimensions.containsKey(key) && !cost.dimensions.containsKey(key)
+                    ?new MetricResult.Value(null,value.count(),value.missing()+1):value);
+        }
         var margin=MetricResult.derive("grossMargin","毛利率","毛利÷营业收入×100%；营业收入为零时未定义。",profit,revenue,true);
         if(context.truncated) { profit.suppressDerivedCharts();margin.suppressDerivedCharts(); }
         return List.of(revenue,cost,profit,margin);

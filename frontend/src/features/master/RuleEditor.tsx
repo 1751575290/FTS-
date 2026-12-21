@@ -87,6 +87,14 @@ export function RuleEditor({
   const [form] = Form.useForm<Values>();
   const code = Form.useWatch('id', form) || record?.id || 'monthly-requirements';
   const preset = presets[code];
+  const status = Form.useWatch('status', form);
+  const revenue: string[] = Form.useWatch('revenueCategories', form) ?? [];
+  const cost: string[] = Form.useWatch('costCategories', form) ?? [];
+  const overlap =
+    code === 'revenue-classification' && Array.isArray(revenue) && Array.isArray(cost)
+      ? revenue.filter((category) => cost.includes(category))
+      : [];
+  const cannotActivate = status === 'ACTIVE' && overlap.length > 0;
   const reserved = ['status', ...(preset?.fields || [])];
   const starting = record?.data || { status: 'PENDING', ...presets['monthly-requirements'].initial };
   const catalog = useQuery({
@@ -158,7 +166,12 @@ export function RuleEditor({
       footer={
         <>
           <Button onClick={onClose}>取消</Button>
-          <Button type="primary" onClick={() => form.submit()} loading={save.isPending}>
+          <Button
+            type="primary"
+            disabled={cannotActivate}
+            onClick={() => form.submit()}
+            loading={save.isPending}
+          >
             保存规则新版本
           </Button>
         </>
@@ -187,7 +200,9 @@ export function RuleEditor({
       <Form
         form={form}
         layout="vertical"
-        onFinish={(values) => save.mutate(values)}
+        onFinish={(values) => {
+          if (!cannotActivate) save.mutate(values);
+        }}
         initialValues={{
           id: record?.id || 'monthly-requirements',
           name: record?.name || presets['monthly-requirements'].name,
@@ -224,6 +239,19 @@ export function RuleEditor({
         {preset && <Alert type="info" showIcon title={preset.description} style={{ marginBottom: 16 }} />}
         {code === 'revenue-classification' && (
           <>
+            {overlap.length > 0 && (
+              <Alert
+                showIcon
+                type={cannotActivate ? 'error' : 'warning'}
+                title={`收入与成本分类重复，请核对「${overlap.join('」、「')}」`}
+                description={
+                  cannotActivate
+                    ? '请从一侧移除重复分类后再启用。'
+                    : '待确认版本会暂停关联指标计算，请在启用前修正。'
+                }
+                style={{ marginBottom: 16 }}
+              />
+            )}
             <div className="detail-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
               {arrayField('revenueCategories', '收入分类')}
               {arrayField('costCategories', '成本分类')}

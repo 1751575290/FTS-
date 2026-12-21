@@ -3,13 +3,14 @@ import { Alert, Button, Select, Table, Tag } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api, apiUrl } from '../../api/client';
-import type { DataQuery, Page } from '../../api/types';
+import type { Page } from '../../api/types';
 import { EmptyState, ErrorState, LoadingState, PageHeader, PlainValue } from '../../components/States';
 import { formatTime } from '../../components/format';
 import { useUser } from '../auth/session';
 import { DateField } from '../../components/DateField';
 import { ReleaseAction } from './ReleaseAction';
 import { ReleaseDetails } from './ReleaseDetails';
+import { checkedDataLink } from './checkedDataLink';
 import type { Release, ReleaseChecklist } from './releaseTypes';
 
 export function ReleaseWorkspace({ embedded = false }: { embedded?: boolean }) {
@@ -33,27 +34,6 @@ export function ReleaseWorkspace({ embedded = false }: { embedded?: boolean }) {
     enabled,
   });
   const data = checklist.data;
-  const checkedDataLink = (dataset: string, module: string) => {
-    if (!data) return undefined;
-    const partitions = data.currentVersions.partitions.filter(
-      (partition) => partition.dataset === dataset && partition.companyId === data.companyId,
-    );
-    if (!partitions.length) return undefined;
-    const query: DataQuery = {
-      companyIds: [data.companyId],
-      ...(partitions.some((partition) => !!partition.asOfDate)
-        ? {}
-        : { periodFrom: data.period, periodTo: data.period }),
-      ...(data.status === 'LOCKED' && data.latestRelease
-        ? { releaseId: data.latestRelease.id }
-        : { versionIds: partitions.map((partition) => partition.versionId) }),
-      filters: [],
-      sort: [],
-      page: 1,
-      pageSize: 50,
-    };
-    return `/${module}?${new URLSearchParams({ tab: 'data', dataset, query: JSON.stringify(query) })}`;
-  };
   return (
     <>
       {embedded ? (
@@ -207,7 +187,7 @@ export function ReleaseWorkspace({ embedded = false }: { embedded?: boolean }) {
                   {
                     title: '核对',
                     render: (_, row) => {
-                      const target = checkedDataLink(row.id, row.module);
+                      const target = checkedDataLink(data, row.id, row.module);
                       return target ? (
                         <Link to={target}>查看数据</Link>
                       ) : (

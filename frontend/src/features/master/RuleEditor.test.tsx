@@ -41,6 +41,18 @@ afterEach(() => {
   clearCsrf();
 });
 afterAll(() => server.close());
+it('names overlapping categories and prevents activation before submitting a new version', async () => {
+  const close = vi.fn();
+  const write = vi.fn(() => HttpResponse.json(record));
+  server.use(http.put('*/api/master/rules/revenue-classification', write));
+  renderApp(<RuleEditor record={record} companyId="C001" onClose={close} />);
+  await userEvent.type(screen.getByRole('combobox', { name: '成本分类' }), '收入{Enter}');
+  await userEvent.type(screen.getByLabelText('变更原因'), '核准分类');
+  await userEvent.click(screen.getByRole('button', { name: '保存规则新版本' }));
+  expect(await screen.findByText(/分类重复.*「收入」/)).toBeInTheDocument();
+  expect(write).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+});
 it('revises exact classification arrays and nested decimal-string configuration with a reason', async () => {
   const close = vi.fn();
   server.use(

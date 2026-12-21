@@ -17,7 +17,7 @@ export function TaxRecords({
   embedded = false,
 }: {
   result: TaxResult;
-  report: TaxReport;
+  report?: TaxReport;
   cases: boolean;
   onSelect: (row: DataRow) => void;
   onPage: (page: number) => void;
@@ -33,7 +33,7 @@ export function TaxRecords({
     <section className={embedded ? undefined : 'surface'}>
       {!embedded && (
         <div className="table-toolbar">
-          <strong>{cases ? '税务事项台账' : `${report.label} · 数据明细`}</strong>
+          <strong>{cases ? '税务事项台账' : `${report?.label || '全部指标'} · 数据明细`}</strong>
           <span className="muted">共 {result.total} 条 · 空白不视为零</span>
         </div>
       )}

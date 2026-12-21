@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
-import { Navigate, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { Navigate, Route, Routes, useParams, useSearchParams } from 'react-router-dom';
 import { Result } from 'antd';
 import { AuthBoundary } from '../features/auth/AuthBoundary';
 import { LoginPage } from '../features/auth/LoginPage';
@@ -91,13 +91,11 @@ function HomeRedirect() {
 }
 function ImportRoute() {
   const { id } = useParams();
-  const location = useLocation();
   const [params] = useSearchParams();
   return (
     <ImportDetail
       key={id}
       batchId={id!}
-      autoImportNew={location.state?.autoImportNew === true}
       initialTab={params.get('tab') === 'preview' ? 'preview' : 'issues'}
     />
   );

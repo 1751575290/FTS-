@@ -54,7 +54,7 @@ it('opens the result workflow immediately after upload and never supplies a defa
   await waitFor(() => expect(showBatch).toHaveBeenCalledWith('new-result'));
   expect(sentCompany).toBeNull();
 });
-it('uploads a correction with its fixed template version and previous batch without auto-apply', async () => {
+it('requests new-data-only activation for corrections and identifies the prior batch without overwrite consent', async () => {
   server.use(
     http.post('http://localhost:3000/api/imports', async ({ request }) => {
       const form = await request.formData();
@@ -62,6 +62,8 @@ it('uploads a correction with its fixed template version and previous batch with
         form.get('templateId') !== 'expense-v1' ||
         form.get('templateVersion') !== '1' ||
         form.get('revisionOf') !== 'batch-old' ||
+        form.get('autoApplyNew') !== 'true' ||
+        form.has('overwriteConfirmed') ||
         !form.get('file') ||
         !request.headers.get('Idempotency-Key')
       )

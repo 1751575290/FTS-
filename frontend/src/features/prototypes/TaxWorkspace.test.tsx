@@ -14,9 +14,42 @@ vi.mock('@ant-design/plots', async () => {
 const openGuide = () => userEvent.click(screen.getByText('取数说明、字段口径与接入方式'));
 
 const user = { ...testUser, roles: ['VIEWER'], modules: ['tax'] };
-const server = setupServer(http.get('*/api/auth/me', () => HttpResponse.json(user)));
+const server = setupServer(
+  http.get('*/api/auth/me', () => HttpResponse.json(user)),
+  http.get('*/api/auth/csrf', () => HttpResponse.json({ token: 'test', headerName: 'X-CSRF-TOKEN' })),
+  http.post('*/api/tax/tax_observation/query', () =>
+    HttpResponse.json({
+      items: [],
+      chartRows: [],
+      total: 0,
+      page: 1,
+      pageSize: 20,
+      versionIds: [],
+      chartTruncated: false,
+    }),
+  ),
+);
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterAll(() => server.close());
+
+it('retains actual scope through breadcrumbs and keeps the demo month separate', async () => {
+  renderApp(<App />, user, '/tax?tab=data&dataMode=actual');
+  await screen.findByText('当前范围暂无已导入税务数据', {}, { timeout: 5000 });
+  await userEvent.click(screen.getByRole('combobox', { name: '税务公司范围' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'C001' }));
+  await userEvent.keyboard('{Escape}');
+  await setDateField('税务报告期间', '2026-02');
+  const breadcrumbs = within(screen.getByRole('navigation', { name: '当前位置' }));
+  await userEvent.click(breadcrumbs.getByRole('link', { name: '税务管理' }));
+  expect(screen.getByRole('radio', { name: '已导入数据' })).toBeChecked();
+  expect(screen.getByRole('tab', { name: '数据明细' })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByLabelText('税务报告期间')).toHaveValue('2026-02');
+  await userEvent.click(screen.getByRole('radio', { name: '演示数据' }).closest('label')!);
+  expect(screen.getByLabelText('税务报告期间')).toHaveValue('2025-12');
+  await userEvent.click(screen.getByRole('radio', { name: '已导入数据' }).closest('label')!);
+  expect(screen.getByLabelText('税务报告期间')).toHaveValue('2026-02');
+  expect(screen.getAllByText('C001').length).toBeGreaterThan(0);
+});
 
 it('shows searchable tax field structures without manufacturing financial results', async () => {
   renderApp(<App />, user, '/tax?tab=data&report=advertising');

@@ -37,16 +37,21 @@ public class InvestmentAnalytics {
                 if(codes.isEmpty() || overlapping || context.rules.sign(rule,"sign")==0) { pnl.reasons.add(company+"：投资损益科目范围未确认或存在上下级重叠");continue; }
                 classifications.add(new CompanyClassification(company,"accountCode",codes,context.rules.sign(rule,"sign")));
             }
-            if(context.filtersFit("investment_pnl")) pnl.add(context.classified("investment_pnl","amount",context.dimensionFor("investment_pnl","accountName"),classifications),1);
+            if(context.filtersFit("investment_pnl")) pnl.add(context.classified("investment_pnl","amount",dimension(context,pnl),classifications),1);
             result.add(pnl);
         }
         return result;
+    }
+    private String dimension(AnalyticsContext context, MetricResult metric) {
+        var field=context.dimensionFor(metric.datasets.getFirst(),null);
+        if(field==null) metric.dimensionNotice=metric.label+"不支持当前分组，请单选该指标后选择适用维度。";
+        return field;
     }
     private MetricResult snapshot(AnalyticsContext context,String key,String label,String dataset) {
         var metric=new MetricResult(key,label,"截止日各公司/账簿或基金的最近持仓快照；不跨快照日期相加，不与基金项目或投资轮次金额叠加。",List.of(dataset),false);
         if(context.asOfDate==null) metric.reasons.add("请选择明确的快照日期或结束期间");
         else if(!context.filtersFit(dataset)) metric.reasons.add("当前筛选字段不适用于"+label);
-        else metric.add(context.read(dataset,"carryingValue",context.dimensionFor(dataset,dataset.equals("fund_position")?"fundName":"category"),snapshotData(context,dataset)),1);
+        else metric.add(context.read(dataset,"carryingValue",dimension(context,metric),snapshotData(context,dataset)),1);
         return metric;
     }
     private DataQuery snapshotData(AnalyticsContext context,String dataset) { return context.reader.snapshot(context.owner,dataset,context.data(null,List.of()),context.asOfDate); }

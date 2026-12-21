@@ -32,7 +32,6 @@ export function ImportPanel({
   );
   const [historyVisited, setHistoryVisited] = useState(initialView === 'history');
   const [batchId, setBatchId] = useState<string | undefined>(initialBatchId);
-  const [autoImportNew, setAutoImportNew] = useState(false);
   const [workflow, setWorkflow] = useState({
     module,
     dataset,
@@ -43,8 +42,7 @@ export function ImportPanel({
     setHistoryVisited(true);
     setView('history');
   };
-  const showBatch = (id: string, newlyUploaded = false) => {
-    setAutoImportNew(newlyUploaded);
+  const showBatch = (id: string) => {
     setBatchId(id);
     setView('detail');
   };
@@ -74,6 +72,7 @@ export function ImportPanel({
           <ImportList
             embedded
             active={active && view === 'history'}
+            onViewAudit={onClose}
             onOpenBatch={showBatch}
             onNewImport={startImport}
             onTemplates={() => setView('templates')}
@@ -100,7 +99,6 @@ export function ImportPanel({
           batchId={batchId}
           initialTab={batchId === initialBatchId ? initialDetailTab : 'preview'}
           active={active}
-          autoImportNew={autoImportNew}
           embedded
           onOpenBatch={showBatch}
           onViewData={onClose}
@@ -123,7 +121,7 @@ export function ImportPanel({
           initialTemplate={workflow.templateId}
           revisionOf={workflow.revisionOf}
           embedded
-          onViewBatch={(id) => showBatch(id, true)}
+          onViewBatch={showBatch}
         />
       )}
     </>

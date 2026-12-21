@@ -37,6 +37,33 @@ const server = setupServer(
     );
     return HttpResponse.json({
       version: 'annual',
+      cardProjects: {
+        status: 'READY',
+        rows: [
+          {
+            metric: 'revenue',
+            dimension: '合成项目',
+            value: '150',
+            currency: 'CNY',
+            unit: '元',
+            status: 'READY',
+            share: '100',
+            profit: null,
+            costPresent: false,
+          },
+          {
+            metric: 'revenue',
+            dimension: '项目乙',
+            value: '10',
+            currency: 'CNY',
+            unit: '元',
+            status: 'READY',
+            share: '5',
+            profit: '3.10',
+            costPresent: true,
+          },
+        ],
+      },
       scope,
       metricScope: latest ? { ...scope, periodFrom: '2025-12' } : scope,
       readiness: { status: 'READY', reasons: [], groupsTruncated: false },
@@ -64,7 +91,12 @@ const server = setupServer(
       metricSourceVersions: latest
         ? [source('2025-12')]
         : [source('2025-01'), source('2025-11'), source('2025-12')],
-      ruleVersions: [],
+      ruleVersions: [{ ruleKey: 'revenue-classification', versionId: 'chart' }],
+      metricRuleVersions: [
+        { ruleKey: 'revenue-classification', versionId: 'card' },
+        { ruleKey: 'cost-source', versionId: 'cost-rule' },
+        { ruleKey: 'monthly-requirements', versionId: 'other' },
+      ],
     });
   }),
 );
@@ -79,7 +111,10 @@ const datasets = [
     id: 'revenue_cost',
     module: 'revenue',
     name: '收入成本',
-    fields: [{ key: 'period', label: '会计期间', type: 'period' }],
+    fields: [
+      { key: 'projectName', label: '项目', type: 'string' },
+      { key: 'period', label: '会计期间', type: 'period' },
+    ],
   },
 ];
 
@@ -101,6 +136,7 @@ it('defaults to latest-month cards and yearly chart, then synchronizes on apply 
     periodFrom: '2025-12',
     periodTo: '2025-12',
     versionIds: ['2025-12'],
+    revenueSource: { metric: 'revenue', ruleVersionIds: ['card', 'cost-rule'] },
   });
   await userEvent.click(card());
   expect(within(card()).getByText('150.00')).toBeInTheDocument();
@@ -153,4 +189,25 @@ it('keeps an explicit selected range on reopen rather than reverting to a latest
   expect(
     within(screen.getByRole('button', { name: '按营业收入查看图表' })).getByText('450.00'),
   ).toBeInTheDocument();
+});
+
+it('drills from project contribution into only the month and rules shown on cards', async () => {
+  const drill = vi.fn();
+  renderApp(<AnalyticsWorkspace module="revenue" datasets={datasets} onDrilldown={drill} />);
+  await waitForAnalysisReady();
+  const panel = within(screen.getByRole('region', { name: '项目收入贡献' }));
+  expect(panel.getByText('未列成本')).toBeInTheDocument();
+  await userEvent.click(panel.getByRole('button', { name: '合成项目收入来源' }));
+  expect(drill.mock.calls.at(-1)?.[1]).toMatchObject({
+    versionIds: ['2025-12'],
+    periodFrom: '2025-12',
+    periodTo: '2025-12',
+    revenueSource: { metric: 'revenue', ruleVersionIds: ['card', 'cost-rule'] },
+    filters: [{ field: 'projectName', operator: 'eq', value: '合成项目' }],
+  });
+  await userEvent.click(panel.getByRole('button', { name: '项目乙毛利来源' }));
+  expect(drill.mock.calls.at(-1)?.[1]).toMatchObject({
+    revenueSource: { metric: 'grossProfit' },
+    filters: [{ field: 'projectName', operator: 'eq', value: '项目乙' }],
+  });
 });

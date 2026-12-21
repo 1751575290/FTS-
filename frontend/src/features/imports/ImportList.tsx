@@ -8,22 +8,26 @@ import type { ImportBatch, Page } from '../../api/types';
 import { EmptyState, ErrorState, PageHeader, StatusTag } from '../../components/States';
 import { formatTime } from '../../components/format';
 import { canWrite, useUser } from '../auth/session';
+import { canReadAudit } from '../admin/adminTypes';
 import { DateField } from '../../components/DateField';
 import { RouteButton } from '../../components/RouteButton';
 export function ImportList({
   embedded = false,
   active = true,
   onOpenBatch,
+  onViewAudit,
   onNewImport,
   onTemplates,
 }: {
   embedded?: boolean;
   active?: boolean;
   onOpenBatch?: (id: string) => void;
+  onViewAudit?: () => void;
   onNewImport?: () => void;
   onTemplates?: () => void;
 } = {}) {
   const user = useUser();
+  const showAudit = canReadAudit(user);
   const initial = { status: '', module: '', templateId: '', companyId: '', period: '' };
   const [draft, setDraft] = useState(initial);
   const [filters, setFilters] = useState(initial);
@@ -248,21 +252,33 @@ export function ImportList({
               { title: '上传时间', dataIndex: 'createdAt', width: 170, render: formatTime },
               {
                 title: '操作',
-                width: 85,
+                width: showAudit ? 164 : 85,
                 fixed: 'right',
-                render: (_, batch) =>
-                  onOpenBatch ? (
-                    <Button type="link" size="small" onClick={() => onOpenBatch(batch.id)}>
-                      查看详情
-                    </Button>
-                  ) : (
-                    <Link to={`/imports/${batch.id}`}>查看详情</Link>
-                  ),
+                render: (_, batch) => (
+                  <>
+                    {onOpenBatch ? (
+                      <Button type="link" size="small" onClick={() => onOpenBatch(batch.id)}>
+                        查看详情
+                      </Button>
+                    ) : (
+                      <Link to={`/imports/${batch.id}`}>查看详情</Link>
+                    )}
+                    {showAudit && (
+                      <Link
+                        style={{ marginLeft: 8 }}
+                        to={`/audit?importId=${encodeURIComponent(batch.id)}`}
+                        onClick={onViewAudit}
+                      >
+                        查看审计
+                      </Link>
+                    )}
+                  </>
+                ),
               },
             ]}
           />
           <div className="table-footnote">
-            校验通过后需明确确认生效。新批次失败不会改变已有有效版本，已发布期间受锁定规则保护。
+            通过「上传并导入」提交的新增数据校验通过后自动生效。重复或覆盖更新需确认，已锁定期间请先重开。
           </div>
         </section>
       )}

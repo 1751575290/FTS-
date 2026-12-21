@@ -1,3 +1,4 @@
+import { revenueSource } from './revenueSource';
 import { useState } from 'react';
 import { Alert, Button, Radio, Select, Spin, Table } from 'antd';
 import { useQuery } from '@tanstack/react-query';
@@ -96,7 +97,15 @@ export function CostStructureTrend({
         <ExportAction
           compact
           options={
-            selected === undefined ? [] : [{ dataset: 'revenue_cost', label: '选中成本构成来源', query }]
+            selected === undefined
+              ? []
+              : [
+                  {
+                    dataset: 'revenue_cost',
+                    label: '选中成本构成来源',
+                    query: { ...query, revenueSource: revenueSource('cost', data.ruleVersions) },
+                  },
+                ]
           }
           disabled={!consistent || result.isFetching}
         />

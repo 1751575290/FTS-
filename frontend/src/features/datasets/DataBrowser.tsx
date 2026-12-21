@@ -17,6 +17,8 @@ import { ExportDialog } from './ExportDialog';
 import { InvestmentProjectTabs } from '../analytics/InvestmentProjectTabs';
 import { DataFieldGuide } from './DataFieldGuide';
 import { PendingImportNotice } from '../imports/PendingImportNotice';
+import { metricNames } from '../analytics/analyticsTypes';
+import { RevenueReconciliation, sourceFields } from './RevenueReconciliation';
 
 export function DataBrowser({
   datasetId,
@@ -84,20 +86,26 @@ export function DataBrowser({
         signal,
       }),
   });
+  // Capture the displayed immutable versions at click time without pinning later live refreshes.
+  const exportVersions = result.data?.versionIds ?? request.versionIds;
   const exportRows = useMutation({
-    mutationFn: () =>
+    mutationFn: (query: DataQuery) =>
       api<ExportJob>('/exports', {
         method: 'POST',
-        body: JSON.stringify({ dataset: datasetId, query: request }),
+        body: JSON.stringify({ dataset: datasetId, query }),
       }),
     onSuccess: (job) => {
       setExportId(job.id);
       void client.invalidateQueries({ queryKey: ['exports'] });
     },
   });
-  const fields = result.data?.columns || [];
+  const sourceMetric = request.revenueSource?.metric;
+  const rawFields = result.data?.columns || [];
+  const fields = sourceMetric ? sourceFields(sourceMetric, rawFields) : rawFields;
+  const isContributionField = (key: string) =>
+    !!sourceMetric && ['metricContribution', 'sourceKind'].includes(key);
   const visibleFields = state.columns.length
-    ? fields.filter((field) => state.columns.includes(field.key))
+    ? fields.filter((field) => isContributionField(field.key) || state.columns.includes(field.key))
     : fields;
   const totals = result.data?.totals || {};
   const totalFields = fields.filter((field) => Object.hasOwn(totals, field.key));
@@ -146,11 +154,21 @@ export function DataBrowser({
         <Alert
           showIcon
           type="info"
-          title={state.releaseId ? `已发布快照 · ${state.releaseId}` : '分析下钻 · 已固定源数据版本'}
+          title={
+            sourceMetric
+              ? `${metricNames[sourceMetric] || '指标'}来源 · ${state.releaseId ? '已发布快照' : '已固定数据与规则版本'}`
+              : state.releaseId
+                ? `已发布快照 · ${state.releaseId}`
+                : '分析下钻 · 已固定源数据版本'
+          }
           description={
-            hasPinnedVersions && !state.versionIds?.length
-              ? '未选择任何源数据版本，查询与导出保持空范围。'
-              : '查询与导出继续使用同一组不可变版本。'
+            hasPinnedVersions && !state.versionIds?.length ? (
+              '未选择任何源数据版本，查询与导出保持空范围。'
+            ) : sourceMetric ? (
+              <RevenueReconciliation metric={sourceMetric} groups={result.data?.totalsByCurrency} />
+            ) : (
+              '查询与导出继续使用同一组不可变版本。'
+            )
           }
           style={{ marginBottom: 14 }}
         />
@@ -250,8 +268,12 @@ export function DataBrowser({
                 content={
                   <Checkbox.Group
                     style={{ display: 'grid', gap: 9, maxHeight: 350, overflow: 'auto' }}
-                    value={state.columns.length ? state.columns : fields.map((field) => field.key)}
-                    options={fields.map((field) => ({ value: field.key, label: field.label }))}
+                    value={visibleFields.map((field) => field.key)}
+                    options={fields.map((field) => ({
+                      value: field.key,
+                      label: field.label,
+                      disabled: isContributionField(field.key),
+                    }))}
                     onChange={(value) =>
                       dispatch({
                         type: 'columns',
@@ -265,9 +287,12 @@ export function DataBrowser({
               </Popover>
               <Button
                 icon={<DownloadOutlined />}
-                onClick={() => exportRows.mutate()}
+                onClick={() => {
+                  if (exportVersions !== undefined)
+                    exportRows.mutate({ ...request, versionIds: exportVersions });
+                }}
                 loading={exportRows.isPending}
-                disabled={!result.data}
+                disabled={!result.data || result.isFetching || exportVersions === undefined}
               >
                 导出明细
               </Button>
@@ -325,7 +350,7 @@ export function DataBrowser({
                 title: field.label,
                 width: isDecimalType(field.type) ? 170 : 150,
                 align: isDecimalType(field.type) ? ('right' as const) : ('left' as const),
-                sorter: true,
+                sorter: !isContributionField(field.key),
                 sortOrder:
                   state.sort.find((sort) => sort.field === field.key)?.direction === 'asc'
                     ? ('ascend' as const)
