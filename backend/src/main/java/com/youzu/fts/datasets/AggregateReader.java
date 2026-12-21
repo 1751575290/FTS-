@@ -26,6 +26,11 @@ public class AggregateReader {
         QuerySql.compile(catalog.dataset(dataset),query,scope.companyIds(),scope.versionIds());
         return scope;
     }
+    public String latestPeriod(UUID owner,String dataset,DataQuery query) {
+        var scope=scopes.resolveAs(owner,dataset,query,null);
+        var sql=QuerySql.compile(catalog.dataset(dataset),query,scope.companyIds(),scope.versionIds());
+        return jdbc.queryForObject("SELECT MAX(d.period) FROM fts_data_row d WHERE "+sql.where(),sql.parameters(),String.class);
+    }
     public DataQuery snapshot(UUID owner,String dataset,DataQuery query,java.time.LocalDate cutoff) {
         var withoutPeriod=new DataQuery(query.companyIds(),null,null,query.currency(),query.releaseId(),query.filters(),query.sort(),query.page(),query.pageSize(),query.versionIds());
         var scope=scopes.resolveAs(owner,dataset,withoutPeriod,null);
@@ -47,6 +52,9 @@ public class AggregateReader {
         return readClassified(owner,dataset,query,field,dimension,null);
     }
     public Result readClassified(UUID owner,String dataset,DataQuery query,String field,String dimension,List<CompanyClassification> classifications) {
+        return readClassified(owner,dataset,query,field,dimension,classifications,false);
+    }
+    public Result readClassified(UUID owner,String dataset,DataQuery query,String field,String dimension,List<CompanyClassification> classifications,boolean dimensionAscending) {
         var definition=catalog.dataset(dataset);
         var scope=scopes.resolveAs(owner,dataset,query,null);
         var sql=QuerySql.compile(definition,query,scope.companyIds(),scope.versionIds());
@@ -69,7 +77,7 @@ public class AggregateReader {
         String dimensionSql=dimension==null?null:dimension(definition,dimension);
         boolean snapshot=definition.manifest().path("partitionFields").toString().contains("\"asOfDate\"");
         String trendSql=snapshot?"d.as_of_date::text":"d.period";
-        var grouped=combinedGroups(sql,amount,dimensionSql,trendSql);
+        var grouped=combinedGroups(sql,amount,dimensionSql,trendSql,dimensionAscending && !"period".equals(dimension));
         var totals=new ArrayList<Group>();var dimensions=new ArrayList<Group>();var trend=new ArrayList<Group>();
         for(var row:grouped) switch(row.kind()) {
             case "TOTAL" -> totals.add(row.group());
@@ -94,11 +102,13 @@ public class AggregateReader {
         return jdbc.query("SELECT currency,unit,MAX(value) AS value,SUM(n) AS n,SUM(missing) AS missing FROM (SELECT d.currency,d.unit,SUM("+amount+") AS value,COUNT(*) AS n,COUNT(*)-COUNT("+amount+")+COUNT(*) FILTER (WHERE "+amount+"<0 OR "+dimensionSql+" IS NULL) AS missing FROM fts_data_row d WHERE "+sql.where()+" GROUP BY d.currency,d.unit,"+dimensionSql+") complete_groups GROUP BY currency,unit",sql.parameters(),(rs,n)->group(rs,false));
     }
     private String dimension(DatasetCatalog.Definition definition,String key) {
+        if(definition.id().equals("revenue_cost") && key.equals("projectRegion"))
+            return "jsonb_build_array("+QuerySql.expression(definition,"projectName")+","+QuerySql.expression(definition,"mappedRegion")+")::text";
         if(Set.of("decimal","integer").contains(definition.field(key).path("type").asText())) throw new ApiException(400,"INVALID_DIMENSION","分类维度不能为金额或数量");
         return QuerySql.expression(definition,key);
     }
     private record GroupRow(String kind,Group group) {}
-    private List<GroupRow> combinedGroups(QuerySql.Compiled sql,String amount,String dimension,String trend) {
+    private List<GroupRow> combinedGroups(QuerySql.Compiled sql,String amount,String dimension,String trend,boolean dimensionAscending) {
         String dimensionSelect=dimension==null?"":dimension+" AS group_dimension,";
         String baseDimensions="d.currency,d.unit,"+(dimension==null?"":dimension+",")+trend;
         String groupKind=dimension==null
@@ -118,14 +128,15 @@ public class AggregateReader {
                 FROM base GROUP BY GROUPING SETS (%s)
             ), ranked AS (
                 SELECT *,ROW_NUMBER() OVER (PARTITION BY group_kind
-                    ORDER BY value DESC NULLS LAST,currency,unit,group_dimension,group_trend) AS group_rank
+                    ORDER BY CASE WHEN group_kind='DIMENSION' THEN value END %s NULLS LAST,
+                             value DESC NULLS LAST,currency,unit,group_dimension,group_trend) AS group_rank
                 FROM rolled
             )
             SELECT group_kind,currency,unit,group_dimension,group_trend,value,n,missing
             FROM ranked WHERE group_kind='TOTAL' OR group_rank<=201
             ORDER BY group_kind,group_rank
             """.formatted(dimensionSelect,trend,amount,amount,sql.where(),baseDimensions,
-                groupKind,dimension==null?"NULL::text":"group_dimension",sets);
+                groupKind,dimension==null?"NULL::text":"group_dimension",sets,dimensionAscending?"ASC":"DESC");
         return jdbc.query(query,sql.parameters(),(rs,index)->{
             String kind=rs.getString("group_kind");
             String key=kind.equals("TOTAL")?null:rs.getString(kind.equals("DIMENSION")?"group_dimension":"group_trend");

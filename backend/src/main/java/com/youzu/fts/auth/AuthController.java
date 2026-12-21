@@ -32,8 +32,8 @@ public class AuthController {
         this.accounts=accounts;this.access=access;this.audit=audit;this.contexts=contexts;this.csrf=csrf;
     }
     @GetMapping("/csrf") public Map<String,String> csrf(CsrfToken token) { return Map.of("token",token.getToken(),"headerName",token.getHeaderName()); }
-    @GetMapping("/me") public CurrentUser me() { return access.currentUser(); }
-    @PostMapping("/login") public CurrentUser login(@Valid @RequestBody LoginInput input,HttpServletRequest request,HttpServletResponse response) {
+    @GetMapping("/me") public SessionProfile me() { return accounts.profile(access.currentUser()); }
+    @PostMapping("/login") public SessionProfile login(@Valid @RequestBody LoginInput input,HttpServletRequest request,HttpServletResponse response) {
         AccountRepository.Account account;
         try { account=accounts.authenticate(input.username(),input.password()); }
         catch(ApiException error) {
@@ -47,7 +47,7 @@ public class AuthController {
         new CsrfAuthenticationStrategy(csrf).onAuthentication(authentication,request,response);
         contexts.saveContext(context,request,response);
         audit.append(account.user().id(),"LOGIN_SUCCEEDED","admin",null,"user",account.user().id().toString(),Map.of());
-        return account.user();
+        return accounts.profile(account.user());
     }
     @PostMapping("/logout") @ResponseStatus(HttpStatus.NO_CONTENT) public void logout(HttpServletRequest request) {
         var user=access.currentUser();

@@ -63,6 +63,25 @@ class FoundationHttpIntegrationTest {
     }
 
     // Removing the server-side company guard must fail this boundary test.
+    @Test void sessionIncludesCurrentAuthorizedCompanyNamesWithoutMasterPermission() throws Exception {
+        UUID id=user("finance-only","VIEWER","COMPANY_A",List.of("revenue"));
+        Browser browser=new Browser();browser.csrf();
+        var login=browser.send("POST","/auth/login",Map.of("username","finance-only","password",PASSWORD));
+        assertThat(login.statusCode()).isEqualTo(200);
+        var expected=mapper.valueToTree(List.of(Map.of("id","COMPANY_A","name","合成甲公司")));
+        assertThat(mapper.readTree(login.body()).path("companies")).isEqualTo(expected);
+        assertThat(mapper.readTree(login.body()).path("admin")).isEqualTo(mapper.valueToTree(false));
+        assertThat(mapper.readTree(browser.get("/auth/me").body()).path("companies")).isEqualTo(expected);
+        assertThat(browser.get("/master/companies").statusCode()).isEqualTo(403);
+        jdbc.update("UPDATE fts_company SET name='合成甲公司新名称' WHERE id='COMPANY_A'");
+        assertThat(mapper.readTree(browser.get("/auth/me").body()).path("companies").get(0).path("name").asText()).isEqualTo("合成甲公司新名称");
+        jdbc.update("DELETE FROM fts_user_company WHERE user_id=?",id);
+        var revoked=mapper.readTree(browser.get("/auth/me").body());
+        assertThat(revoked.path("companyIds")).isEmpty();
+        assertThat(revoked.path("companies")).isEmpty();
+        assertThat(new Browser().get("/auth/me").statusCode()).isEqualTo(401);
+    }
+
     @Test void loginEnforcesCompanyScopeAndLogoutRevokesSession() throws Exception {
         Browser a = new Browser(); a.login("viewer-a");
         Browser b = new Browser(); b.login("viewer-b");

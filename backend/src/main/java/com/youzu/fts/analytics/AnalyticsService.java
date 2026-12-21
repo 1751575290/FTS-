@@ -31,9 +31,15 @@ public class AnalyticsService {
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Map<String,Object> query(String module,AnalyticsQuery query) {
         if(!METRICS.containsKey(module)) throw new ApiException(404,"ANALYTICS_NOT_FOUND","分析模块不存在");
+        if(query.dimensionOrder()!=null && (!module.equals("revenue") || !Set.of("asc","desc").contains(query.dimensionOrder())))
+            throw new ApiException(400,"INVALID_DIMENSION_ORDER","金额排序仅支持收入成本分析的升序或降序");
         access.requireModule(module);
+        if(query.periodMode()!=null && (!module.equals("revenue") || !Set.of("latest-year","selected").contains(query.periodMode())))
+            throw new ApiException(400,"INVALID_PERIOD_MODE","不支持的默认期间模式");
         var selected=query.metricIds()==null || query.metricIds().isEmpty()?METRICS.get(module):query.metricIds();
         if(selected.size()>12 || selected.stream().anyMatch(m->m==null || !METRICS.get(module).contains(m))) throw new ApiException(400,"INVALID_METRIC","不支持的指标");
+        if(query.versionIds()!=null && ((module.equals("expense") && selected.contains("expenseRatio")) || (module.equals("investment") && selected.stream().map(m->m.equals("fundCarryingValue")?"fund":m.equals("investmentPnl")?"pnl":"position").distinct().count()>1)))
+            throw new ApiException(400,"MULTI_DATASET_FIXED_SCOPE","固定源版本仅支持单数据集分析；跨数据集指标请使用发布快照");
         String comparison=query.comparison()==null?"none":query.comparison();
         if(!Set.of("none","previous-period","previous-year").contains(comparison)) throw new ApiException(400,"INVALID_COMPARISON","不支持的比较方式");
         String primary=switch(module) {
@@ -41,22 +47,76 @@ public class AnalyticsService {
             default->selected.stream().allMatch("fundCarryingValue"::equals)?"fund_position":selected.stream().allMatch("investmentPnl"::equals)?"investment_pnl":"investment_position";
         };
         var selection=reader.validate(access.currentUser().id(),primary,query.data());
+        String latestMonth=null;
+        if("latest-year".equals(query.periodMode()) && query.periodFrom()==null && query.periodTo()==null && query.releaseId()==null && query.versionIds()==null) {
+            latestMonth=reader.latestPeriod(access.currentUser().id(),primary,query.data());
+            if(latestMonth!=null) query=query.withPeriods(YearMonth.parse(latestMonth).withMonth(1).toString(),latestMonth);
+        }
         String dimension=query.dimension()==null?switch(module) { case "revenue"->"projectName";case "expense"->"departmentName";default->primary.equals("investment_pnl")?"accountName":primary.equals("fund_position")?"fundName":"category"; }:query.dimension();
-        if(Set.of("decimal","integer").contains(catalog.dataset(primary).field(dimension).path("type").asText())) throw new ApiException(400,"INVALID_DIMENSION","请选择非数值维度");
+        if(!(module.equals("revenue") && Set.of("projectRegion","none").contains(dimension)) && Set.of("decimal","integer").contains(catalog.dataset(primary).field(dimension).path("type").asText())) throw new ApiException(400,"INVALID_DIMENSION","请选择非数值维度");
         LocalDate asOf=asOf(query);
         var context=new AnalyticsContext(access.currentUser().id(),query.data(),selection.companyIds(),dimension,asOf,reader,catalog,rules);
+        context.dimensionAscending="asc".equals(query.dimensionOrder());
         var metrics=calculate(module,context,new LinkedHashSet<>(selected));
-        compare(module,query,context,metrics,comparison,new LinkedHashSet<>(selected));
+        metrics.forEach(metric->{metric.periodDimension=dimension.equals("period");metric.dimensionAscending=context.dimensionAscending;});
+        var cardQuery=latestMonth==null?query:query.withPeriods(latestMonth,latestMonth);
+        var cardContext=latestMonth==null?context:new AnalyticsContext(context.owner,cardQuery.data(),context.companies,dimension,asOf(cardQuery),reader,catalog,rules);
+        var cardMetrics=latestMonth==null?metrics:calculate(module,cardContext,new LinkedHashSet<>(selected));
+        AnalyticsContext previous=null;
+        var cardSources=new LinkedHashMap<String,Object>();
+        if(module.equals("revenue")) {
+            for(var mode:List.of("previous-year","previous-period")) {
+                var compared=compare(module,cardQuery,cardContext,cardMetrics,mode,new LinkedHashSet<>(selected),latestMonth==null && mode.equals(comparison));
+                var baseline=compared==null?null:compared.cardPrevious();
+                var provenance=new LinkedHashMap<String,Object>();
+                provenance.put("sourceVersions",baseline==null?List.of():List.copyOf(baseline.sourceVersions.values()));
+                provenance.put("ruleVersions",baseline==null?List.of():List.copyOf(baseline.ruleVersions.values()));
+                if(baseline!=null) {
+                    provenance.put("scope",Map.of("periodFrom",baseline.query.periodFrom(),"periodTo",baseline.query.periodTo()));
+                    var cardCurrent=compared.cardCurrent();
+                    provenance.put("currentScope",Map.of("periodFrom",cardCurrent.query.periodFrom(),"periodTo",cardCurrent.query.periodTo()));
+                    provenance.put("currentSourceVersions",List.copyOf(cardCurrent.sourceVersions.values()));
+                    provenance.put("currentRuleVersions",List.copyOf(cardCurrent.ruleVersions.values()));
+                }
+                cardSources.put(mode,provenance);
+                if(mode.equals(comparison)) {
+                    var chartCompared=latestMonth==null?compared:compare(module,query,context,metrics,mode,new LinkedHashSet<>(selected),true);
+                    previous=chartCompared==null?null:chartCompared.chartPrevious();
+                }
+            }
+        } else {
+            var compared=compare(module,query,context,metrics,comparison,new LinkedHashSet<>(selected),true);
+            previous=compared==null?null:compared.chartPrevious();
+        }
         var result=new LinkedHashMap<String,Object>();var scope=new LinkedHashMap<String,Object>();
         scope.put("companyIds",context.companies);scope.put("periodFrom",query.periodFrom());scope.put("periodTo",query.periodTo());scope.put("asOfDate",asOf==null?null:asOf.toString());scope.put("releaseId",query.releaseId());scope.put("dimension",dimension);
         result.put("scope",scope);result.put("version",fingerprint(context));
         var reasons=metrics.stream().flatMap(m->m.reasons.stream()).distinct().toList();
         String readiness=metrics.stream().allMatch(m->m.status().equals("READY"))?"READY":metrics.stream().allMatch(m->m.status().equals("NO_DATA"))?"NO_DATA":"PENDING";
         result.put("readiness",Map.of("status",readiness,"reasons",reasons,"groupsTruncated",context.truncated,"missingCoverage",List.copyOf(context.missingCoverage.values())));
-        result.put("metrics",metrics.stream().map(MetricResult::response).toList());
+        result.put("metrics",cardMetrics.stream().map(MetricResult::response).toList());
+        if(module.equals("revenue")) {
+            result.put("cardComparisonSources",cardSources);
+            var metricScope=new LinkedHashMap<String,Object>(scope);
+            metricScope.put("periodFrom",cardQuery.periodFrom());metricScope.put("periodTo",cardQuery.periodTo());
+            metricScope.put("asOfDate",cardContext.asOfDate==null?null:cardContext.asOfDate.toString());
+            result.put("metricScope",metricScope);result.put("metricVersion",fingerprint(cardContext));
+            result.put("metricSourceVersions",List.copyOf(cardContext.sourceVersions.values()));
+            result.put("metricRuleVersions",List.copyOf(cardContext.ruleVersions.values()));
+        }
         result.put("series",metrics.stream().flatMap(m->m.rows(m.trend,true).stream()).toList());
         var table=metrics.stream().flatMap(m->m.rows(m.dimensions,true).stream()).toList();result.put("breakdowns",table);result.put("table",table);
+        if(module.equals("revenue") && dimension.equals("projectRegion")) RevenueDimensions.describe(table);
+        if(module.equals("revenue") && Set.of("projectName","projectRegion").contains(dimension)) {
+            var profit=metrics.stream().filter(metric->metric.key.equals("grossProfit")).findFirst();
+            boolean complete=!context.truncated && profit.isPresent() && Set.of("READY","MIXED_CURRENCY").contains(profit.get().status());
+            result.put("lossProjectsStatus",complete?"READY":"PENDING");
+            result.put("lossProjects",complete?table.stream().filter(row->row.get("metric").equals("grossProfit") && row.get("value")!=null && new BigDecimal((String)row.get("value")).signum()<0).toList():List.of());
+        }
         result.put("sourceVersions",List.copyOf(context.sourceVersions.values()));result.put("ruleVersions",List.copyOf(context.ruleVersions.values()));
+        result.put("comparisonSourceVersions",previous==null?List.of():List.copyOf(previous.sourceVersions.values()));
+        result.put("comparisonRuleVersions",previous==null?List.of():List.copyOf(previous.ruleVersions.values()));
+        if(previous!=null) result.put("comparisonScope",Map.of("periodFrom",previous.query.periodFrom(),"periodTo",previous.query.periodTo()));
         return result;
     }
     private List<MetricResult> calculate(String module,AnalyticsContext context,Set<String> selected) {
@@ -66,6 +126,7 @@ public class AnalyticsService {
         else {
             var expense=new MetricResult("expense","费用总额","当前授权筛选范围内的费用金额；不自动归并到营业成本。",List.of("expense"),false);
             expense.add(context.read("expense","amount",context.dimension,context.data(null,List.of())),1);
+            if(!selected.contains("expenseRatio")) { context.checkCoverage(expense);return List.of(expense); }
             var denominator=new MetricResult("revenue","营业收入","已确认收入分母。",List.of("revenue_cost"),false);
             if(access.currentUser().modules().contains("revenue")) denominator=revenue.calculate(context,false).getFirst();
             else denominator.reasons.add("缺少收入模块权限，费用率分母不可读取");
@@ -75,29 +136,71 @@ public class AnalyticsService {
             results=List.of(expense,rate);
         }
         var visible=results.stream().filter(m->selected.contains(m.key)).toList();
+        if(module.equals("revenue") && context.dimension.equals("none"))visible.forEach(MetricResult::wholeScope);
         visible.forEach(context::checkCoverage);
         return visible;
     }
-    private void compare(String module,AnalyticsQuery query,AnalyticsContext current,List<MetricResult> metrics,String mode,Set<String> selected) {
-        if(mode.equals("none")) return;
-        if(query.releaseId()!=null || query.periodFrom()==null || query.periodTo()==null) {
-            metrics.forEach(m->m.comparison=Map.of("status","PENDING","reason",query.releaseId()!=null?"历史比较需指定可比发布版本":"比较需指定完整期间"));return;
+    private record ComparisonScopes(AnalyticsContext chartPrevious,AnalyticsContext cardCurrent,AnalyticsContext cardPrevious) {}
+    private ComparisonScopes compare(String module,AnalyticsQuery query,AnalyticsContext current,List<MetricResult> metrics,String mode,Set<String> selected,boolean chartComparison) {
+        if(mode.equals("none")) return null;
+        if(query.releaseId()!=null || query.versionIds()!=null || query.periodFrom()==null || query.periodTo()==null) {
+            metrics.forEach(m->{
+                Map<String,Object> pending=Map.of("status","PENDING","reason",query.releaseId()!=null || query.versionIds()!=null?"固定版本比较需指定可比版本范围":"比较需指定完整期间");
+                if(module.equals("revenue")) m.comparisons.put(mode,pending);
+                if(chartComparison) m.comparison=pending;
+            });return null;
         }
         YearMonth from=YearMonth.parse(query.periodFrom()),to=YearMonth.parse(query.periodTo());
-        long shift=mode.equals("previous-year")?12:ChronoUnit.MONTHS.between(from,to)+1;
+        long shift=mode.equals("previous-year")?12:module.equals("revenue")?1:ChronoUnit.MONTHS.between(from,to)+1;
         var previousData=new DataQuery(current.companies,from.minusMonths(shift).toString(),to.minusMonths(shift).toString(),query.currency(),null,query.filters(),List.of(),1,50);
         var previous=new AnalyticsContext(current.owner,previousData,current.companies,current.dimension,current.asOfDate==null?null:current.asOfDate.minusMonths(shift),reader,catalog,rules);
+        previous.dimensionAscending=current.dimensionAscending;
         var prior=calculate(module,previous,selected);
+        // Card totals stay on the selected range; monthly changes compare only its closing month.
+        var cardCurrent=current;var cardPrevious=previous;
+        var cardMetrics=metrics;var cardPrior=prior;
+        if(module.equals("revenue") && mode.equals("previous-period") && !from.equals(to)) {
+            cardCurrent=monthContext(current,query,to);
+            cardPrevious=monthContext(current,query,to.minusMonths(1));
+            cardMetrics=calculate(module,cardCurrent,selected);
+            cardPrior=calculate(module,cardPrevious,selected);
+        }
         for(var metric:metrics) {
-            var old=prior.stream().filter(m->m.key.equals(metric.key)).findFirst().orElseThrow();var value=new LinkedHashMap<String,Object>();
-            boolean compatible=metric.value()!=null && old.value()!=null && metric.totals.keySet().equals(old.totals.keySet());
-            value.put("status",compatible?"READY":"PENDING");value.put("value",MetricResult.decimal(compatible?old.value():null));
-            BigDecimal change=compatible?metric.value().subtract(old.value()):null;
-            value.put("change",MetricResult.decimal(change));value.put("changeRate",MetricResult.decimal(compatible?FinancialMath.percent(change,old.value().abs()):null));
-            value.put("periodFrom",previousData.periodFrom());value.put("periodTo",previousData.periodTo());value.put("version",fingerprint(previous));
-            metric.comparison=value;
+            var old=prior.stream().filter(m->m.key.equals(metric.key)).findFirst().orElseThrow();
+            if(module.equals("revenue")) {
+                var cardMetric=cardMetrics.stream().filter(m->m.key.equals(metric.key)).findFirst().orElseThrow();
+                var cardOld=cardPrior.stream().filter(m->m.key.equals(metric.key)).findFirst().orElseThrow();
+                var cardValue=comparisonValue(cardMetric,cardOld,cardPrevious);
+                cardValue.put("currentValue",MetricResult.decimal(cardMetric.value()));
+                cardValue.put("currentPeriodFrom",cardCurrent.query.periodFrom());cardValue.put("currentPeriodTo",cardCurrent.query.periodTo());
+                cardValue.put("currentVersion",fingerprint(cardCurrent));
+                metric.comparisons.put(mode,cardValue);
+            }
+            if(chartComparison) metric.comparison=comparisonValue(metric,old,previous);
+            if(module.equals("revenue") && chartComparison) {
+                metric.prior=old;metric.periodShift=shift;metric.periodDimension=current.dimension.equals("period");
+                metric.comparisonTruncated=current.truncated || previous.truncated;
+            }
         }
         // Comparison provenance has a separate fingerprint and is returned separately from current data versions.
+        return new ComparisonScopes(previous,cardCurrent,cardPrevious);
+    }
+    private AnalyticsContext monthContext(AnalyticsContext current,AnalyticsQuery query,YearMonth month) {
+        var data=new DataQuery(current.companies,month.toString(),month.toString(),query.currency(),null,query.filters(),List.of(),1,50);
+        return new AnalyticsContext(current.owner,data,current.companies,current.dimension,month.atEndOfMonth(),reader,catalog,rules);
+    }
+    private Map<String,Object> comparisonValue(MetricResult metric,MetricResult old,AnalyticsContext previous) {
+        var value=new LinkedHashMap<String,Object>();
+        boolean compatible=metric.value()!=null && old.value()!=null && metric.totals.keySet().equals(old.totals.keySet());
+        value.put("status",compatible?"READY":"PENDING");value.put("value",MetricResult.decimal(compatible?old.value():null));
+        BigDecimal change=compatible?metric.value().subtract(old.value()):null;
+        value.put("change",MetricResult.decimal(change));value.put("changeRate",MetricResult.decimal(compatible?FinancialMath.percent(change,old.value().abs()):null));
+        value.put("periodFrom",previous.query.periodFrom());value.put("periodTo",previous.query.periodTo());value.put("version",fingerprint(previous));
+        if(!compatible) {
+            String period=previous.query.periodFrom().equals(previous.query.periodTo())?previous.query.periodFrom():previous.query.periodFrom()+"～"+previous.query.periodTo();
+            value.put("reason",previous.sourceVersions.isEmpty()?"缺少 "+period+" 基期数据":"本期或基期数据、单位或规则尚不可比");
+        }
+        return value;
     }
     private LocalDate asOf(AnalyticsQuery query) {
         try { return query.asOfDate()!=null?LocalDate.parse(query.asOfDate()):query.periodTo()==null?null:YearMonth.parse(query.periodTo()).atEndOfMonth(); }

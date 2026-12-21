@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.youzu.fts.auth.AccessPolicy;
 import com.youzu.fts.common.ApiException;
 import com.youzu.fts.common.AuditService;
+import com.youzu.fts.common.Paging;
 import com.youzu.fts.datasets.DataQuery;
 import com.youzu.fts.datasets.DatasetCatalog;
 import com.youzu.fts.datasets.QueryScope;
@@ -20,6 +21,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -29,6 +31,42 @@ import org.springframework.transaction.annotation.Transactional;
 public class ExportService {
     private final JdbcTemplate jdbc;private final AccessPolicy access;private final DatasetCatalog catalog;private final QueryScope scopes;private final QueryService queries;private final JobQueue jobs;private final SourceStorage storage;private final AuditService audit;private final ObjectMapper mapper;private final Clock clock;
     public ExportService(JdbcTemplate jdbc,AccessPolicy access,DatasetCatalog catalog,QueryScope scopes,QueryService queries,JobQueue jobs,SourceStorage storage,AuditService audit,ObjectMapper mapper,Clock clock){this.jdbc=jdbc;this.access=access;this.catalog=catalog;this.scopes=scopes;this.queries=queries;this.jobs=jobs;this.storage=storage;this.audit=audit;this.mapper=mapper;this.clock=clock;}
+    @Transactional(readOnly=true)
+    public Map<String,Object> list(String status,Paging paging) {
+        var owner=access.currentUser();
+        if(status!=null && !status.isBlank() && !Set.of("QUEUED","RUNNING","READY","FAILED").contains(status))
+            throw new ApiException(400,"INVALID_EXPORT_STATUS","导出状态无效");
+        // Apply the complete current scope before both count and pagination, not after a page is read.
+        String where="""
+            FROM fts_export e WHERE e.owner_id=?
+            AND EXISTS (SELECT 1 FROM fts_user_module m WHERE m.user_id=e.owner_id AND m.module=e.module)
+            AND NOT EXISTS (
+                SELECT 1 FROM jsonb_array_elements_text(e.company_ids) c(company_id)
+                WHERE NOT EXISTS (SELECT 1 FROM fts_user_company uc WHERE uc.user_id=e.owner_id AND uc.company_id=c.company_id)
+            )
+            AND (e.query->>'releaseId' IS NULL OR (
+                EXISTS (SELECT 1 FROM fts_user_module m WHERE m.user_id=e.owner_id AND m.module='releases')
+                AND EXISTS (SELECT 1 FROM fts_month_release r JOIN fts_user_company uc ON uc.company_id=r.company_id
+                            WHERE r.id::text=e.query->>'releaseId' AND uc.user_id=e.owner_id)
+            ))
+            AND NOT EXISTS (
+                SELECT 1 FROM jsonb_array_elements(e.version_manifest->'partitions') entry
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM fts_partition_version v JOIN fts_data_partition p ON p.id=v.partition_id
+                    JOIN fts_user_company uc ON uc.company_id=p.company_id AND uc.user_id=e.owner_id
+                    WHERE v.id::text=entry->>'versionId' AND p.dataset=e.dataset
+                )
+            )
+            """;
+        var args=new ArrayList<Object>();args.add(owner.id());
+        if(status!=null && !status.isBlank()){where+=" AND e.status=?";args.add(status);}
+        long total=jdbc.queryForObject("SELECT count(*) "+where,Long.class,args.toArray());
+        args.add(paging.pageSize());args.add(paging.offset());
+        var ids=jdbc.queryForList("SELECT e.id "+where+" ORDER BY e.created_at DESC,e.id DESC LIMIT ? OFFSET ?",UUID.class,args.toArray());
+        // Reuse detail's version and download authorization; no filesystem paths or saved queries leave the server.
+        var items=ids.stream().map(this::detail).toList();
+        return Map.of("items",items,"total",total,"page",paging.page(),"pageSize",paging.pageSize());
+    }
     @Transactional public Map<String,Object> create(String dataset,DataQuery query){
         var owner=access.currentUser();var definition=catalog.dataset(dataset);var selection=scopes.resolveAs(owner.id(),dataset,query,null);var summary=queries.queryAs(owner.id(),dataset,query,selection.versionIds());
         ObjectNode queryJson=mapper.valueToTree(query);queryJson.set("companyIds",mapper.valueToTree(selection.companyIds()));UUID id=UUID.randomUUID();String filename="FTS-"+dataset+"-"+id+".xlsx";

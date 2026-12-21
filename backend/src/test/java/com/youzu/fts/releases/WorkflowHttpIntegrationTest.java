@@ -225,11 +225,57 @@ class WorkflowHttpIntegrationTest {
     }
     Map<String,Object> exportBody(){return Map.of("dataset","expense","query",Map.of("companyIds",List.of("A"),"periodFrom","2025-12","periodTo","2025-12","filters",List.of(Map.of("field","departmentId","operator","eq","value","D1")),"pageSize",1,"sort",List.of(Map.of("field","amount","direction","desc"))));}
     void runWorker(){var worker=new DurableWorker(jobs,handlers,1000);try{worker.poll();}finally{beanFactory.destroyBean(worker);}}
+    @Test void exportHistoryIsPaginatedPrivateAndHidesRevokedScopes() throws Exception {
+        var first=reviewer.ok("POST","/exports",exportBody(),202);
+        var second=reviewer.ok("POST","/exports",exportBody(),202);
+        other.ok("POST","/exports",exportBody(),202);
+        var page=reviewer.ok("GET","/exports?page=1&pageSize=1",null,200);
+        assertThat(page.path("total").asInt()).isEqualTo(2);
+        assertThat(page.path("items").size()).isEqualTo(1);
+        assertThat(page.path("items").get(0).path("id").asText()).isEqualTo(second.path("id").asText());
+        assertThat(page.path("items").get(0).has("query")).isFalse();
+        assertThat(page.path("items").get(0).has("file_path")).isFalse();
+        assertThat(reviewer.ok("GET","/exports?page=2&pageSize=1",null,200).path("items").get(0).path("id").asText()).isEqualTo(first.path("id").asText());
+        assertThat(reviewer.ok("GET","/exports?status=READY",null,200).path("total").asInt()).isZero();
+        assertThat(reviewer.send("GET","/exports?pageSize=101",null).statusCode()).isEqualTo(400);
+        jdbc.update("DELETE FROM fts_user_module WHERE user_id=? AND module='expense'",owner);
+        assertThat(reviewer.ok("GET","/exports",null,200).path("total").asInt()).isZero();
+        jdbc.update("INSERT INTO fts_user_module VALUES (?,'expense')",owner);
+        jdbc.update("DELETE FROM fts_user_company WHERE user_id=?",owner);
+        assertThat(reviewer.ok("GET","/exports",null,200).path("items").isEmpty()).isTrue();
+        assertThat(other.ok("GET","/exports",null,200).path("total").asInt()).isEqualTo(1);
+    }
     @Test void exportResumesExpiredLeaseUsesPinnedFullFilterAndRechecksDownloadAccess() throws Exception {
         var export=reviewer.ok("POST","/exports",exportBody(),202);String id=export.path("id").asText();var abandoned=jobs.claim();assertThat(abandoned).isNotNull();jdbc.update("UPDATE fts_job SET lease_until=now()-interval '1 second' WHERE id=?",abandoned.jobId());version(partition,"expense","A",List.of("99.00"));runWorker();
         var ready=reviewer.ok("GET","/exports/"+id,null,200);assertThat(ready.path("status").asText()).isEqualTo("READY");assertThat(ready.path("totalRows").asInt()).isEqualTo(2);assertThat(jdbc.queryForObject("SELECT attempts FROM fts_job WHERE resource_id=?",Integer.class,UUID.fromString(id))).isEqualTo(2);
         var download=reviewer.send("GET","/exports/"+id+"/download",null);assertThat(download.statusCode()).isEqualTo(200);try(var workbook=new XSSFWorkbook(new ByteArrayInputStream(download.body()))){var data=workbook.getSheet("数据");assertThat(data.getLastRowNum()).isEqualTo(2);int column=-1;for(var cell:data.getRow(0))if(cell.getStringCellValue().equals("amount"))column=cell.getColumnIndex();assertThat(column).isGreaterThanOrEqualTo(0);assertThat(data.getRow(1).getCell(column).getStringCellValue()).isEqualTo("0.20");assertThat(data.getRow(2).getCell(column).getStringCellValue()).isEqualTo("0.10");assertThat(workbook.getSheet("导出说明").getLastRowNum()).isGreaterThan(3);}
         assertThat(other.send("GET","/exports/"+id+"/download",null).statusCode()).isEqualTo(404);jdbc.update("DELETE FROM fts_user_company WHERE user_id=?",owner);assertThat(reviewer.send("GET","/exports/"+id+"/download",null).statusCode()).isEqualTo(403);
+    }
+    @Test void partiallyRevokedMultiCompanyExportsDoNotConsumeHistoryPages() throws Exception {
+        jdbc.update("INSERT INTO fts_user_company VALUES (?,'B')",owner);
+        reviewer.ok("POST","/exports",Map.of("dataset","expense","query",Map.of("companyIds",List.of("A","B"))),202);
+        var allowed=reviewer.ok("POST","/exports",exportBody(),202);
+        jdbc.update("DELETE FROM fts_user_company WHERE user_id=? AND company_id='B'",owner);
+        var page=reviewer.ok("GET","/exports?page=1&pageSize=1",null,200);
+        assertThat(page.path("total").asInt()).isEqualTo(1);
+        assertThat(page.path("items").size()).isEqualTo(1);
+        assertThat(page.path("items").get(0).path("id").asText()).isEqualTo(allowed.path("id").asText());
+        assertThat(reviewer.ok("GET","/exports?page=2&pageSize=1",null,200).path("items").isEmpty()).isTrue();
+    }
+    @Test void exportHistoryRechecksReleaseGrantAndRetainsReplacedPinnedVersions() throws Exception {
+        readyRules();var release=reviewer.ok("POST","/releases",publishBody(checklist()),201);
+        reviewer.ok("POST","/exports",Map.of("dataset","expense","query",Map.of("companyIds",List.of("A"),"releaseId",release.path("id").asText())),202);
+        var ordinary=reviewer.ok("POST","/exports",exportBody(),202);
+        runWorker();runWorker();
+        version(partition,"expense","A",List.of("99.00"));
+        var before=reviewer.ok("GET","/exports?status=READY",null,200);
+        assertThat(before.path("total").asInt()).isEqualTo(2);
+        before.path("items").forEach(item->assertThat(item.path("canDownload").asBoolean()).isTrue());
+        jdbc.update("DELETE FROM fts_user_module WHERE user_id=? AND module='releases'",owner);
+        var after=reviewer.ok("GET","/exports",null,200);
+        assertThat(after.path("total").asInt()).isEqualTo(1);
+        assertThat(after.path("items").get(0).path("id").asText()).isEqualTo(ordinary.path("id").asText());
+        assertThat(reviewer.send("GET","/exports/"+ordinary.path("id").asText()+"/download",null).statusCode()).isEqualTo(200);
     }
     @Test void exportMetadataRetainsEveryVersionWhenTheManifestExceedsOneExcelCell() throws Exception {
         var expected=new ArrayList<String>();expected.add(version.toString());for(int index=0;index<300;index++)expected.add(version(partition("expense","A","2025-12",null,"LEDGER_"+index),"expense","A",List.of("0.01")).toString());

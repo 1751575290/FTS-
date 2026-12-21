@@ -16,18 +16,19 @@ public class RevenueAnalytics {
         } else for(String company:context.companies) {
             var rule=context.rule(company,"revenue-classification");
             var revenues=context.rules.textList(rule,"revenueCategories");var costs=context.rules.textList(rule,"costCategories");
-            if(revenues.isEmpty() || costs.isEmpty() || !Collections.disjoint(revenues,costs) || context.rules.sign(rule,"revenueSign")==0 || context.rules.sign(rule,"costSign")==0) {
+            if(rule==null || !rule.active() || !context.rules.configurationIssues("revenue-classification",rule.configuration()).isEmpty()) {
                 revenue.reasons.add(company+"：收入/成本分类或金额方向尚未确认");cost.reasons.add(company+"：收入/成本分类或金额方向尚未确认");continue;
             }
             var known=new ArrayList<>(revenues);known.addAll(costs);
-            if(context.reader.unclassified(context.owner,"revenue_cost",context.data(company,List.of()),"category",known)>0) {
+            String classificationField=context.rules.revenueClassificationField(rule.configuration());
+            if(context.reader.unclassified(context.owner,"revenue_cost",context.data(null,List.of(new DataQuery.Filter("companyId","eq",company))),classificationField,known)>0) {
                 revenue.reasons.add(company+"：存在尚未映射的收入/成本分类");cost.reasons.add(company+"：存在尚未映射的收入/成本分类");
             }
-            revenueSelections.add(new CompanyClassification(company,"category",revenues,context.rules.sign(rule,"revenueSign")));
+            revenueSelections.add(new CompanyClassification(company,classificationField,revenues,context.rules.sign(rule,"revenueSign")));
             if(includeCost) {
                 var source=context.rule(company,"cost-source");
                 if(source==null || !source.active() || !source.configuration().path("dataset").asText().equals("revenue_cost")) cost.reasons.add(company+"：成本来源尚未确认");
-                costSelections.add(new CompanyClassification(company,"category",costs,context.rules.sign(rule,"costSign")));
+                costSelections.add(new CompanyClassification(company,classificationField,costs,context.rules.sign(rule,"costSign")));
             }
         }
         if(context.filtersFit("revenue_cost")) {

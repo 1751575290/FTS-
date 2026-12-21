@@ -17,18 +17,20 @@ final class AnalyticsContext {
     final Map<String,QueryScope.Selection> readScopes=new LinkedHashMap<>();
     final Map<String,Map<String,String>> missingCoverage=new LinkedHashMap<>();
     boolean truncated;
+    boolean dimensionAscending;
     AnalyticsContext(UUID owner,DataQuery query,List<String> companies,String dimension,LocalDate asOfDate,AggregateReader reader,DatasetCatalog catalog,AnalyticsRules rules) {
         this.owner=owner;this.query=query;this.companies=companies;this.dimension=dimension;this.asOfDate=asOfDate;this.reader=reader;this.catalog=catalog;this.rules=rules;
     }
     DataQuery data(String company,List<DataQuery.Filter> additional) {
         var filters=new ArrayList<>(query.filters());filters.addAll(additional);
-        return new DataQuery(company==null?companies:List.of(company),query.periodFrom(),query.periodTo(),query.currency(),query.releaseId(),filters,List.of(),1,50);
+        return new DataQuery(company==null?companies:List.of(company),query.periodFrom(),query.periodTo(),query.currency(),query.releaseId(),filters,List.of(),1,50,query.versionIds());
     }
     boolean filtersFit(String dataset) {
         var keys=new HashSet<String>();for(var field:catalog.dataset(dataset).fields()) keys.add(field.path("key").asText());
         return query.filters().stream().allMatch(f->f!=null && keys.contains(f.field()));
     }
     String dimensionFor(String dataset,String fallback) {
+        if(dataset.equals("revenue_cost") && dimension.equals("projectRegion")) return dimension;
         for(var field:catalog.dataset(dataset).fields()) if(field.path("key").asText().equals(dimension)) return dimension;
         return fallback;
     }
@@ -36,7 +38,9 @@ final class AnalyticsContext {
         return remember(reader.read(owner,dataset,data,field,dimension));
     }
     AggregateReader.Result classified(String dataset,String field,String dimension,List<AggregateReader.CompanyClassification> classifications) {
-        return remember(reader.readClassified(owner,dataset,data(null,List.of()),field,dimension,classifications));
+        var result=reader.readClassified(owner,dataset,data(null,List.of()),field,dimension,classifications,dimensionAscending);
+        if(this.dimension.equals("none"))result=new AggregateReader.Result(result.scope(),result.totals(),List.of(),List.of(),false);
+        return remember(result);
     }
     private AggregateReader.Result remember(AggregateReader.Result result) {
         truncated|=result.truncated();readScopes.put(result.scope().dataset(),result.scope());

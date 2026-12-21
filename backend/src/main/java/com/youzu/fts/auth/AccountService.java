@@ -23,6 +23,13 @@ public class AccountService {
     public CurrentUser loadCurrentUser(UUID id) {
         return repository.find(id).filter(AccountRepository.Account::enabled).orElseThrow(AccountService::unauthorized).user();
     }
+    SessionProfile profile(CurrentUser user) {
+        var companies=jdbc.query("""
+            SELECT c.id,c.name FROM fts_company c JOIN fts_user_company grant_row ON grant_row.company_id=c.id
+            WHERE grant_row.user_id=? ORDER BY c.name,c.id
+            """,(rs,row)->new SessionProfile.CompanyName(rs.getString("id"),rs.getString("name")),user.id());
+        return new SessionProfile(user,companies.stream().filter(company->user.companyIds().contains(company.id())).toList());
+    }
     public CurrentUser loadSessionUser(SessionPrincipal principal) {
         var account=repository.find(principal.id()).filter(AccountRepository.Account::enabled).orElseThrow(AccountService::unauthorized);
         if(account.authVersion()!=principal.authVersion()) throw unauthorized();

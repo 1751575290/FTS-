@@ -13,11 +13,22 @@ final class MetricResult {
     final Map<Key,Value> totals=new LinkedHashMap<>(),dimensions=new LinkedHashMap<>(),trend=new LinkedHashMap<>();
     final Set<String> reasons=new LinkedHashSet<>();
     Map<String,Object> comparison=new LinkedHashMap<>(Map.of("status","NOT_REQUESTED"));
+    final Map<String,Map<String,Object>> comparisons=new LinkedHashMap<>();
+    MetricResult prior;
+    long periodShift;
+    boolean periodDimension;
+    boolean dimensionAscending;
+    boolean comparisonTruncated;
     MetricResult(String key,String label,String definition,List<String> datasets,boolean ratio) {
         this.key=key;this.label=label;this.definition=definition;this.datasets=datasets;this.ratio=ratio;
     }
     void add(AggregateReader.Result result,int sign) {
         add(totals,result.totals(),sign);add(dimensions,result.dimensions(),sign);add(trend,result.trend(),sign);
+    }
+    void wholeScope() {
+        dimensions.clear();trend.clear();
+        // Use the derived totals, preserving missing-pair and zero-denominator states.
+        totals.forEach((key,value)->dimensions.put(new Key("所选范围",key.currency(),key.unit()),value));
     }
     private static void add(Map<Key,Value> target,List<AggregateReader.Group> groups,int sign) {
         for(var group:groups) {
@@ -72,18 +83,48 @@ final class MetricResult {
         result.put("currency",only==null?null:only.currency());result.put("unit",ratio?"%":only==null?null:only.unit());
         result.put("status",status());result.put("definition",definition);result.put("sourceDatasets",datasets);
         result.put("groups",rows(totals,false));result.put("reasons",List.copyOf(reasons));result.put("comparison",comparison);
+        if(!comparisons.isEmpty()) result.put("comparisons",comparisons);
         return result;
     }
     List<Map<String,Object>> rows(Map<Key,Value> data,boolean withDimension) {
         var result=new ArrayList<Map<String,Object>>();
-        data.entrySet().stream().sorted(Comparator.comparing(e->String.valueOf(e.getKey().dimension())+e.getKey().currency()+e.getKey().unit())).forEach(entry->{
+        Comparator<Map.Entry<Key,Value>> order=Comparator.comparing(e->String.valueOf(e.getKey().dimension())+e.getKey().currency()+e.getKey().unit());
+        if(data==dimensions && !periodDimension && (key.equals("revenue") || key.equals("cost")))
+            order=Comparator.<Map.Entry<Key,Value>,BigDecimal>comparing(e->e.getValue().amount(),Comparator.nullsLast(dimensionAscending?Comparator.<BigDecimal>naturalOrder():Comparator.<BigDecimal>reverseOrder())).thenComparing(order);
+        data.entrySet().stream().sorted(order).forEach(entry->{
             var group=entry.getKey();var value=entry.getValue();var item=new LinkedHashMap<String,Object>();
             item.put("currency",group.currency());item.put("unit",ratio?"%":group.unit());item.put("status",groupStatus(group,value));
             item.put("sourceUnit",group.unit());
             item.put("value",groupStatus(group,value).equals("READY")?decimal(value.amount()):null);
             if(withDimension) { item.put("metric",key);item.put("dimension",group.dimension()); }
+            if(data==dimensions && (key.equals("revenue") || key.equals("cost"))) {
+                var total=totals.get(new Key(null,group.currency(),group.unit()));
+                boolean complete=groupStatus(group,value).equals("READY") && total!=null && groupStatus(group,total).equals("READY");
+                BigDecimal share=complete
+                    ?FinancialMath.percent(value.amount(),total.amount()):null;
+                item.put("share",decimal(share));
+                item.put("shareStatus",share!=null?"READY":complete && total.amount()!=null && total.amount().signum()==0?"UNDEFINED":"PENDING");
+            }
+            if(withDimension) item.put("comparison",rowComparison(group,value,data==trend));
             result.add(item);
         });return result;
+    }
+    private Map<String,Object> rowComparison(Key group,Value value,boolean series) {
+        if(comparison.get("status").equals("NOT_REQUESTED")) return Map.of("status","NOT_REQUESTED");
+        String priorDimension=group.dimension();
+        if(priorDimension!=null && (series || periodDimension) && prior!=null)
+            priorDimension=java.time.YearMonth.parse(priorDimension).minusMonths(periodShift).toString();
+        var priorKey=new Key(priorDimension,group.currency(),group.unit());
+        var old=prior==null?null:(series?prior.trend:prior.dimensions).get(priorKey);
+        boolean ready=prior!=null && !comparisonTruncated && old!=null && groupStatus(group,value).equals("READY") && prior.groupStatus(priorKey,old).equals("READY");
+        var result=new LinkedHashMap<String,Object>();
+        result.put("status",ready?"READY":"PENDING");
+        result.put("dimension",priorDimension);
+        result.put("value",decimal(ready?old.amount():null));
+        BigDecimal change=ready?value.amount().subtract(old.amount()):null;
+        result.put("change",decimal(change));
+        result.put("changeRate",decimal(ready?FinancialMath.percent(change,old.amount().abs()):null));
+        return result;
     }
     static String decimal(BigDecimal value) { return value==null?null:value.toPlainString(); }
 }

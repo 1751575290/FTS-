@@ -51,6 +51,7 @@ public class ReleaseReadiness {
         for(String key:effectiveRequiredRules){var row=rulesByKey.get(key);if(row==null || !row.get("status").equals("ACTIVE")){missing.add(Map.of("key",key,"status",row==null?"MISSING":row.get("status")));reasons.add("规则 "+key+" 尚未确认生效");}else {var body=read(row.get("configuration"));var issues=metricRules.configurationIssues(key,body);if(!issues.isEmpty()){missing.add(Map.of("key",key,"status","INVALID_CONFIGURATION"));for(String issue:issues)reasons.add("规则 "+key+"："+issue);}else confirmedConfigurations.put(key,body);}}
         var knownRevenueCategories=new ArrayList<String>();var classification=confirmedConfigurations.get("revenue-classification");
         if(classification!=null)for(String field:List.of("revenueCategories","costCategories"))classification.path(field).forEach(value->knownRevenueCategories.add(value.asText()));
+        String classificationColumn=classification!=null && metricRules.revenueClassificationField(classification).equals("accountCode")?"account_code":"category";
         for(var selectedDataset:selectedDatasets){
             var definition=selectedDataset.definition();String dataset=definition.id();
             var selected=selectedDataset.partitions();var refs=new ArrayList<Map<String,Object>>();boolean complete=!selected.isEmpty();long unclassified=0;
@@ -58,7 +59,7 @@ public class ReleaseReadiness {
                 boolean monetary=!Set.of("account_chart","fund_master","investee_financial").contains(dataset);
                 var counts=jdbc.queryForMap("SELECT count(*) total,count(*) FILTER(WHERE amount IS NULL OR currency IS NULL OR currency='' OR unit IS NULL OR unit='' OR unit='待确认') pending FROM fts_data_row WHERE partition_version_id=? AND company_id=? AND dataset=?",row.get("active_version_id"),company,dataset);
                 if(((Number)counts.get("total")).longValue()==0 || (monetary && ((Number)counts.get("pending")).longValue()>0))complete=false;
-                if(dataset.equals("revenue_cost") && !knownRevenueCategories.isEmpty())unclassified+=named.queryForObject("SELECT count(*) FROM fts_data_row WHERE company_id=:company AND dataset=:dataset AND partition_version_id=:version AND (category IS NULL OR category NOT IN (:known))",Map.of("company",company,"dataset",dataset,"version",row.get("active_version_id"),"known",knownRevenueCategories),Long.class);
+                if(dataset.equals("revenue_cost") && !knownRevenueCategories.isEmpty())unclassified+=named.queryForObject("SELECT count(*) FROM fts_data_row WHERE company_id=:company AND dataset=:dataset AND partition_version_id=:version AND ("+classificationColumn+" IS NULL OR "+classificationColumn+" NOT IN (:known))",Map.of("company",company,"dataset",dataset,"version",row.get("active_version_id"),"known",knownRevenueCategories),Long.class);
             }
             if(!complete)reasons.add(definition.name()+" 缺少当期完整数据或币种/单位/金额口径未就绪");
             if(unclassified>0){complete=false;reasons.add(definition.name()+" 存在尚未映射的收入/成本分类（含空值），请确认公司分类规则或修订源数据");}

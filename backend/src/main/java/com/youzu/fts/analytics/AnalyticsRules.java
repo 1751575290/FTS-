@@ -47,11 +47,16 @@ public class AnalyticsRules {
         return List.copyOf(values);
     }
     public int sign(Rule rule,String field) { return sign(rule.configuration(),field); }
+    public String revenueClassificationField(JsonNode configuration) {
+        return configuration.path("classificationField").asText("category");
+    }
     private int sign(JsonNode configuration,String field) { var node=configuration.path(field);return node.isIntegralNumber() && (node.asInt()==1 || node.asInt()==-1)?node.asInt():0; }
     /** Shared semantic readiness for monthly publication and rule editors. */
     public List<String> configurationIssues(String key,JsonNode configuration) {
         if(configuration==null || !configuration.isObject()) return List.of("规则配置必须是对象");
         if(key.equals("revenue-classification")) {
+            if(!Set.of("category","accountCode").contains(revenueClassificationField(configuration)))
+                return List.of("收入成本分类字段仅支持类型或精确科目编码");
             var revenue=textList(configuration,"revenueCategories");var cost=textList(configuration,"costCategories");
             if(revenue.isEmpty() || cost.isEmpty() || !Collections.disjoint(revenue,cost) || sign(configuration,"revenueSign")==0 || sign(configuration,"costSign")==0)
                 return List.of("收入与成本分类须非空且互不重叠，金额方向必须是 1 或 -1");

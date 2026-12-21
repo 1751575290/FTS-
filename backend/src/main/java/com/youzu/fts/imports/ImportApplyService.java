@@ -21,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class ImportApplyService {
     private final JdbcTemplate jdbc;private final ImportJson json;private final ImportService imports;private final AccessPolicy access;private final AuditService audit;
     public ImportApplyService(JdbcTemplate jdbc,ImportJson json,ImportService imports,AccessPolicy access,AuditService audit){this.jdbc=jdbc;this.json=json;this.imports=imports;this.access=access;this.audit=audit;}
-    @Transactional public Map<String,Object> apply(UUID id,String expectedRevision){
+    @Transactional public Map<String,Object> apply(UUID id,String expectedRevision,boolean overwriteConfirmed){
         var batch=imports.authorized(id,false);access.requireRole("MAINTAINER");
         if(expectedRevision==null||expectedRevision.isBlank()||!expectedRevision.equals(batch.get("expected_revision")))throw stale();
         TreeSet<String> companies=new TreeSet<>();json.read(batch.get("company_ids")).forEach(company->companies.add(company.asText()));
@@ -32,6 +32,7 @@ public class ImportApplyService {
         if(!batch.get("status").equals("READY")||jdbc.queryForObject("SELECT count(*) FROM fts_import_issue WHERE batch_id=? AND severity='ERROR'",Long.class,id)>0)throw new ApiException(409,"BATCH_NOT_READY","批次尚未通过全部阻断校验");
         if(jdbc.queryForObject("SELECT count(*) FROM fts_import_row WHERE batch_id=?",Long.class,id)==0)throw new ApiException(409,"EMPTY_DATA","空批次不能清空现有数据");
         List<JsonNode> partitions=new ArrayList<>();json.read(batch.get("partitions")).forEach(partitions::add);if(partitions.isEmpty())throw new ApiException(409,"MISSING_PARTITIONS","缺少完整替换分区");
+        if(imports.requiresOverwriteConfirmation(batch)&&!overwriteConfirmed)throw new ApiException(409,"OVERWRITE_CONFIRMATION_REQUIRED","发现已有数据或文件内重复，请核对明细并确认覆盖更新");
         TreeSet<String> months=new TreeSet<>();List<String> blocked=new ArrayList<>();
         for(var partition:partitions){var key=partition.path("key");String company=company(key),period=period(key);if(period==null)continue;months.add(company+"|"+period);
             if(key.hasNonNull("asOfDate")){var locked=jdbc.queryForList("SELECT period FROM fts_month_state WHERE company_id=? AND period>=? AND status='LOCKED' ORDER BY period",String.class,company,period);for(String month:locked){months.add(company+"|"+month);blocked.add(company+" / "+month);}}
@@ -50,7 +51,7 @@ public class ImportApplyService {
         for(var version:created)jdbc.update("UPDATE fts_data_partition SET active_version_id=?,revision=revision+1,updated_at=now() WHERE id=?",version.get("versionId"),version.get("partitionId"));
         access.requireCompanies(companies);access.requireModule((String)batch.get("module"));access.requireModule("imports");
         jdbc.update("UPDATE fts_import_batch SET status='APPLIED',stage='APPLIED',applied_at=now() WHERE id=?",id);
-        audit.record("IMPORT_APPLIED","imports",null,"import",id.toString(),Map.of("partitions",created,"expectedRevision",expectedRevision));return imports.detail(id);
+        audit.record("IMPORT_APPLIED","imports",null,"import",id.toString(),Map.of("partitions",created,"expectedRevision",expectedRevision,"overwriteConfirmed",overwriteConfirmed));return imports.detail(id);
     }
     private void project(String dataset,UUID batch,JsonNode key,UUID version){
         String amountField=switch(dataset){case "expense","revenue_cost","investment_pnl","investment_balance"->"amount";case "investment_position","fund_position"->"carryingValue";case "fund_project","fund_valuation"->"heldValue";case "fund_round"->"investmentCost";default->null;};

@@ -65,6 +65,228 @@ class ImportHttpIntegrationTest {
         assertThat(request("POST","/auth/login",Map.of("username","importer","password","Synthetic-import-2026!")).statusCode()).isEqualTo(200);
         csrf=json(request("GET","/auth/csrf",null)).path("token").asText();
     }
+    @Test void duplicatePreflightRequiresExplicitOverwriteAndPreservesUnmentionedScopes() throws Exception {
+        var original=ready(List.of(expense("A","660201","10.10"),expense("B","660201","20.20")));
+        assertThat(apply(original).statusCode()).isEqualTo(200);
+        var newMonth=expense("A","660201","30.30");newMonth.put("period","2026-01");
+        var replacement=ready(List.of(expense("A","660201","10.10"),expense("A","660201","11.11"),newMonth));
+        String id=replacement.path("id").asText();
+        assertThat(replacement.path("requiresOverwriteConfirmation").asBoolean()).isTrue();
+        var preview=json(request("GET","/imports/"+id+"/preview",null));
+        assertThat(preview.path("items").get(0).path("changeType").asText()).isEqualTo("DUPLICATE");
+        assertThat(preview.path("items").get(1).path("changeType").asText()).isEqualTo("NEW");
+        assertThat(preview.path("items").get(1).path("replacesPartition").asBoolean()).isTrue();
+        assertThat(preview.path("items").get(2).path("replacesPartition").asBoolean()).isFalse();
+        assertThat(json(request("GET","/imports/"+id+"/preview?change=duplicate",null)).path("total").asInt()).isEqualTo(1);
+        assertThat(json(request("GET","/imports/"+id+"/existing",null)).path("items").toString()).contains("10.10").doesNotContain("20.20");
+        var denied=request("POST","/imports/"+id+"/apply",Map.of("expectedRevision",replacement.path("expectedRevision").asText()));
+        assertThat(denied.statusCode()).isEqualTo(409);
+        assertThat(json(denied).path("code").asText()).isEqualTo("OVERWRITE_CONFIRMATION_REQUIRED");
+        assertThat(jdbc.queryForObject("SELECT sum(r.amount) FROM fts_data_row r JOIN fts_data_partition p ON p.active_version_id=r.partition_version_id",java.math.BigDecimal.class)).isEqualByComparingTo("30.30");
+        assertThat(apply(replacement).statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT sum(r.amount) FROM fts_data_row r JOIN fts_data_partition p ON p.active_version_id=r.partition_version_id",java.math.BigDecimal.class)).isEqualByComparingTo("71.71");
+        assertThat(json(request("GET","/imports/"+id+"/preview",null)).path("items").get(0).path("importResult").asText()).isEqualTo("SUCCESS");
+        // Classification is tied to the checked snapshot, even after activation.
+        assertThat(json(request("GET","/imports/"+id+"/preview?change=new",null)).path("total").asInt()).isEqualTo(2);
+        jdbc.update("DELETE FROM fts_user_company WHERE user_id=? AND company_id='A'",owner);
+        assertThat(request("GET","/imports/"+id+"/existing",null).statusCode()).isEqualTo(403);
+    }
+    @Test void inactiveUnassignedCompanyCannotExposeHistoricalRowsThroughDuplicateReview() throws Exception {
+        var original=ready(List.of(expense("A","660201","123.45")));assertThat(apply(original).statusCode()).isEqualTo(200);
+        jdbc.update("UPDATE fts_company SET active=false WHERE id='A'");
+        jdbc.update("DELETE FROM fts_user_company WHERE user_id=? AND company_id='A'",owner);
+        var invalid=finished(workbook("expense-v1",List.of(expense("A","660201","123.45"))),"expense-v1");
+        assertThat(invalid.path("status").asText()).isEqualTo("INVALID");
+        var preview=json(request("GET","/imports/"+invalid.path("id").asText()+"/preview",null));
+        assertThat(preview.path("items").get(0).path("changeType").asText()).isEqualTo("UNRESOLVED");
+        assertThat(preview.path("items").get(0).path("replacesPartition").asBoolean()).isFalse();
+        assertThat(request("GET","/imports/"+invalid.path("id").asText()+"/existing",null).statusCode()).isEqualTo(403);
+        var emptyMonth=expense("A","660201","1.00");emptyMonth.put("period","2030-01");
+        var noHistory=finished(workbook("expense-v1",List.of(emptyMonth)),"expense-v1");
+        assertThat(request("GET","/imports/"+noHistory.path("id").asText()+"/existing",null).statusCode()).isEqualTo(403);
+    }
+    @Test void ownerCanDownloadOwnFailedStructuredRowsWithoutDownloadingUnverifiedWorkbook() throws Exception {
+        var row=expense("UNKNOWN-COMPANY","660201","2.20");
+        byte[] file=mutate(workbook("expense-v1",List.of(row)),book->book.createSheet("未核验附属页").createRow(0).createCell(0).setCellValue("不得出现在失败行下载"));
+        var batch=finished(file,"expense-v1");String id=batch.path("id").asText();
+        assertThat(batch.path("canDownloadFailedRows").asBoolean()).isTrue();
+        assertThat(request("GET","/imports/"+id+"/feedback",null).statusCode()).isEqualTo(403);
+        var response=request("GET","/imports/"+id+"/failures",null);assertThat(response.statusCode()).isEqualTo(200);
+        try(var book=new XSSFWorkbook(new ByteArrayInputStream(response.body()))){
+            assertThat(book.getNumberOfSheets()).isEqualTo(1);
+            assertThat(book.getSheet("失败数据").getRow(1).getCell(index("expense-v1","companyId")+2).getStringCellValue()).isEqualTo("UNKNOWN-COMPANY");
+        }
+        loginSecond();assertThat(request("GET","/imports/"+id+"/failures",null).statusCode()).isEqualTo(403);
+    }
+    @Test void failedRowsDownloadPreservesUnmappedOriginalColumns() throws Exception {
+        int extraColumn=catalog.template("expense-v1").fields().size();
+        byte[] source=mutate(workbook("expense-v1",List.of(expense("A","660201","1.10"))),book->book.getSheet("数据").getRow(1).createCell(extraColumn).setCellValue("额外来源内容"));
+        var batch=finished(source,"expense-v1");assertThat(batch.path("status").asText()).isEqualTo("INVALID");
+        var response=request("GET","/imports/"+batch.path("id").asText()+"/failures",null);assertThat(response.statusCode()).isEqualTo(200);
+        try(var book=new XSSFWorkbook(new ByteArrayInputStream(response.body()))){
+            var failed=book.getSheet("失败数据");
+            assertThat(failed.getRow(0).getCell(extraColumn+2).getStringCellValue()).contains("sourceC"+(extraColumn+1));
+            assertThat(failed.getRow(1).getCell(extraColumn+2).getStringCellValue()).isEqualTo("额外来源内容");
+            assertThat(failed.getRow(1).getCell(extraColumn+3).getStringCellValue()).contains("UNMAPPED_COLUMN");
+        }
+    }
+    @Test void sameFileCanBeUploadedForDuplicateReviewButNeverSilentlyApplied() throws Exception {
+        byte[] source=workbook("expense-v1",List.of(expense("A","660201","1.10")));
+        var first=finished(source,"expense-v1");assertThat(apply(first).statusCode()).isEqualTo(200);
+        String key=UUID.randomUUID().toString();var response=upload(source,"expense-v1",key);
+        assertThat(response.statusCode()).isEqualTo(202);
+        var second=awaitFinished(json(response).path("id").asText());
+        assertThat(second.path("status").asText()).isEqualTo("READY");
+        assertThat(second.path("requiresOverwriteConfirmation").asBoolean()).isTrue();
+        assertThat(json(upload(source,"expense-v1",key)).path("id")).isEqualTo(second.path("id"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_partition_version",Long.class)).isEqualTo(1);
+    }
+    @Test void failureDownloadContainsOnlyBadRowsWithFullValuesAndReasons() throws Exception {
+        var batch=finished(workbook("expense-v1",List.of(expense("A","660201","1.10"),expense("A","UNKNOWN","2.20"))),"expense-v1");
+        var preview=json(request("GET","/imports/"+batch.path("id").asText()+"/preview?result=errors",null));
+        assertThat(preview.path("total").asInt()).isEqualTo(1);
+        assertThat(preview.path("items").get(0).path("importResult").asText()).isEqualTo("ERROR");
+        assertThat(preview.path("items").get(0).path("errors").toString()).contains("UNKNOWN_ACCOUNT");
+        var response=request("GET","/imports/"+batch.path("id").asText()+"/feedback",null);
+        try(var book=new XSSFWorkbook(new ByteArrayInputStream(response.body()))){
+            var failed=book.getSheet("失败数据");assertThat(failed).isNotNull();
+            assertThat(failed.getLastRowNum()).isEqualTo(1);
+            assertThat(failed.getRow(1).getCell(index("expense-v1","amount")+2).getStringCellValue()).isEqualTo("2.20");
+            assertThat(failed.getRow(1).getCell(failed.getRow(0).getLastCellNum()-1).getStringCellValue()).contains("UNKNOWN_ACCOUNT");
+            assertThat(failed.getRow(1).getCell(1).getStringCellValue()).isEqualTo("3");
+        }
+    }
+    @Test void taxObservationsKeepExactSourceValuesAndReplaceOnlyIncludedCompanyMonths() throws Exception {
+        jdbc.update("INSERT INTO fts_user_module VALUES (?,'tax')",owner);
+        var a=taxObservation("A","2025-12","0.10");
+        var b=taxObservation("B","2025-11","0.20");
+        var first=awaitFinished(json(upload(workbook("tax_observation-v1",List.of(a,b)),"tax_observation-v1",UUID.randomUUID().toString(),Map.of())).path("id").asText());
+        assertThat(first.path("status").asText()).as(first.toString()).isEqualTo("READY");
+        assertThat(apply(first).statusCode()).isEqualTo(200);
+        var revised=awaitFinished(json(upload(workbook("tax_observation-v1",List.of(taxObservation("A","2025-12","0.30"))),"tax_observation-v1",UUID.randomUUID().toString(),Map.of())).path("id").asText());
+        assertThat(apply(revised).statusCode()).isEqualTo(200);
+        var result=json(request("POST","/tax/tax_observation/query",Map.of("pageSize",1)));
+        assertThat(result.path("total").asInt()).as(result.toString()).isEqualTo(2);
+        assertThat(result.path("items").size()).isEqualTo(1);
+        assertThat(result.path("chartRows").size()).isEqualTo(2);
+        assertThat(result.path("chartRows").toString()).contains("0.30","0.20").doesNotContain("0.10");
+        assertThat(result.path("totals").path("amount").isNull()).isTrue();
+        assertThat(result.path("versionIds").size()).isEqualTo(2);
+        var source=result.path("chartRows").get(0);
+        var lineage=json(request("GET","/datasets/tax_observation/rows/"+source.path("id").asText()+"/lineage",null));
+        assertThat(lineage.path("cellEvidence").isEmpty()).isFalse();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_partition_version",Long.class)).isEqualTo(3);
+        jdbc.update("DELETE FROM fts_user_company WHERE user_id=? AND company_id='B'",owner);
+        assertThat(json(request("POST","/tax/tax_observation/query",Map.of())).path("total").asInt()).isEqualTo(1);
+        assertThat(request("POST","/tax/tax_observation/query",Map.of("companyIds",List.of("B"))).statusCode()).isEqualTo(403);
+        assertThat(request("POST","/tax/expense/query",Map.of()).statusCode()).isEqualTo(400);
+        jdbc.update("DELETE FROM fts_user_module WHERE user_id=? AND module='tax'",owner);
+        assertThat(request("POST","/tax/tax_observation/query",Map.of()).statusCode()).isEqualTo(403);
+    }
+    @Test void taxInvalidMetricAndDuplicateCaseBlockTheWholeBatch() throws Exception {
+        jdbc.update("INSERT INTO fts_user_module VALUES (?,'tax')",owner);
+        var invalid=new LinkedHashMap<>(taxObservation("A","2025-12","10.00"));invalid.put("metric","quota");
+        var bad=awaitFinished(json(upload(workbook("tax_observation-v1",List.of(taxObservation("B","2025-12","20.00"),invalid)),"tax_observation-v1",UUID.randomUUID().toString(),Map.of())).path("id").asText());
+        assertThat(bad.path("status").asText()).isEqualTo("INVALID");
+        assertThat(apply(bad).statusCode()).isEqualTo(409);
+        var entry=new LinkedHashMap<String,String>(Map.of("companyId","A","period","2025-12","caseId","CASE-1","category","研发","description","合成复核事项","status","待处理"));
+        entry.putAll(Map.of("sourcePeriod","2025","sourceFile","synthetic.xlsx","sourceSheet","合成事项","sourceCell","G4","basis","人工确认"));
+        var duplicate=awaitFinished(json(upload(workbook("tax_case-v1",List.of(entry,entry)),"tax_case-v1",UUID.randomUUID().toString(),Map.of())).path("id").asText());
+        assertThat(duplicate.path("status").asText()).isEqualTo("INVALID");
+        var valid=awaitFinished(json(upload(workbook("tax_case-v1",List.of(entry)),"tax_case-v1",UUID.randomUUID().toString(),Map.of())).path("id").asText());
+        assertThat(valid.path("status").asText()).as(valid.toString()).isEqualTo("READY");
+        assertThat(apply(valid).statusCode()).isEqualTo(200);
+        var result=json(request("POST","/tax/tax_case/query",Map.of("filters",List.of(Map.of("field","description","operator","contains","value","复核")))));
+        assertThat(result.path("total").asInt()).isEqualTo(1);
+        assertThat(result.path("chartRows").get(0).path("values").path("dueOn").isNull()).isTrue();
+    }
+    @Test void taxChartsNeverUseOnlyTheFirstTablePageOrInventZeroForMissingValues() throws Exception {
+        jdbc.update("INSERT INTO fts_user_module VALUES (?,'tax')",owner);
+        var rows=new ArrayList<Map<String,String>>();
+        for(int i=0;i<201;i++){var row=new LinkedHashMap<>(taxObservation("A","2025-12","0.10"));row.put("category","合成地区"+i);if(i==0)row.remove("value");rows.add(row);}
+        var batch=awaitFinished(json(upload(workbook("tax_observation-v1",rows),"tax_observation-v1",UUID.randomUUID().toString(),Map.of())).path("id").asText());
+        assertThat(batch.path("status").asText()).as(batch.toString()).isEqualTo("READY");
+        assertThat(apply(batch).statusCode()).isEqualTo(200);
+        var all=json(request("POST","/tax/tax_observation/query",Map.of("pageSize",10)));
+        assertThat(all.path("total").asInt()).isEqualTo(201);
+        assertThat(all.path("items").size()).isEqualTo(10);
+        assertThat(all.path("chartTruncated").asBoolean()).isTrue();
+        assertThat(all.path("chartRows").isEmpty()).isTrue();
+        var filtered=json(request("POST","/tax/tax_observation/query",Map.of("periodFrom","2025-12","filters",List.of(Map.of("field","category","operator","eq","value","合成地区0")))));
+        assertThat(filtered.path("total").asInt()).isEqualTo(1);
+        assertThat(filtered.path("chartRows").get(0).path("values").path("value").isNull()).isTrue();
+        assertThat(json(request("POST","/tax/tax_observation/query",Map.of("periodFrom","2026-01"))).path("total").asInt()).isZero();
+    }
+    private Map<String,String> taxObservation(String company,String period,String value) {
+        return Map.ofEntries(Map.entry("companyId",company),Map.entry("period",period),Map.entry("report","payments"),
+            Map.entry("metric","outflow"),Map.entry("category","合成地区"),Map.entry("value",value),Map.entry("currency","CNY"),
+            Map.entry("unit","元"),Map.entry("sourcePeriod",period),Map.entry("sourceFile","synthetic.xlsx"),
+            Map.entry("sourceSheet","合成月报"),Map.entry("sourceCell","E4"),Map.entry("basis","实缴"));
+    }
+    @Test void reviewerReturnsBatchWithReasonAndRevisionPreservesOriginal() throws Exception {
+        var active=ready(List.of(expense("A","660201","10.10")));assertThat(apply(active).statusCode()).isEqualTo(200);
+        var batch=ready(List.of(expense("A","660201","20.20")));String id=batch.path("id").asText();
+        jdbc.update("INSERT INTO fts_user_role VALUES (?,'REVIEWER')",owner);
+        var returned=request("POST","/imports/"+id+"/return",Map.of("reason","请核对费用归属"));
+        assertThat(returned.statusCode()).as(new String(returned.body(),StandardCharsets.UTF_8)).isEqualTo(200);
+        assertThat(json(returned).path("status").asText()).isEqualTo("RETURNED");
+        assertThat(json(returned).path("returnReason").asText()).isEqualTo("请核对费用归属");
+        assertThat(json(returned).path("returnedBy").asText()).isEqualTo(owner.toString());
+        assertThat(java.time.Instant.parse(json(returned).path("returnedAt").asText())).isNotNull();
+        assertThat(json(returned).path("canApply").asBoolean()).isFalse();
+        assertThat(apply(batch).statusCode()).isEqualTo(409);
+        assertThat(request("GET","/imports/"+id+"/preview",null).statusCode()).isEqualTo(200);
+        assertThat(request("GET","/imports/"+id+"/issues",null).statusCode()).isEqualTo(200);
+        assertThat(request("GET","/imports/"+id+"/source",null).statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT sum(r.amount) FROM fts_data_row r JOIN fts_data_partition p ON p.active_version_id=r.partition_version_id",java.math.BigDecimal.class)).isEqualByComparingTo("10.10");
+        assertThat(request("POST","/imports/"+id+"/return",Map.of("reason","覆盖旧原因")).statusCode()).isEqualTo(409);
+        var revised=upload(workbook("expense-v1",List.of(expense("A","660201","30.30"))),"expense-v1",UUID.randomUUID().toString(),Map.of("revisionOf",id));
+        assertThat(revised.statusCode()).isEqualTo(202);
+        var revision=awaitFinished(json(revised).path("id").asText());assertThat(revision.path("revisionOf").asText()).isEqualTo(id);
+        assertThat(apply(revision).statusCode()).isEqualTo(200);
+        assertThat(json(request("GET","/imports/"+id,null)).path("returnReason").asText()).isEqualTo("请核对费用归属");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_audit_event WHERE action='IMPORT_RETURNED'",Long.class)).isEqualTo(1);
+    }
+    @Test void nonOwnerReviewerCanReturnVerifiedBatch() throws Exception {
+        var batch=ready(List.of(expense("A","660201","1.10")));String id=batch.path("id").asText();
+        loginSecond();jdbc.update("INSERT INTO fts_user_role SELECT id,'REVIEWER' FROM fts_user WHERE username='other'");
+        var returned=request("POST","/imports/"+id+"/return",Map.of("reason","请补充归属说明"));
+        assertThat(returned.statusCode()).isEqualTo(200);
+        assertThat(json(returned).path("returnedBy").asText()).isNotEqualTo(owner.toString());
+    }
+    @Test void concurrentApplyAndReturnHaveOneWinnerAndConsistentEvidence() throws Exception {
+        var batch=ready(List.of(expense("A","660201","1.10")));String id=batch.path("id").asText();
+        jdbc.update("INSERT INTO fts_user_role VALUES (?,'REVIEWER')",owner);
+        var barrier=new java.util.concurrent.CyclicBarrier(2);
+        var applying=CompletableFuture.supplyAsync(()->{try{barrier.await();return apply(batch).statusCode();}catch(Exception error){throw new RuntimeException(error);}});
+        var returning=CompletableFuture.supplyAsync(()->{try{barrier.await();return request("POST","/imports/"+id+"/return",Map.of("reason","需修订")).statusCode();}catch(Exception error){throw new RuntimeException(error);}});
+        assertThat(List.of(applying.get(),returning.get())).containsExactlyInAnyOrder(200,409);
+        boolean applied=applying.get()==200;
+        assertThat(json(request("GET","/imports/"+id,null)).path("status").asText()).isEqualTo(applied?"APPLIED":"RETURNED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_data_partition WHERE active_version_id IS NOT NULL",Long.class)).isEqualTo(applied?1L:0L);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_audit_event WHERE action='IMPORT_RETURNED'",Long.class)).isEqualTo(applied?0L:1L);
+    }
+    @Test void returningRequiresReviewerCurrentScopesAndNonblankReason() throws Exception {
+        var batch=ready(List.of(expense("A","660201","1.10"),expense("B","660201","2.20")));String path="/imports/"+batch.path("id").asText()+"/return";
+        assertThat(request("POST",path,Map.of("reason","核对")).statusCode()).isEqualTo(403);
+        jdbc.update("INSERT INTO fts_user_role VALUES (?,'REVIEWER')",owner);
+        for(String reason:List.of("", "  ", "x".repeat(1001)))assertThat(request("POST",path,Map.of("reason",reason)).statusCode()).isEqualTo(400);
+        jdbc.update("DELETE FROM fts_user_company WHERE user_id=? AND company_id='B'",owner);
+        assertThat(request("POST",path,Map.of("reason","核对")).statusCode()).isEqualTo(403);
+        jdbc.update("INSERT INTO fts_user_company VALUES (?,'B')",owner);
+        jdbc.update("DELETE FROM fts_user_module WHERE user_id=? AND module='expense'",owner);
+        assertThat(request("POST",path,Map.of("reason","核对")).statusCode()).isEqualTo(403);
+        assertThat(jdbc.queryForObject("SELECT status FROM fts_import_batch WHERE id=?",String.class,UUID.fromString(batch.path("id").asText()))).isEqualTo("READY");
+    }
+    @Test void appliedBatchCannotBeReturnedAndInvalidBatchCanBeReturned() throws Exception {
+        var active=ready(List.of(expense("A","660201","1.10")));assertThat(apply(active).statusCode()).isEqualTo(200);
+        jdbc.update("INSERT INTO fts_user_role VALUES (?,'REVIEWER')",owner);
+        assertThat(request("POST","/imports/"+active.path("id").asText()+"/return",Map.of("reason","核对")).statusCode()).isEqualTo(409);
+        var response=upload(workbook("expense-v1",List.of(expense("A","UNKNOWN","2.20"))),"expense-v1",UUID.randomUUID().toString());
+        var invalid=awaitFinished(json(response).path("id").asText());assertThat(invalid.path("status").asText()).isEqualTo("INVALID");
+        assertThat(request("POST","/imports/"+invalid.path("id").asText()+"/return",Map.of("reason","修正科目后重新提交")).statusCode()).isEqualTo(200);
+        assertThat(json(request("GET","/imports/"+invalid.path("id").asText()+"/issues",null)).path("total").asInt()).isPositive();
+    }
     @Test void invalidAccountBlocksWholeBatchAndFeedbackRetainsOriginalCells() throws Exception {
         byte[] source=workbook("expense-v1",List.of(expense("A","660201","1.10"),expense("A","UNKNOWN","2.20"),expense("A","660201","-0.05")));
         var uploaded=upload(source,"expense-v1",UUID.randomUUID().toString());
@@ -100,6 +322,19 @@ class ImportHttpIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_data_row",Long.class)).isEqualTo(4);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_partition_version",Long.class)).isEqualTo(4);
         assertThat(apply(replacement).statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_partition_version",Long.class)).isEqualTo(4);
+    }
+    @Test void fullReplacementOnlyTouchesCompanyPeriodsPresentInFile() throws Exception {
+        var priorMonth=expense("A","660201","3.30");priorMonth.put("period","2025-11");
+        var first=ready(List.of(expense("A","660201","10.10"),expense("A","660201","4.40"),expense("B","660201","20.20"),priorMonth));
+        assertThat(apply(first).statusCode()).isEqualTo(200);
+        var retained=jdbc.queryForList("SELECT company_id,period,active_version_id,revision FROM fts_data_partition WHERE company_id='B' OR period='2025-11' ORDER BY company_id,period");
+        var replacement=ready(List.of(expense("A","660201","1.10")));
+        assertThat(apply(replacement).statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForList("SELECT company_id,period,active_version_id,revision FROM fts_data_partition WHERE company_id='B' OR period='2025-11' ORDER BY company_id,period")).isEqualTo(retained);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_data_row r JOIN fts_data_partition p ON p.active_version_id=r.partition_version_id WHERE r.company_id='A' AND r.period='2025-12'",Long.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT sum(r.amount) FROM fts_data_row r JOIN fts_data_partition p ON p.active_version_id=r.partition_version_id",java.math.BigDecimal.class)).isEqualByComparingTo("24.60");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_data_row",Long.class)).isEqualTo(5);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM fts_partition_version",Long.class)).isEqualTo(4);
     }
     @Test void invalidPartitionCannotReplaceAnyPreviouslyActivePartition() throws Exception {
@@ -327,7 +562,7 @@ class ImportHttpIntegrationTest {
     UUID mapping(String record,String source,String target,String type) throws Exception {UUID id=UUID.randomUUID();jdbc.update("INSERT INTO fts_master_record(id,type,record_id,company_id,version,name,data,reason,created_by) VALUES (?,'mappings',?,'A',1,'合成映射',?::jsonb,'synthetic approved mapping',?)",id,record,mapper.writeValueAsString(Map.of("field","accountCode","sourceValue",source,"targetId",target,"targetType",type,"status","ACTIVE")),owner);return id;}
     void loginSecond() throws Exception {UUID other=UUID.randomUUID();jdbc.update("INSERT INTO fts_user(id,username,display_name,password_hash) VALUES (?,'other','合成另一用户',?)",other,new BCryptPasswordEncoder(4).encode("Synthetic-other-2026!"));jdbc.update("INSERT INTO fts_user_role VALUES (?,'VIEWER')",other);jdbc.update("INSERT INTO fts_user_company VALUES (?,'A'),(?,'B')",other,other);jdbc.update("INSERT INTO fts_user_module VALUES (?,'imports'),(?,'expense')",other,other);client=HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();csrf=json(request("GET","/auth/csrf",null)).path("token").asText();assertThat(request("POST","/auth/login",Map.of("username","other","password","Synthetic-other-2026!")).statusCode()).isEqualTo(200);csrf=json(request("GET","/auth/csrf",null)).path("token").asText();}
     JsonNode ready(List<Map<String,String>> data) throws Exception {var response=upload(workbook("expense-v1",data),"expense-v1",UUID.randomUUID().toString());assertThat(response.statusCode()).as(new String(response.body(),StandardCharsets.UTF_8)).isEqualTo(202);JsonNode batch=awaitFinished(json(response).path("id").asText());assertThat(batch.path("status").asText()).as(batch.toString()).isEqualTo("READY");return batch;}
-    HttpResponse<byte[]> apply(JsonNode batch) throws Exception {return request("POST","/imports/"+batch.path("id").asText()+"/apply",Map.of("expectedRevision",batch.path("expectedRevision").asText()));}
+    HttpResponse<byte[]> apply(JsonNode batch) throws Exception {return request("POST","/imports/"+batch.path("id").asText()+"/apply",Map.of("expectedRevision",batch.path("expectedRevision").asText(),"overwriteConfirmed",true));}
     Map<String,String> expense(String company,String account,String amount) {
         return new LinkedHashMap<>(Map.of("companyId",company,"ledger","L","period","2025-12","accountCode",account,"currency","CNY","amountCurrency","CNY","unit","元","amount",amount));
     }
