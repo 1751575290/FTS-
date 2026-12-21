@@ -231,7 +231,7 @@ class Migration:
         self.manifests = {m['dataset']: m for m in (json.loads(p.read_text()) for p in TEMPLATE_DIR.glob('*.json'))}
         self.layouts = {}
         for manifest in self.manifests.values():
-            for layout in manifest['sourceLayouts']:
+            for layout in manifest.get('sourceLayouts', []):
                 if layout['workbookRole'] == kind:
                     self.layouts.setdefault(layout['sheetOrdinal'], layout)
         self.counts, self.row_kinds = Counter(), Counter()
@@ -692,7 +692,6 @@ def write_standard_workbooks(output, summary):
                 append_text(lineage, [data_row, ref['sourceSha256'], ref['sheetOrdinal'], ref['sheet'], ref['row'],
                                       json.dumps(ref['relatedRows']), record['normalizationRuleVersion'],
                                       f"{ref['sheetOrdinal']}:{ref['row']}"])
-        data.auto_filter.ref = f'A1:{get_column_letter(len(keys))}{count+1}'
         metadata = workbook.create_sheet('_fts_metadata')
         metadata.sheet_state = 'hidden'
         for pair in [('templateId', manifest['id']), ('templateVersion', manifest['version']),
@@ -720,9 +719,6 @@ def write_standard_workbooks(output, summary):
                 for index, piece in enumerate(pieces, 1):
                     append_text(evidence, [record['sheetOrdinal'], record['sheet'], record['row'], record['rowKind'],
                                           index, len(pieces), piece])
-        example = workbook.create_sheet('示例')
-        append_text(example, ['此页保留供合成示例使用，不导入；迁移数据位于数据页。'])
-        append_text(example, keys, header=True)
         target = output / (manifest['id'] + '.xlsx')
         workbook.save(target)
         target.chmod(0o600)
