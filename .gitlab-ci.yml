@@ -6,7 +6,10 @@ notify_internal:
     name: fts-notifications-main
     action: access
   timeout: 3m
-  image: python:3.12-slim
+  # Full image includes Git for reading the commits in this push.
+  image: python:3.12
+  variables:
+    GIT_DEPTH: "100"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"'
   allow_failure: true
