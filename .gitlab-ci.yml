@@ -1,12 +1,17 @@
 stages: [verify, package]
 notify_internal:
   stage: verify
+  tags: [java-21]
+  environment:
+    name: fts-notifications-main
+    action: access
+  timeout: 3m
   image: python:3.12-slim
   rules:
-    - if: '$FTS_NOTIFY_MODE == "direct" && $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"'
   allow_failure: true
   script:
-    - python scripts/feishu.py
+    - python3 scripts/feishu.py
 backend:
   stage: verify
   image: maven:3.9.16-eclipse-temurin-21

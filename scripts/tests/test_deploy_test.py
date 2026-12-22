@@ -16,7 +16,7 @@ def config(port=81):
 
 class DeploymentTest(unittest.TestCase):
     @patch("deploy_test.subprocess.run")
-    @patch.dict("os.environ", FTS_NOTIFY_MODE="direct")
+    @patch.dict("os.environ", {}, clear=True)
     def test_only_internal_even_with_old_external_pending(self, run):
         with patch("feishu.send") as notify:
             for pending in [{"EXTERNAL":"public", "INTERNAL":"internal"}, {}, {"EXTERNAL":"public"}]:

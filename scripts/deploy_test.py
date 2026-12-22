@@ -60,7 +60,7 @@ def deploy(version, body):
     pending = json.loads(posted.stdout)
     if not isinstance(pending, dict):
         raise RuntimeError("未能确认站内信发布结果")
-    if "INTERNAL" in pending and os.getenv("FTS_NOTIFY_MODE") == "direct":
+    if "INTERNAL" in pending:
         feishu.test_update(version, {"INTERNAL": pending["INTERNAL"]}, confirm)
 
 
