@@ -39,6 +39,7 @@ const exportJob = {
   canDownload: true,
 };
 const server = setupServer(
+  http.get('*/api/announcements', () => HttpResponse.json({ items: [], unread: 0, total: 0 })),
   http.get('*/api/auth/me', () => HttpResponse.json(testUser)),
   http.get('*/api/datasets', () => HttpResponse.json([])),
   http.get('*/api/exports', () => HttpResponse.json({ items: [exportJob], total: 1, page: 1, pageSize: 50 })),
@@ -57,6 +58,37 @@ const server = setupServer(
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
+it('opens the release inbox before transfers and reads an update', async () => {
+  let read = false;
+  server.use(
+    http.get('*/api/auth/csrf', () => HttpResponse.json({ token: 'test', headerName: 'X-CSRF-TOKEN' })),
+    http.get('*/api/announcements', () =>
+      HttpResponse.json({
+        unread: read ? 0 : 1,
+        total: 1,
+        items: [{ id: 1, version: 'v1', body: '新增项目排序', publishedAt: '2026-01-01T08:00:00Z', read }],
+      }),
+    ),
+    http.post('*/api/announcements/1/read', () => {
+      read = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  renderApp(
+    <Routes>
+      <Route path="/" element={<AppShell />} />
+    </Routes>,
+  );
+  const button = await screen.findByRole('button', { name: '站内信，1 条未读' });
+  expect(
+    button.compareDocumentPosition(screen.getByRole('button', { name: '导入导出' })) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  await userEvent.click(button);
+  expect(await screen.findByText('新增项目排序')).toBeVisible();
+  await userEvent.click(screen.getByRole('button', { name: '标为已读' }));
+  expect(await screen.findByText('全部已读')).toBeVisible();
+});
 it('uses one header entry and one dialog for imports, exports and their details without losing the current feature or drafts', async () => {
   function Location() {
     return <output aria-label="记录路径">{useLocation().pathname}</output>;

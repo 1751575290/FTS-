@@ -17,6 +17,7 @@ import { categorySlice, expenseGroup, expenseSourceQuery } from './expenseData';
 import type { ExpenseRequest, ExpenseResult, ExpenseRow, ExpenseSection } from './expenseTypes';
 
 export function ExpensePanel({
+  onOrder,
   category,
   onOverview,
   section: initial,
@@ -27,6 +28,7 @@ export function ExpensePanel({
   onControls,
   onSource,
 }: {
+  onOrder?: (value: ExpenseRequest['order']) => void;
   category?: string;
   onOverview: () => void;
   section: ExpenseSection;
@@ -50,23 +52,12 @@ export function ExpensePanel({
     scope: {
       ...request.scope,
       ...(period ? { periodFrom: period[0], periodTo: period[1] } : {}),
-      filters: [
-        ...request.scope.filters,
-        ...(behavior
-          ? [
-              {
-                field: 'costBehavior',
-                operator: 'eq' as const,
-                value: behavior === '未分类' ? null : behavior,
-              },
-            ]
-          : []),
-      ],
     },
   };
+  const localPeriod = !isAnalysis && period;
   const local = useQuery({
     queryKey: ['analytics', 'expense', 'panel', localRequest],
-    enabled: !!period || !!behavior,
+    enabled: !!localPeriod,
     queryFn: ({ signal }) =>
       api<ExpenseResult>('/analytics/expense/workspace', {
         method: 'POST',
@@ -83,7 +74,7 @@ export function ExpensePanel({
     : category
       ? category + '月度构成'
       : initial.title;
-  const totals = period || behavior ? local.data?.sections.find((s) => s.id === initial.id) : initial;
+  const totals = localPeriod ? local.data?.sections.find((s) => s.id === initial.id) : initial;
   const projectSplit =
     monthly &&
     singleMonth &&
@@ -112,7 +103,7 @@ export function ExpensePanel({
   const combined = detail && bars;
   const categorySummary = combined && totals && category ? categorySlice(totals, category) : undefined;
   const section = combined && !singleMonth ? categorySummary : base;
-  const rates = period || behavior ? (local.data?.rateSeries ?? []) : rateSeries;
+  const rates = localPeriod ? (local.data?.rateSeries ?? []) : rateSeries;
   const hasMonthly = !isAnalysis || monthly;
   const monthlyTable = hasMonthly && !controls.periodSummary;
   const rateByPeriod = new Map(rates.map((row) => [expenseGroup(row) + row.dimension, row.value]));
@@ -142,6 +133,20 @@ export function ExpensePanel({
           )}
         </h3>
         <div className="table-toolbar-actions expense-panel-controls">
+          {isAnalysis && onOrder && (
+            <Select
+              aria-label="费用金额排序"
+              style={{ width: 146 }}
+              value={request.order === 'none' ? undefined : request.order}
+              allowClear
+              placeholder="金额排序"
+              onChange={(v) => onOrder(v || 'none')}
+              options={[
+                { value: 'desc', label: '金额从高到低' },
+                { value: 'asc', label: '金额从低到高' },
+              ]}
+            />
+          )}
           {composition && (
             <Segmented
               aria-label="构成展示方式"
@@ -254,7 +259,6 @@ export function ExpensePanel({
           {paired ? (
             <BehaviorComparison
               section={section}
-              order={request.order}
               showLabels={controls.showValues ?? true}
               onSource={onSource}
             />

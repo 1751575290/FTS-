@@ -349,3 +349,21 @@
 ### 2026-12-22 常用科目对照与投资利润分项
 在 frontend 执行 node node_modules/vitest/vitest.mjs run InvestmentChart.test RevenueMetricCards.test ExpenseWorkspace.test MasterPage.test PrototypePage.test --maxWorkers=2，5 个文件 24 项通过。初测缺少对照组件，后修正同名标签的断言。独立评审发现合计缺失会遮蔽已披露分项，新增测试确认失败并修复，单跑 InvestmentChart.test 三项通过。npm run build 成功，有大包提示。无头 Chrome 合成数据验证四个资产标签、损益图例、对照抽屉。原表仅做本地只读核对，存在未匹配和多科目记录。常用编码仅作展示参考，未按公司发布主数据，未改动原分组和财务计算。
 合入主干 0bc125c 后保留顶部图例与统一字体。frontend 执行 node node_modules/vitest/vitest.mjs run InvestmentChart.test RevenueMetricCards.test src/features/expense/ MasterPage.test PrototypePage.test --maxWorkers=2，8 文件 34 项通过。npm run build 通过，仍有大包提示。Chrome 再次验证投资图轴标签与科目对照抽屉。
+
+### 2026-12-22 成本性态合计占比与图表工具栏
+先复现接口缺少 pairedMonthly，补齐合成样例科目编码后用 PostgreSQL fts_test 执行 mvn -o -f backend/pom.xml -Dtest=AnalyticsHttpIntegrationTest test，87 项通过。独立复核发现双柱共用系列顺序，已先复现再按每柱顺序取行。前端初测发现切换待应用维度后不能选排序，已改为跟随草稿维度，并修正用例类型。frontend 下 node node_modules/vitest/vitest.mjs run src/features/expense/ PrototypePage.test RevenueHierarchy.test RevenueCardAnalysis.test --maxWorkers=2 通过 56 项，npm run build 成功，仍提示大包。无头 Chrome 合成图检查百分比标签和工具栏布局，限定指标按钮后核验排序位于其左侧并对齐。重启本机开发接口，用 12 个月本地数据按币种单位逐月复核两类金额、分项占比、合计和升降序。仅本地验证，固定业务排名未改，未发布测试服。
+
+### 2026-12-22 专项指标、收入排序与费用率
+专项合计先复现包含其他科目，费用率差值原为空。明细改核对 total，差值改按 BigDecimal 比较以兼容末尾零。隔离 PostgreSQL fts_test 执行 mvn -o -f backend/pom.xml -Dtest=AnalyticsHttpIntegrationTest test 通过 88 项。前端先复现性态过滤、排序选项和百分点缺失，修正旧单指标恢复及缓存命中断言。frontend 下 node node_modules/vitest/vitest.mjs run src/features/expense/ AnalyticsWorkspace.test RevenueHierarchy.test RevenueCardAnalysis.test --maxWorkers=2 通过 71 项，npm run build 成功，有大包提示。独立复核后补充维度待确认排序提示。两期各自完整但账簿改变时尚无专门提示。本地只读核对专项卡片、性态、费用率差值和项目同码行数。补充资料未写入系统，未部署到测试服。
+
+### 2026-12-22 版本站内信与飞书
+先复现表、入口与通知脚本缺失。隔离 PostgreSQL 上 mvn -o -f backend/pom.xml -Dtest=FoundationHttpIntegrationTest test 通过 27 项。前端 Vitest 的 AppShell、BusinessNavigation、SettingsNavigation、ModuleMonthlyNavigation、TaxWorkspace、FinancialModule、WorkspaceNavigation 通过 55 项，修改空闲刷新行为后 AppShell 9 项再次通过，npm run build 通过并有大包提示。本机 API 迁移后登录只读检查公告列表通过。独立评审后增加端口和镜像核对。Python unittest discover 分别运行 test_deploy_test.py 和 test_feishu.py，6 + 4 项通过，模拟发布、去重、失败处理和内外群隔离。本机无 Docker，未执行真实发布，无群机器人地址，未实发。
+
+补充复核发现单群失败后重试会漏发。V008 保存两组确认时间及首次对外文案。先复现缺少分群状态函数，FoundationHttpIntegrationTest 复跑 28 项通过。补充自建应用群名核对后，test_feishu.py 5 项、test_deploy_test.py 6 项通过。未借用其他应用凭据。实际群发送与 Docker 编排尚未验证。
+
+### 内群更新监测
+Python unittest discover 分别执行 test_deploy_test.py、test_watch_updates.py、test_feishu.py，先复现外群历史待发记录误发、监测模块缺失和时间戳误报，修复后 6 + 3 + 5 项通过。实际内网首次读取 GitLab master、测试服健康及页面成功。Docker 构建未验证，登录用户轮询可能错过离线期间的中间版本，尚未观察实际换版。
+手动启动 FTS-ReleaseWatch 返回 0，两个来源状态均为 ok。核验安装的两个 Python 文件与工作区一致。使用当前用户加密配置验证群名后发送一条内群联调消息，飞书接口返回成功。未触发外群或真实发布。
+
+### 双仓合并前回归
+GitHub 开发分支与主干同点，GitLab 开发分支落后 master 一个合并提交。git fetch 后核对 GitLab 主干与共同基点文件树一致。Maven 首次受沙箱网络限制无法连接 PostgreSQL，在本机隔离 fts_test 重跑 mvn -o -f backend/pom.xml -Dtest=FoundationHttpIntegrationTest,AnalyticsHttpIntegrationTest test 全部 116 项通过。frontend 下 Vitest 覆盖应用导航、费用、收入、税务和月度发布等 15 个文件，114 项通过。npm run format:check 初次提示 analyticsTypes.ts 换行格式，Prettier 统一后 Git 文件哈希不变，复测通过。npm run build 成功，仍有大包提示。通知相关 Python 测试 14 项通过。未部署测试服。

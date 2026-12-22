@@ -58,12 +58,25 @@ export function CompositionBars({
     const next = active.includes(name) ? active.filter((n) => n !== name) : [...active, name];
     setFocus(next.length && next.length < names.length ? next : null);
   }
+  // Each monthly stack follows server order. A series represents a position within
+  // that stack, so the category at that position may vary from month to month.
+  const ordered = new Map<string, ExpenseRow[]>();
+  const colors = new Map(visible.map((item) => [item.name, item.color]));
+  if (paired)
+    for (const row of rows) {
+      if (!row.period || !colors.has(row.dimension ?? '未分类')) continue;
+      const key = paired.stackOf(row) + row.period;
+      const bucket = ordered.get(key) ?? [];
+      bucket.push(row);
+      ordered.set(key, bucket);
+    }
   const seriesItems = (paired?.names ?? ['expense']).flatMap((stack) =>
-    visible.map((item) => ({ ...item, stack })),
+    visible.map((item, rank) => ({ ...item, stack, rank })),
   );
   const getRow = (s: number, i: number) => {
     const item = seriesItems[s];
-    return item?.values.get(paired ? item.stack + months[i] : months[i]);
+    if (!item) return undefined;
+    return paired ? ordered.get(item.stack + months[i])?.[item.rank] : item.values.get(months[i]);
   };
   const bars = seriesItems.map(({ name, stack, color }, s) => ({
     name,
@@ -85,7 +98,11 @@ export function CompositionBars({
     data: months.map((_, i) => {
       const row = getRow(s, i);
       const value = share ? row?.share : row?.value;
-      return row?.status === 'READY' && value != null ? Number(value) : null;
+      if (row?.status !== 'READY' || value == null) return null;
+      const category = row.dimension ?? '未分类';
+      return paired
+        ? { value: Number(value), name: category, itemStyle: { color: colors.get(category) } }
+        : Number(value);
     }),
   }));
   const series = line
@@ -112,7 +129,7 @@ export function CompositionBars({
       {paired && (
         <div className="small">
           <strong>左柱固定成本　右柱变动成本</strong>
-          　按当月各自的成本合计计算二级科目占比，混合与未分类成本另见月度构成。
+          　两柱合计 100%，各科目占比均按当月固定与变动成本合计计算。混合与未分类成本另见月度构成。
         </div>
       )}
       <div className="small muted">
@@ -123,7 +140,10 @@ export function CompositionBars({
             ? '费用率为当月四项期间费用合计 ÷ 当月营业收入。'
             : '当前范围暂无可计算的费用率。'
           : hasLine && '折线表示该类费用占当月四项费用合计的比例。'}
-        {share && '柱段按本列构成占比展示，无法计算时留空。'}
+        {share &&
+          (paired
+            ? '负值保留符号，合计为零或金额缺失时占比留空。'
+            : '柱段按本列构成占比展示，无法计算时留空。')}
       </div>
       <div className="expense-legend" role="group" aria-label="构成图例">
         <button type="button" onClick={() => setFocus(null)} aria-pressed={active.length === names.length}>

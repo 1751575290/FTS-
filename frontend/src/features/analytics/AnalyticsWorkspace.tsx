@@ -10,7 +10,7 @@ import type { DataQuery, Dataset } from '../../api/types';
 import { ErrorState, PageHeader } from '../../components/States';
 import { useUser } from '../auth/session';
 import { SavedViews } from '../views/SavedViews';
-import { AnalyticsFilters } from './AnalyticsFilters';
+import { AnalyticsFilters, AnalyticsSort } from './AnalyticsFilters';
 import { AnalysisTopics } from './AnalysisTopics';
 import { revenueDimensions } from './revenueDimensions';
 import { AnalysisMetrics } from './AnalysisMetrics';
@@ -89,15 +89,16 @@ export function AnalyticsWorkspace({
         dimensionSort:
           state.applied.dimensionSort === 'none'
             ? 'none'
-            : activeMetric === 'all' ||
-                (comparison === 'none' &&
-                  ['change', 'changeRate'].includes(state.applied.dimensionSort || ''))
+            : comparison === 'none' && ['change', 'changeRate'].includes(state.applied.dimensionSort || '')
               ? 'value'
               : state.applied.dimensionSort || 'value',
         ...(state.applied.dimensionSort === 'none'
           ? { dimensionOrder: undefined }
-          : activeMetric === 'all' && { dimensionOrder: 'desc' }),
-        dimensionSortMetric: activeMetric === 'all' ? 'revenue' : activeMetric,
+          : activeMetric === 'all' && { dimensionOrder: state.applied.dimensionOrder ?? 'desc' }),
+        dimensionSortMetric:
+          activeMetric === 'all'
+            ? (metricIds.find((key) => key === state.applied.dimensionSortMetric) ?? 'revenue')
+            : activeMetric,
         ...(dimension !== 'projectName' && { expandedProjects: undefined }),
         ...(!state.applied.periodMode &&
           !state.applied.periodFrom &&
@@ -555,9 +556,6 @@ export function AnalyticsWorkspace({
           setApplied(next);
         }}
         onReset={reset}
-        amountOrder={
-          module === 'revenue' && ['revenue', 'cost', 'grossProfit', 'grossMargin'].includes(activeMetric)
-        }
       />
       {module === 'revenue' &&
         data &&
@@ -605,6 +603,19 @@ export function AnalyticsWorkspace({
             <AnalysisMetrics data={data} datasets={datasets} busy={result.isFetching} onSource={drill} />
           )}
           <AnalysisResults
+            sortControls={
+              module === 'revenue' && (
+                <AnalyticsSort
+                  pendingDimension={draft.dimension !== applied.dimension}
+                  combined={activeMetric === 'all'}
+                  query={filterDraft}
+                  patch={(patch) => {
+                    if (draft.dimension === applied.dimension) setApplied((prev) => ({ ...prev, ...patch }));
+                    setDraft((prev) => ({ ...prev, ...patch }));
+                  }}
+                />
+              )
+            }
             key={resetRevision}
             data={data}
             datasets={datasets}

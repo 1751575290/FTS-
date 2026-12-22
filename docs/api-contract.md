@@ -205,3 +205,13 @@ POST /api/analytics/investment/workspace accepts {scope?:DataQuery, asOfDate?:IS
 ### 职工薪酬人效
 费用权限下的 expense_staff-v1 按公司和月份独立分区，每月每公司一行，headcount 为非负整数，保留来源文件、工作表、单元格和口径。费用 workspace 查询 special / 职工薪酬 / companyName 返回 payroll 数组，按月份、公司、币种和单位返回 period、companyId、companyName、currency、unit、amount、headcount、perPerson（数值为十进制字符串）。金额或人数缺失、人数为零、人群范围无法匹配时人均值为空。限定费用版本时不混入当前人数。
 人数有记录时返回 staffRowId 和 staffVersionId 追溯源行和分区版本。仅有人数的月份也保留，金额、币种、单位及人均值为空。
+
+### 成本性态分组对比
+POST /analytics/expense/workspace 的 behavior 视图在首个 section 增加 pairedMonthly。沿用 monthly 行结构，dimension 为二级科目，costBehavior 为固定成本或变动成本。share 为该行金额占同月同币种同单位固定与变动成本净额合计的百分数，十进制字符串。缺失金额或合计为零时返回 null。混合及未分类不参与。沿用 section.query 的授权与版本，下钻追加性态与科目过滤。
+
+费用专项的 metricScope 叠加 specialty 条件，scope 保留原筛选。性态分组对比通过 scope.filters 的 costBehavior in [固定成本, 变动成本] 限定，单项使用 eq。指标卡、对比和费用率分子只取筛选后的四项期间费用，分母仍为同期营业收入。专项图保留其他成本科目。
+
+费用率 rate.comparisons 中 previous-year 比较所选期间和上年同期，previous-period 比较末月和前一个月。change 为费用率差（百分点），不返回相对增幅。无可比期间、不可计算或币种单位不一致时不返回数值。
+
+### 测试服更新站内信
+登录用户 GET /announcements?page=1 按发布时间倒序取全站公告，每页 10 条。返回 {items:[{id,version,body,publishedAt,read}],unread,total}，时间为 ISO 8601，全局未读数按当前登录用户独立统计。POST /announcements/{id}/read 需 CSRF，幂等返回 204，不存在返回 404。无浏览器发布接口。发布流程只写不含业务数据的纯文本更新摘要，同一版本只入库一次。

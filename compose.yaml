@@ -56,6 +56,8 @@ services:
     build:
       context: .
       dockerfile: deploy/frontend.Dockerfile
+      args:
+        FTS_RELEASE: ${FTS_IMAGE_TAG:-local}
     image: fts-web:${FTS_IMAGE_TAG:-local}
     ports:
       - "${FTS_BIND_HOST:-127.0.0.1}:${FTS_WEB_PORT:-8086}:80"

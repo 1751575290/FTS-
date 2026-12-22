@@ -204,6 +204,29 @@ class AnalyticsHttpIntegrationTest {
         assertThat(manual.at("/metrics/0/value").asText()).isEqualTo("30");
         assertThat(manual.path("metricScope")).isEqualTo(manual.path("scope"));
     }
+    @Test void pairedMonthlyUsesCombinedDenominator() throws Exception {
+        fact("expense","A","2025-12","CNY","35",Map.of("accountLevel1","销售费用","costBehavior","固定成本","accountCode","66010101","accountName","66010101\\销售费用\\工资\\基本工资"));
+        fact("expense","A","2025-12","CNY","25",Map.of("accountLevel1","管理费用","costBehavior","固定成本","accountCode","66020201","accountName","66020201\\管理费用\\办公费\\办公用品"));
+        fact("expense","A","2025-12","CNY","40",Map.of("accountLevel1","销售费用","costBehavior","变动成本","accountCode","66010101","accountName","66010101\\销售费用\\工资\\基本工资"));
+        fact("expense","A","2025-12","CNY","900",Map.of("accountLevel1","销售费用","costBehavior","混合成本"));
+        var paired=http.ok("POST","/analytics/expense/workspace",Map.of("view","behavior","dimension","costBehavior","scope",Map.of("filters",List.of(Map.of("field","costBehavior","operator","in","value",List.of("固定成本","变动成本"))))));
+        assertThat(paired.at("/metrics/0/value").asText()).isEqualTo("100");
+        assertThat(paired.at("/sections/0/pairedMonthly")).hasSize(3);
+        var rows=http.ok("POST","/analytics/expense/workspace",Map.of("view","behavior")).at("/sections/0/pairedMonthly");
+        assertThat(rows.size()).isEqualTo(3);
+        var values=new java.util.ArrayList<String>();
+        for(var r:rows)values.add(r.get("costBehavior").asText()+new BigDecimal(r.get("share").asText()).stripTrailingZeros().toPlainString());
+        assertThat(values).containsExactlyInAnyOrder("固定成本35","固定成本25","变动成本40");
+    }
+    @Test void expenseRateChangesUsePercentagePointsAndLastMonth() throws Exception {
+        for(String period:List.of("2024-11","2024-12","2025-11","2025-12")){
+            fact("expense","A",period,"CNY",period.equals("2025-12")?"30":"10",Map.of("accountLevel1","销售费用"));
+            fact("revenue_cost","A",period,"CNY","100",Map.of("category","收入"));
+        }
+        var rate=http.ok("POST","/analytics/expense/workspace",Map.of("scope",Map.of("periodFrom","2025-11","periodTo","2025-12"))).path("rate");
+        assertThat(new BigDecimal(rate.at("/comparisons/previous-year/change").asText())).isEqualByComparingTo("10");
+        assertThat(new BigDecimal(rate.at("/comparisons/previous-period/change").asText())).isEqualByComparingTo("20");
+    }
     @Test void expenseWorkspaceSeparatesCostsPreservesHierarchyAndComparisons() throws Exception {
         fact("expense","A","2025-12","CNY","30",Map.of("accountLevel1","销售费用","accountCode","66010101","accountName","66010101\\销售费用\\职工薪酬\\工资"));
         fact("expense","A","2025-12","CNY","20",Map.of("accountLevel1","管理费用","accountCode","66020201","accountName","66020201\\管理费用\\办公费\\办公用品"));
@@ -227,6 +250,14 @@ class AnalyticsHttpIntegrationTest {
         var special=http.json(http.send("POST","/analytics/expense/workspace",Map.of("scope",Map.of("periodFrom","2025-12","periodTo","2025-12"),"view","special","specialty","职工薪酬","dimension","expenseAccountLevel3")));
         assertThat(new BigDecimal(special.path("sections").get(0).path("totals").get(0).path("value").asText())).isEqualByComparingTo("930");
         assertThat(special.path("sections").get(0).path("rows").get(0).path("dimension").asText()).isEqualTo("工资");
+        assertThat(special.at("/metrics/0/value").asText()).isEqualTo("30");
+        assertThat(special.at("/metrics/1/value").asText()).isEqualTo("30");
+        assertThat(special.at("/metrics/3/value").isNull()).isTrue();
+        assertThat(new BigDecimal(special.at("/metrics/0/comparisons/previous-period/change").asText())).isEqualByComparingTo("20");
+        assertThat(new BigDecimal(special.at("/rate/value").asText())).isEqualByComparingTo("15");
+        var detail=http.ok("POST","/datasets/expense/query",special.at("/metrics/0/sourceQuery"));
+        assertThat(detail.path("total").asInt()).isEqualTo(1);
+        assertThat(special.at("/scope/filters")).isEmpty();
     }
     @Test void expenseWorkspaceKeepsUnknownBehaviorNegativeSharesAndPermissions() throws Exception {
         fact("expense","A","2025-12","CNY","-5",Map.of("accountLevel1","财务费用","accountCode","660402","accountName","660402\\财务费用\\利息收入"));

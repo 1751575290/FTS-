@@ -79,54 +79,48 @@ export function ExpenseMetrics({
                 </Tooltip>
               )}
             </div>
-            {ratio ? (
-              <Tooltip title={explanation}>
-                <div className="expense-rate-note">
-                  {metric.status === 'READY'
-                    ? '期间费用合计 ÷ 同期营业收入'
-                    : metric.status === 'UNDEFINED'
-                      ? '营业收入合计为零，费用率无法计算'
-                      : metric.reasons[0] || '缺少可比收入'}
+            {['previous-year', 'previous-period'].map((mode) => {
+              const c = metric.comparisons?.[mode];
+              const change = c?.change;
+              const down = change?.startsWith('-');
+              const moving = change != null && /[1-9]/.test(change);
+              return (
+                <div key={mode} className="expense-change">
+                  <span>{mode === 'previous-year' ? '同比' : '月环比'}</span>
+                  <Tooltip
+                    title={
+                      c?.periodFrom
+                        ? [
+                            `${c.currentPeriodFrom} 至 ${c.currentPeriodTo} 对比 ${c.periodFrom} 至 ${c.periodTo}`,
+                            c.reason,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')
+                        : c?.reason || '缺少可比数据'
+                    }
+                  >
+                    <span className={moving ? (down ? 'cost-change-down' : 'cost-change-up') : ''}>
+                      {c?.status === 'READY' ? (
+                        <>
+                          {c.reason && <span style={{ color: '#ad5800' }}>⚠ </span>}
+                          {moving && (down ? <ArrowDownOutlined /> : <ArrowUpOutlined />)}
+                          {ratio ? (
+                            `${formatPercentage(change)} 个百分点`
+                          ) : (
+                            <>
+                              {formatExpenseAmount(change)} /{' '}
+                              {c.changeRate == null ? '基期为零' : `${formatPercentage(c.changeRate)}%`}
+                            </>
+                          )}
+                        </>
+                      ) : (
+                        c?.reason || '缺少可比数据'
+                      )}
+                    </span>
+                  </Tooltip>
                 </div>
-              </Tooltip>
-            ) : (
-              ['previous-year', 'previous-period'].map((mode) => {
-                const c = metric.comparisons?.[mode];
-                const change = c?.change;
-                const down = change?.startsWith('-');
-                const moving = change != null && /[1-9]/.test(change);
-                return (
-                  <div key={mode} className="expense-change">
-                    <span>{mode === 'previous-year' ? '同比' : '月环比'}</span>
-                    <Tooltip
-                      title={
-                        c?.periodFrom
-                          ? [
-                              `${c.currentPeriodFrom} 至 ${c.currentPeriodTo} 对比 ${c.periodFrom} 至 ${c.periodTo}`,
-                              c.reason,
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')
-                          : '缺少可比数据'
-                      }
-                    >
-                      <span className={moving ? (down ? 'cost-change-down' : 'cost-change-up') : ''}>
-                        {c?.status === 'READY' ? (
-                          <>
-                            {c.reason && <span style={{ color: '#ad5800' }}>⚠ </span>}
-                            {moving && (down ? <ArrowDownOutlined /> : <ArrowUpOutlined />)}
-                            {formatExpenseAmount(change)} /{' '}
-                            {c.changeRate == null ? '基期为零' : `${formatPercentage(c.changeRate)}%`}
-                          </>
-                        ) : (
-                          c?.reason || '缺少可比数据'
-                        )}
-                      </span>
-                    </Tooltip>
-                  </div>
-                );
-              })
-            )}
+              );
+            })}
             <div className="expense-card-footer">
               <Tooltip title={[explanation, metricHint(metric.key)].filter(Boolean).join(' ')}>
                 <button type="button">

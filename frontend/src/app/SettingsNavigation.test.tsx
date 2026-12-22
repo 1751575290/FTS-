@@ -12,6 +12,7 @@ import { App } from './App';
 const admin = { ...testUser, roles: ['ADMIN'], modules: [...testUser.modules, 'admin'] };
 const emptyPage = { items: [], total: 0, page: 1, pageSize: 50 };
 const server = setupServer(
+  http.get('*/api/announcements', () => HttpResponse.json({ items: [], unread: 0, total: 0 })),
   http.get('*/api/auth/me', () => HttpResponse.json(admin)),
   http.get('*/api/templates', () => HttpResponse.json([])),
   http.get('*/api/master/companies', () => HttpResponse.json(emptyPage)),

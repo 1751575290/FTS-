@@ -38,13 +38,15 @@ public class ExpenseWorkspaceService {
         query=new DataQuery(selection.companyIds(),query.periodFrom(),query.periodTo(),query.currency(),query.releaseId(),query.filters(),List.of(),1,50,query.versionIds());
         var expenseQuery=filter(query,categories);
         var metricScope=cardMonth==null?query:periods(query,cardMonth,cardMonth);
+        if(request.view().equals("special"))metricScope=specialty(query,request.specialty());
         var cardQuery=filter(metricScope,categories);
         var metrics=new ArrayList<Map<String,Object>>();
         metrics.add(card("expense","期间费用合计",cardQuery));
         for(var category:CATEGORIES)metrics.add(card(category,category,filter(metricScope,new DataQuery.Filter("accountLevel1","eq",category))));
-        if(request.view().equals("overview"))rankShares(metrics);
+        if(!request.view().equals("composition"))rankShares(metrics);
         var ratio=rate(cardQuery);
         var rate=ratio.metric();
+        compareRate(cardQuery,ratio);
         var trend=cardMonth==null || cardMonth.equals(query.periodFrom())?ratio:
                 rate(periods(expenseQuery,query.periodFrom(),cardMonth));
         var rateSeries=trend.metric().rows(trend.metric().trend,true);
@@ -52,7 +54,7 @@ public class ExpenseWorkspaceService {
         switch(request.view()) {
             case "overview"->sections.add(section("overview","月度费用构成与费用率",expenseQuery,"accountLevel1",request.order()));
             case "composition"->{for(var category:CATEGORIES)sections.add(section(category,category+"月度构成",filter(query,new DataQuery.Filter("accountLevel1","eq",category)),"expenseAccountLevel2",request.order()));}
-            case "special"->sections.add(section("special",request.specialty()+"专项分析",specialty(query,request.specialty()),request.dimension(),request.order()));
+            case "special"->sections.add(section("special",request.specialty()+"专项分析",metricScope,request.dimension(),request.order()));
             case "behavior"->{sections.add(section("behavior","固定、变动与未分类成本费用",query,"costBehavior",request.order()));sections.add(section("behavior-detail","成本费用科目分布",query,request.dimension(),request.order()));}
             default->throw new IllegalStateException();
         }
@@ -61,7 +63,7 @@ public class ExpenseWorkspaceService {
         if(ratio.notice()!=null)result.put("rateCoverageNotice",ratio.notice());
         if(trend!=ratio && trend.notice()!=null)result.put("trendCoverageNotice",trend.notice());
         if(request.view().equals("special") && "职工薪酬".equals(request.specialty()) && request.dimension().equals("companyName"))
-            result.put("payroll",payroll.read(owner,specialty(query,"职工薪酬"),query.filters().isEmpty()));
+            result.put("payroll",payroll.read(owner,metricScope,query.filters().isEmpty()));
         result.put("notes",List.of("期间费用只包含销售、研发、管理、财务费用；专项和成本性态使用全科目范围。","可控成本及异常/跨期规则待补充；缺失字段不填零。"));return result;
     }
     private AggregateReader.Result read(DataQuery q,String dimension) {return reader.readClassified(access.currentUser().id(),"expense",q,"amount",dimension,null,false,10000);}
@@ -103,6 +105,44 @@ public class ExpenseWorkspaceService {
         return response;
     }
     private record Ratio(MetricResult metric,DataQuery denominatorQuery,String notice) {}
+    private void compareRate(DataQuery scope,Ratio selected) {
+        for(String mode:List.of("previous-year","previous-period")) {
+            var comparison=new LinkedHashMap<String,Object>();
+            selected.metric().comparisons.put(mode,comparison);
+            comparison.put("status","NO_DATA");
+            var current=mode.equals("previous-period") && !Objects.equals(scope.periodFrom(),scope.periodTo())
+                    ?periods(scope,scope.periodTo(),scope.periodTo()):scope;
+            var base=previous(current,mode);
+            if(base==null) {
+                comparison.put("reason","无可比期间");
+                continue;
+            }
+            comparison.put("currentPeriodFrom",current.periodFrom());
+            comparison.put("currentPeriodTo",current.periodTo());
+            comparison.put("periodFrom",base.periodFrom());
+            comparison.put("periodTo",base.periodTo());
+            var now=current==scope?selected:rate(current);
+            if(now.metric().value()==null) {
+                comparison.put("reason",rateUnavailable(now,"本期"));
+                continue;
+            }
+            var prior=rate(base);
+            if(prior.metric().value()==null) {
+                comparison.put("reason",rateUnavailable(prior,"基期"));
+                continue;
+            }
+            if(!now.metric().totals.keySet().equals(prior.metric().totals.keySet())) {
+                comparison.put("reason","币种或单位不一致");
+                continue;
+            }
+            comparison.put("status","READY");
+            comparison.put("change",MetricResult.decimal(now.metric().value().subtract(prior.metric().value())));
+            if(now.notice()!=null || prior.notice()!=null)comparison.put("reason","数据覆盖不完整，按各期实际合计计算");
+        }
+    }
+    private static String rateUnavailable(Ratio ratio,String period) {
+        return period+("UNDEFINED".equals(ratio.metric().status())?"营业收入为零":"费用率不可用");
+    }
     private Ratio rate(DataQuery q) {
         var versions=new LinkedHashSet<UUID>();
         var classifications=new LinkedHashSet<UUID>();
@@ -187,6 +227,19 @@ public class ExpenseWorkspaceService {
         var result=new LinkedHashMap<String,Object>();result.put("id",id);result.put("title",title);result.put("dimension",dimension);result.put("query",ExpenseSections.fixed(q,current));
         result.put("rows",rows);result.put("totals",current.totals().stream().map(ExpenseSections::row).toList());result.put("monthly",ExpenseSections.monthly(reader.expenseMonthly(access.currentUser().id(),ExpenseSections.fixed(q,current),dimension),order));
         result.put("sourceVersions",current.scope().partitions());result.put("truncated",current.truncated());
+        if ("behavior".equals(id)) {
+            var scope = ExpenseSections.fixed(q,current);
+            var paired = new ArrayList<AggregateReader.MonthlyGroup>();
+            var behaviors = new IdentityHashMap<AggregateReader.MonthlyGroup,String>();
+            for (var name : List.of("固定成本","变动成本")) {
+                var selected = filter(scope,new DataQuery.Filter("costBehavior","eq",name));
+                for (var group : reader.expenseMonthly(access.currentUser().id(),selected,"expenseAccountLevel2")) {
+                    paired.add(group);
+                    behaviors.put(group,name);
+                }
+            }
+            result.put("pairedMonthly",ExpenseSections.monthly(paired,order,behaviors));
+        }
         var comparisons=new LinkedHashMap<String,DataQuery>();if(year!=null)comparisons.put("previous-year",ExpenseSections.fixed(yq,year));if(month!=null)comparisons.put("previous-period",ExpenseSections.fixed(mq,month));result.put("comparisonQueries",comparisons);return result;
     }
     private static void merge(MetricResult total,MetricResult part) {

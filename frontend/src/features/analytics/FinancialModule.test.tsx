@@ -11,6 +11,7 @@ import type { DataQuery } from '../../api/types';
 import type { AnalyticsQuery } from './analyticsTypes';
 const fields = [{ key: 'projectName', label: '项目名称', type: 'string' }];
 const server = setupServer(
+  http.get('*/api/announcements', () => HttpResponse.json({ items: [], unread: 0, total: 0 })),
   http.get('*/api/auth/csrf', () => HttpResponse.json({ token: 'test', headerName: 'X-CSRF-TOKEN' })),
   http.get('*/api/templates', () => HttpResponse.json([])),
   http.get('*/api/imports', () => HttpResponse.json({ items: [], total: 0, page: 1, pageSize: 50 })),

@@ -88,7 +88,34 @@ export function ExpenseWorkspace({
   );
   const [order, setOrder] = useState<ExpenseRequest['order']>(initial?.dimensionOrder || 'none');
   const byDepartment = departmentLevels.some((d) => d.value === dimension);
-  const request: ExpenseRequest = { scope, view, dimension, specialty, order };
+  const panel = analysis ? panels[view] : undefined;
+  const behavior = view === 'behavior' ? panel?.behavior : undefined;
+  const paired = view === 'behavior' && dimension === 'costBehavior' && !panel?.monthly && !behavior;
+  const topic = view === 'special' ? specialty : (behavior ?? (paired ? '固定与变动成本' : '全部性态'));
+  const request: ExpenseRequest = {
+    scope: {
+      ...scope,
+      ...(panel?.period && { periodFrom: panel.period[0], periodTo: panel.period[1] }),
+      filters: [
+        ...scope.filters,
+        ...(paired
+          ? [{ field: 'costBehavior', operator: 'in' as const, value: ['固定成本', '变动成本'] }]
+          : behavior
+            ? [
+                {
+                  field: 'costBehavior',
+                  operator: 'eq' as const,
+                  value: behavior === '未分类' ? null : behavior,
+                },
+              ]
+            : []),
+      ],
+    },
+    view,
+    dimension,
+    specialty,
+    order,
+  };
   const result = useQuery({
     queryKey: ['analytics', 'expense', 'workspace', request],
     queryFn: ({ signal }) =>
@@ -310,20 +337,6 @@ export function ExpenseWorkspace({
                 />
               </label>
             )}
-            <label>
-              排序{' '}
-              <Select
-                aria-label="费用金额排序"
-                value={order === 'none' ? undefined : order}
-                allowClear
-                placeholder="不排序"
-                onChange={(value) => setOrder(value || 'none')}
-                options={[
-                  { value: 'desc', label: '金额从高到低' },
-                  { value: 'asc', label: '金额从低到高' },
-                ]}
-              />
-            </label>
           </>
         )}
         <div className="expense-filter-actions">
@@ -345,6 +358,14 @@ export function ExpenseWorkspace({
         <Spin />
       ) : (
         <>
+          {analysis && (
+            <div style={{ margin: '8px 0', fontSize: 13 }}>
+              <strong>{topic} · 期间费用</strong>
+              <span className="ant-typography ant-typography-secondary">
+                　指标卡仅统计销售、研发、管理和财务费用，费用率按同期营业收入计算。下方分析还包含营业成本等科目。
+              </span>
+            </div>
+          )}
           <ExpenseMetrics
             data={data}
             category={category}
@@ -384,6 +405,7 @@ export function ExpenseWorkspace({
           )}
           {section && (
             <ExpensePanel
+              onOrder={setOrder}
               key={`${JSON.stringify(request)}:${panelKey}`}
               category={analysis ? undefined : category}
               onOverview={() => setCategory(undefined)}

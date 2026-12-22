@@ -183,19 +183,24 @@ export function SubjectPreview({ module }: { module: string }) {
         <p>按期间、币种和交易双方匹配内部收入与成本，差异留待复核。抵销范围及分录规则待确认。</p>
       )}
       {demo && (
-        <TopicChart key={topic + rank} {...{ topic, rank, columns, rows: selected }}>
+        <TopicChart
+          sortControls={
+            topic === '主体排名' && (
+              <Segmented
+                options={['收入', '利润', '毛利率(%)', '费用率(%)', '税负(%)']}
+                value={rank}
+                onChange={setRank}
+              />
+            )
+          }
+          key={topic + rank}
+          {...{ topic, rank, columns, rows: selected }}
+        >
           {topic === '利润构成' ? <Waterfall /> : null}
         </TopicChart>
       )}
       {demo && (
         <Space wrap style={{ marginBottom: 10 }}>
-          {topic === '主体排名' && (
-            <Segmented
-              options={['收入', '利润', '毛利率(%)', '费用率(%)', '税负(%)']}
-              value={rank}
-              onChange={setRank}
-            />
-          )}
           <Input
             allowClear
             placeholder="搜索表格"

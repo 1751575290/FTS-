@@ -53,12 +53,14 @@ export function TopicChart({
   rows,
   rank,
   children,
+  sortControls,
 }: {
   topic: string;
   columns: string[];
   rows: (string | number)[][];
   rank: string;
   children: ReactNode;
+  sortControls?: ReactNode;
 }) {
   const quality = topic.includes('质量');
   const main = topic === '核心经营';
@@ -86,10 +88,21 @@ export function TopicChart({
   return (
     <div className="subject-chart">
       <div style={{ minWidth: 0 }}>
-        <h3>
-          {heading}
-          {ranking ? ' · ' + rank : ''}
-        </h3>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+          }}
+        >
+          <h3>
+            {heading}
+            {ranking ? ' · ' + rank : ''}
+          </h3>
+          {sortControls}
+        </div>
         {!rows.length ? (
           <Empty description="没有匹配记录" />
         ) : quality ? (
