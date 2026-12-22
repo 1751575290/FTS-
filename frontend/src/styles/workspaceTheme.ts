@@ -1,5 +1,8 @@
 import type { ThemeConfig } from 'antd';
 
+// Sticky data table headers sit immediately below the workspace header.
+export const topbarHeight = 50;
+
 // The supplied brand reference: vivid orange, black, neutral gray and white.
 export const workspaceTheme: ThemeConfig = {
   token: {
@@ -9,24 +12,30 @@ export const workspaceTheme: ThemeConfig = {
     colorLinkHover: '#873800',
     colorLinkActive: '#612500',
     colorSuccess: '#428a75',
+    colorSuccessText: '#227158',
+    colorErrorText: '#ab3741',
     colorWarning: '#ad6800',
     colorError: '#bc5a63',
     colorText: '#262626',
-    colorTextSecondary: '#666666',
-    colorTextTertiary: '#737373',
+    colorTextSecondary: '#545b65',
+    colorTextTertiary: '#666d76',
+    colorTextPlaceholder: '#727882',
     colorBorder: '#d9d9d9',
     colorBorderSecondary: '#e8e8e8',
     colorBgLayout: '#f5f5f5',
     colorBgContainer: '#ffffff',
     borderRadius: 5,
-    fontSize: 13,
+    fontFamily:
+      "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif",
+    fontSize: 14,
+    fontSizeSM: 13,
     controlHeight: 32,
     wireframe: false,
   },
   components: {
     Breadcrumb: {
       separatorMargin: 6,
-      linkColor: '#666666',
+      linkColor: '#545b65',
       linkHoverColor: '#a84400',
       lastItemColor: '#262626',
       separatorColor: '#bfbfbf',
@@ -34,14 +43,23 @@ export const workspaceTheme: ThemeConfig = {
     Button: { primaryShadow: 'none', primaryColor: '#141414' },
     Table: {
       headerBg: '#fafafa',
-      headerColor: '#595959',
+      headerColor: '#414852',
+      cellFontSizeSM: 14,
       cellPaddingBlockSM: 10,
-      cellPaddingInlineSM: 14,
+      cellPaddingInlineSM: 12,
       rowHoverBg: '#fff7ef',
     },
-    Tabs: { itemColor: '#666666', itemSelectedColor: '#a84400', itemHoverColor: '#a84400' },
+    Tabs: {
+      titleFontSizeSM: 14,
+      itemColor: '#545b65',
+      itemSelectedColor: '#a84400',
+      itemHoverColor: '#a84400',
+    },
     Menu: {
-      itemHeight: 40,
+      fontSize: 15,
+      iconSize: 17,
+      groupTitleFontSize: 13,
+      itemHeight: 44,
       itemMarginInline: 0,
       itemMarginBlock: 3,
       itemColor: '#595959',
@@ -49,8 +67,8 @@ export const workspaceTheme: ThemeConfig = {
       itemSelectedColor: '#a84400',
       darkItemBg: '#171717',
       darkSubMenuItemBg: '#171717',
-      darkItemColor: '#bfbfbf',
-      darkGroupTitleColor: '#a6a6a6',
+      darkItemColor: '#e4e4e4',
+      darkGroupTitleColor: '#b8b8b8',
       darkItemHoverBg: '#262626',
       darkItemSelectedBg: '#fc761d',
       darkItemSelectedColor: '#141414',

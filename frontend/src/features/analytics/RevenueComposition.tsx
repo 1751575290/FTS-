@@ -1,3 +1,4 @@
+import { plotTheme } from '../../styles/chartTheme';
 import { Alert, theme } from 'antd';
 import { useLayoutEffect, useRef } from 'react';
 import { Pie } from '@ant-design/plots';
@@ -53,6 +54,7 @@ export function RevenueComposition({
           </h3>
           <div role="img" aria-label="本期金额构成环图">
             <Pie
+              theme={plotTheme}
               data={values.map((row, index) => ({ key: String(index), amount: Number(row.value), row }))}
               angleField="amount"
               colorField="key"

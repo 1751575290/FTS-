@@ -186,7 +186,7 @@ export function RevenueMetricCards({
                   }
                   onClick={() => onSource(dataset, metric.key)}
                 >
-                  查看来源 <RightOutlined style={{ fontSize: 9 }} />
+                  查看来源 <RightOutlined />
                 </Button>
               ))}
             </div>

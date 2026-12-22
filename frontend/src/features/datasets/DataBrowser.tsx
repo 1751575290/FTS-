@@ -9,6 +9,7 @@ import { EmptyState, ErrorState, PageHeader } from '../../components/States';
 import { formatDecimal, isDecimalType } from '../../components/format';
 import { buildQuery, stateFromQuery, useBrowserState, type BrowserState } from './queryState';
 import { useWorkspacePageState } from '../../app/WorkspacePageState';
+import { topbarHeight } from '../../styles/workspaceTheme';
 import { useUser } from '../auth/session';
 import { FilterBar } from './FilterBar';
 import { SourceDrawer } from './SourceDrawer';
@@ -313,7 +314,7 @@ export function DataBrowser({
             dataSource={result.data?.items || []}
             locale={{ emptyText: <EmptyState /> }}
             scroll={{ x: 'max-content' }}
-            sticky={{ offsetHeader: 44, offsetScroll: 0 }}
+            sticky={{ offsetHeader: topbarHeight, offsetScroll: 0 }}
             pagination={{
               current: state.page,
               pageSize: state.pageSize,

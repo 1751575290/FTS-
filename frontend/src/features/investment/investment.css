@@ -13,7 +13,7 @@
 .investment-filters label {
   display: grid;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--font-body);
   color: #525d69;
   min-width: 155px;
 }
@@ -27,7 +27,7 @@
   margin-right: auto;
 }
 .investment-meta {
-  font-size: 12px;
+  font-size: var(--font-caption);
   color: #536176;
   margin: 8px 0;
 }
@@ -70,7 +70,7 @@
 }
 .investment-note {
   margin: 10px 0;
-  font-size: 12px;
+  font-size: var(--font-caption);
   color: #8b510c;
 }
 .investment-body {
@@ -78,7 +78,8 @@
   min-width: 0;
 }
 .investment-body h3 {
-  font-size: 15px;
+  font-size: 16px;
+  font-weight: 600;
   margin: 0;
 }
 .investment-body .investment-toolbar {

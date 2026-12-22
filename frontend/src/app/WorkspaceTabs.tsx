@@ -10,10 +10,9 @@ type OpenPage = Page & { href: string; state?: unknown };
 const pageTabsTheme: ThemeConfig = {
   components: {
     Tabs: {
-      cardHeightSM: 28,
+      cardHeightSM: 30,
       cardPaddingSM: '1px 10px',
       cardGutter: 4,
-      titleFontSizeSM: 12,
       horizontalMargin: '0',
     },
   },

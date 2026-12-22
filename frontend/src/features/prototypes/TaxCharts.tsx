@@ -1,3 +1,4 @@
+import { plotTheme } from '../../styles/chartTheme';
 import { useLayoutEffect, useRef } from 'react';
 import { FinancialChart } from '../../components/FinancialChart';
 import { Bar, Column, Pie, type ColumnConfig } from '@ant-design/plots';
@@ -148,6 +149,7 @@ function MetricPlot({
     >
       {composition ? (
         <Pie
+          theme={plotTheme}
           data={data}
           height={340}
           autoFit
@@ -164,9 +166,9 @@ function MetricPlot({
           label={false}
         />
       ) : horizontal ? (
-        <Bar {...config} />
+        <Bar theme={plotTheme} {...config} />
       ) : (
-        <Column {...config} />
+        <Column theme={plotTheme} {...config} />
       )}
     </div>
   );

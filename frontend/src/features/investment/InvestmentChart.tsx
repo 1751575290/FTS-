@@ -1,3 +1,4 @@
+import { chartFontSize } from '../../styles/chartTheme';
 import { FinancialChart } from '../../components/FinancialChart';
 import { amount, topics, type Point, type Portfolio, type Topic } from './investmentData';
 import { Empty } from 'antd';
@@ -93,9 +94,11 @@ export function InvestmentChart({
           labelLayout: { hideOverlap: true },
           label: {
             position: i ? 'outside' : 'inside',
-            fontSize: 12,
+            fontSize: chartFontSize,
             lineHeight: 18,
-            color: i ? '#354355' : 'white',
+            color: i ? '#354355' : '#192535',
+            opacity: 1,
+            ...(!i && { backgroundColor: 'rgba(255,255,255,0.92)', borderRadius: 3, padding: [2, 5] }),
             formatter: ({ dataIndex: j }: Hit) => name(points[j]) + '\n' + legend(points[j]),
           },
           data: points.map((p, j) => ({
