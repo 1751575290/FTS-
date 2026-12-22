@@ -1,3 +1,4 @@
+import { metricHint } from '../AccountGuide';
 import { Tooltip } from 'antd';
 import { ArrowDownOutlined, ArrowUpOutlined, QuestionCircleOutlined, RightOutlined } from '@ant-design/icons';
 import { formatPercentage } from '../../components/format';
@@ -127,7 +128,7 @@ export function ExpenseMetrics({
               })
             )}
             <div className="expense-card-footer">
-              <Tooltip title={explanation}>
+              <Tooltip title={[explanation, metricHint(metric.key)].filter(Boolean).join(' ')}>
                 <button type="button">
                   <QuestionCircleOutlined /> 指标口径
                 </button>

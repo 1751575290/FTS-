@@ -115,6 +115,13 @@ public class ImportValidation {
         }
         if(Set.of("account_chart","fund_master").contains(definition.id())){String reference=definition.id().equals("account_chart")?text(values,"accountCode"):text(values,"fundId");if(present(reference)&&!seen.add("reference|"+company+"|"+reference))issue(issues,"DUPLICATE_REFERENCE",sheet,row,column(fields,definition.id().equals("account_chart")?"accountCode":"fundId"),definition.id().equals("account_chart")?"accountCode":"fundId","参考编码",reference,"同批参考编码重复，不能选择其中一条","核对并保留唯一明确记录");}
         String account=text(values,"accountCode"),name=text(values,"accountName");if(present(account)&&present(name)&&name.matches("^[0-9]+\\\\.*")&&!name.substring(0,name.indexOf('\\')).equals(account))issue(issues,"ACCOUNT_CODE_CONFLICT",sheet,row,column(fields,"accountCode"),"accountCode","科目编码",account,"科目编码与显示路径不一致；两者均保留","人工核对原始科目");
+        if(definition.id().equals("expense_staff")) {
+            String count=text(values,"headcount");
+            if(present(count) && !count.matches("[0-9]+(?:\\.0+)?"))
+                issue(issues,"INVALID_HEADCOUNT",sheet,row,3,"headcount","全体人数",count,"人数必须为非负整数","请核对全体人数");
+            if(!seen.add("staff|"+company+"|"+text(values,"period")))
+                issue(issues,"DUPLICATE_HEADCOUNT",sheet,row,3,"headcount","全体人数",count,"同公司同月人数重复","每家公司每月仅保留一行");
+        }
         TaxImportRules.validate(definition,values,seen,issues,sheet,row);
         Map<String,Object> partition=new LinkedHashMap<>();partition.put("dataset",definition.id());for(var field:definition.manifest().path("partitionFields")){String key=field.asText();if(!present(values.get(key))){partition=null;break;}partition.put(key,values.get(key));}
         String hash=ImportJson.hash(json.write(values));if(!seen.add(hash))issues.add(new Issue("WARNING","DUPLICATE_FACT",sheet,row,1,"","",null,"发现内容相同的候选行，未删除","确认是否是合法重复业务"));

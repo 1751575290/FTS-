@@ -31,12 +31,15 @@ final class ExpenseSections {
         // Prior-only groups remain visible; absence is not silently converted to zero.
         var old=new LinkedHashMap<String,AggregateReader.Group>();year.forEach(g->old.put(key(g),g));month.forEach(g->old.putIfAbsent(key(g),g));
         old.forEach((key,g)->{if(!values.containsKey(key)){var item=row(g);item.put("value",null);item.put("status","NO_DATA");item.put("count",0);item.put("comparisons",Map.of("previous-year",compare(null,y.get(key)),"previous-period",compare(null,m.get(key))));result.add(item);}});
+        result.sort(rowOrder(order));return result;
+    }
+    private static Comparator<Map<String,Object>> rowOrder(String order) {
         Comparator<Map<String,Object>> byName=Comparator.comparing(r->Objects.toString(r.get("dimension"),""));
         Comparator<Map<String,Object>> sorter=byName;
         if(!order.equals("none"))sorter=Comparator.<Map<String,Object>,BigDecimal>comparing(r->r.get("value")==null?null:new BigDecimal(r.get("value").toString()),Comparator.nullsLast(order.equals("asc")?Comparator.<BigDecimal>naturalOrder():Comparator.<BigDecimal>reverseOrder())).thenComparing(byName);
-        result.sort(sorter);return result;
+        return sorter;
     }
-    static List<Map<String,Object>> monthly(List<AggregateReader.MonthlyGroup> groups) {
+    static List<Map<String,Object>> monthly(List<AggregateReader.MonthlyGroup> groups,String order) {
         record Key(String period,String currency,String unit) {}
         var totals=new HashMap<Key,BigDecimal>();var invalid=new HashSet<Key>();var negative=new HashSet<Key>();
         for(var entry:groups) {
@@ -49,6 +52,12 @@ final class ExpenseSections {
             var g=entry.group();var k=new Key(entry.period(),g.currency(),g.unit());var item=row(g);item.put("period",entry.period());
             var share=invalid.contains(k)?null:FinancialMath.percent(g.value(),totals.get(k));
             item.put("share",MetricResult.decimal(share));item.put("shareStatus",share==null?"UNDEFINED":negative.contains(k)?"SIGNED":"READY");result.add(item);
+        }
+        if(!order.equals("none")) {
+            result.sort(Comparator.<Map<String,Object>,String>comparing(r->Objects.toString(r.get("period"),""))
+                .thenComparing(r->Objects.toString(r.get("currency"),""))
+                .thenComparing(r->Objects.toString(r.get("unit"),""))
+                .thenComparing(rowOrder(order)));
         }
         return result;
     }

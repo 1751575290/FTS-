@@ -1,3 +1,4 @@
+import { assetHint, AccountButton, components } from '../AccountGuide';
 import { useState } from 'react';
 import { Button, Table, Tooltip, Alert } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -46,12 +47,21 @@ export function InvestmentGroup({
     render: (_: unknown, p: Point) => amount(p[key] as string | null, ratio),
   });
   const cols: ColumnsType<Point> = [
-    ...(mix ? [{ title: '报表科目', dataIndex: 'account', render: (v: string) => v || '未分类' }] : []),
+    ...(mix
+      ? [
+          {
+            title: '报表科目',
+            dataIndex: 'account',
+            render: (v: string) => [v || '未分类', assetHint(v)].filter(Boolean).join(' · '),
+          },
+        ]
+      : []),
     {
       title: mix ? '资产类别' : profit ? '报表科目' : fund ? '基金名称' : '投资项目',
       render: (_, p) => (
         <span>
           {p.label || p.id || '未分类'}
+          {profit && <div className="small muted">{assetHint(p.account)}</div>}
           {p.missing ? <Tooltip title="该项目有未披露金额"> *</Tooltip> : null}
         </span>
       ),
@@ -65,7 +75,7 @@ export function InvestmentGroup({
     col(loss ? '年度减值影响' : profit ? '年度利润影响' : external ? '所持股权价值' : '账面价值', 'value'),
     ...(!risk ? [col(profit ? '影响占比' : loss ? '减值占比' : '占比', 'share', true)] : []),
     ...(!risk && !loss && !mix && !profit ? [col('累计占比', 'cumulative', true)] : []),
-    ...(profit ? [col('投资收益', 'income'), col('公允价值变动', 'fair'), col('资产减值损失', 'loss')] : []),
+    ...(profit ? components.map(([key, label]) => col(label, key)) : []),
     ...(fund ? [col('投资成本', 'cost'), col('年度利润影响', 'profit'), col('DPI（原值）', 'dpi')] : []),
     ...(risk
       ? ['现金流不足', '收入大幅下滑', '净资产为负'].map((title, i) => ({
@@ -141,6 +151,7 @@ export function InvestmentGroup({
       <div className="investment-body">
         <div className="investment-toolbar">
           <h3>{topics[topic]}</h3>
+          {(mix || profit || loss) && <AccountButton scope="investment" />}
           <Button size="small" onClick={() => drill(source())}>
             数据明细
           </Button>
@@ -155,7 +166,7 @@ export function InvestmentGroup({
             : loss
               ? '按年度资产减值损失绝对值排序，保留原符号。占比以全部非零项目的减值绝对值合计为分母。'
               : profit
-                ? '按报表科目汇总年度利润影响。占比以各科目利润影响绝对值之和为分母，保留正负方向。'
+                ? '按资产报表科目汇总，年度合计取自原表。长投减值损失参考 670104，减值准备余额 1525 不重复计入。占比以各科目利润影响绝对值之和为分母，保留正负方向。'
                 : risk
                   ? '仅展示原表提供的预警标记。未提供财报或标记不代表无风险。'
                   : '按价值降序，右轴为累计占比。点击图形查看来源。'}

@@ -1,3 +1,4 @@
+import { assetHint, components } from '../AccountGuide';
 import { chartFontSize } from '../../styles/chartTheme';
 import { FinancialChart } from '../../components/FinancialChart';
 import { amount, topics, type Point, type Portfolio, type Topic } from './investmentData';
@@ -23,16 +24,21 @@ export function InvestmentChart({
     loss = topic === 'losses',
     profit = topic === 'profits';
   const concentration = !mix && !loss && !profit;
-  const seriesRows = mix ? [g.accounts, g.assets] : [rows, rows];
+  const seriesRows = mix ? [g.accounts, g.assets] : [rows, ...components.map(() => rows)];
   const ratio = pct && !mix;
   const value = (p: Point) => (ratio ? p.share : p.value);
   const name = (p: Point) => p.label || p.id || '未分类';
   const hasShare = rows.some((p) => p.share != null);
-  if (!rows.length || !rows.some((p) => value(p) != null) || (mix && !hasShare))
+  const hasAmounts = rows.some(
+    (p) => value(p) != null || (profit && !pct && components.some(([key]) => p[key] != null)),
+  );
+  if (!hasAmounts || (mix && !hasShare))
     return (
       <Empty
         image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description={rows.length ? '当前口径无法计算占比，请查看下方金额明细' : '暂无已披露的非零记录'}
+        description={
+          rows.length && (ratio || mix) ? '当前口径无法计算占比，请查看下方金额明细' : '暂无已披露的金额'
+        }
       />
     );
   const legend = (p: Point) => (pct ? amount(p.share, true) : amount(p.value));
@@ -46,7 +52,8 @@ export function InvestmentChart({
         (mix && s === 1 ? (p.account || '未分类') + ' / ' : '') +
           name(p) +
           (p.company ? ' · ' + p.company : ''),
-        amount(p.value) + ' ' + g.unit + '   ' + amount(p.share, true),
+        (profit ? '年度利润影响  ' : '') + amount(p.value) + ' ' + g.unit + '   ' + amount(p.share, true),
+        ...(profit ? components.map(([key, label]) => label + '  ' + amount(p[key])) : []),
         p.cumulative != null ? '累计 ' + amount(p.cumulative, true) : '',
       ]
         .filter(Boolean)
@@ -73,9 +80,9 @@ export function InvestmentChart({
   };
   const categories = {
     type: 'category',
-    data: rows.map(name),
+    data: rows.map((p) => (profit ? [name(p), assetHint(p.account)].filter(Boolean).join('\n') : name(p))),
     axisLabel: {
-      width: loss ? 175 : 95,
+      width: loss ? 175 : profit ? 135 : 95,
       overflow: 'truncate',
       interval: 0,
       rotate: loss || rows.length < 6 ? 0 : 30,
@@ -141,7 +148,7 @@ export function InvestmentChart({
           !loss && rows.length > 10
             ? [{ type: 'slider', startValue: 0, endValue: 9, height: 20, bottom: 10, filterMode: 'filter' }]
             : [],
-        legend: concentration ? { top: 0 } : undefined,
+        legend: concentration || (profit && !pct) ? { top: 0, type: 'scroll' } : undefined,
         series: concentration
           ? [
               {
@@ -158,7 +165,23 @@ export function InvestmentChart({
                 data: rows.map((p) => (p.cumulative == null ? null : Number(p.cumulative))),
               },
             ]
-          : [bars],
+          : profit && !pct
+            ? [
+                {
+                  ...bars,
+                  name: '年度利润影响',
+                  itemStyle: { color: '#f48029' },
+                  data: rows.map((p) => (p.value == null ? null : { value: Number(p.value) })),
+                },
+                ...components.map(([key, label, color]) => ({
+                  type: 'bar',
+                  barMaxWidth: 32,
+                  name: label,
+                  itemStyle: { color },
+                  data: rows.map((p) => (p[key] == null ? null : Number(p[key]))),
+                })),
+              ]
+            : [bars],
       };
   return (
     <FinancialChart

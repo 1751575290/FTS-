@@ -1,0 +1,91 @@
+{
+  "id": "expense_staff-v1",
+  "name": "公司月度人数",
+  "module": "expense",
+  "dataset": "expense_staff",
+  "version": 1,
+  "status": "ACTIVE",
+  "description": "全体人数，仅用于同公司同月薪酬分析。",
+  "fieldCount": 7,
+  "fields": [
+    {
+      "key": "companyId",
+      "label": "公司编码",
+      "type": "string",
+      "required": true,
+      "derived": false
+    },
+    {
+      "key": "period",
+      "label": "月份",
+      "type": "period",
+      "required": true,
+      "derived": false
+    },
+    {
+      "key": "headcount",
+      "label": "全体人数",
+      "type": "decimal",
+      "required": true,
+      "derived": false
+    },
+    {
+      "key": "sourceFile",
+      "label": "源文件",
+      "type": "string",
+      "required": true,
+      "derived": false
+    },
+    {
+      "key": "sourceSheet",
+      "label": "工作表",
+      "type": "string",
+      "required": true,
+      "derived": false
+    },
+    {
+      "key": "sourceCell",
+      "label": "源单元格",
+      "type": "string",
+      "required": true,
+      "derived": false
+    },
+    {
+      "key": "basis",
+      "label": "统计口径",
+      "type": "string",
+      "required": true,
+      "derived": false
+    }
+  ],
+  "partitionFields": [
+    "companyId",
+    "period"
+  ],
+  "instructions": [
+    "每家公司每月一行，填报人数原值，缺失不填零，勿上传个人明细。"
+  ],
+  "layout": {
+    "dataSheet": "数据",
+    "headerRow": 1,
+    "metadataSheet": "_fts_metadata",
+    "metadata": {
+      "templateId": "expense_staff-v1",
+      "templateVersion": 1
+    },
+    "headerSignature": [
+      "companyId",
+      "period",
+      "headcount",
+      "sourceFile",
+      "sourceSheet",
+      "sourceCell",
+      "basis"
+    ]
+  },
+  "rawEvidence": {
+    "allSheets": true,
+    "formulas": "EVIDENCE_ONLY",
+    "unknownColumns": "PRESERVE_AND_BLOCK"
+  }
+}

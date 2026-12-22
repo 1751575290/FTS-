@@ -36,6 +36,18 @@ export type ExpenseCard = AnalyticsResult['metrics'][number] & {
   sourceQuery?: DataQuery;
 };
 export interface ExpenseResult {
+  payroll?: {
+    companyId: string;
+    companyName: string;
+    period: string;
+    currency: string | null;
+    unit: string | null;
+    staffRowId: string | null;
+    staffVersionId: string | null;
+    amount: string | null;
+    headcount: string | null;
+    perPerson: string | null;
+  }[];
   scope: DataQuery;
   metricScope?: DataQuery;
   metrics: ExpenseCard[];
