@@ -302,3 +302,42 @@
 - 专题默认图表变更前新增用例出现四处失败。实现后补齐导航测试的税务查询与 CSRF 模拟。前端 vitest run src/features/prototypes src/app/WorkspaceNavigation.test.tsx src/app/BusinessNavigation.test.tsx --maxWorkers=2 通过 48 项。调整长图滚动与提示后复跑专题和业务导航通过 46 项。npm run build 成功，保留大分包警告。
 - 本机通过标准模板与导入接口加载持仓、余额、损益、基金快照、对外项目与轮次。单位“万”首次校验被拒，按允许值“万元”重新提交后生效。轮次使用明细查询，快照接口对轮次返回 400，符合数据集限制。对外项目按提取日列示，未确认币种或单位的金额保留文本。未将私人转换脚本、映射或源文件纳入版本管理。
 - 本机税务统计、月报和所得税监测转为观察值与事项。境内实缴、返还及境外实缴与月报汇总核对一致。通过 node .runtime/live-subject.cjs 检查三个专题、税务实数和投资四张图。独立复核未发现阻断问题，旧带参数链接未指定模式时仍可能进入演示。代码发布不迁移私人数据库。
+
+### 费用总览图例与月度占比
+
+- 先运行 ExpenseCharts.test.tsx，新增图例位置与切换断言失败。图例调整后通过，再加入悬浮金额与占比断言，复现缺少占比。使用每月原始明细行 share 保留负值和缺失状态。
+- 前端 vitest run src/features/expense --maxWorkers=2 全部 13 项通过。npm run build 成功，仍有分包体积提醒。
+- 本机 node .runtime/check-legend.mjs 使用合成单月数据。首次脚本导入 React 模块有误，修正后在 Chrome 验证五项图例位于绘图区上方、点击可隐藏系列、四类费用均显示金额与占比，费用率单列。未连接私人数据服务。
+
+### 费用构成与占比
+
+- 新增用例分别复现单月缺少类别列、图例不能单选、等占比不同底色、默认打开热力表和未勾选占比。修正测试中的受控组件切换和级联菜单重开操作，并将查询操作符收窄到接口类型。
+- 复核后让总览与构成查询使用同一批次，折线点击使用月度类别来源。前端 vitest run src/features/expense --maxWorkers=2 通过 15 项，npm run build 通过，有分包大小提示。
+- node .runtime/check-legend.mjs 用合成数据验证单月四类、热力表列头、图例单选和还原、双百分比轴及折线点击。测得 SVG 高度 395 像素。未对私有账套重新跑导入。
+
+### 四项期间费用构成的费用率
+
+- 新增工作区测试先因缺少右轴图例失败。接入已有费用率序列后验证热力表和金额、占比切换。复核后修正清除局部日期时的序列选择，并在百分比视图保留币种与单位。
+- 前端 vitest run src/features/expense --maxWorkers=2 通过 15 项，npm run build 通过，保留分包体积提示。本机 node .runtime/check-legend.mjs 以合成数据验证单月展示、多月零值保留、空值断点及两种模式悬浮费用率一致。
+
+### 单月费用构成图
+
+- 新断言复现单月仍展示柱状图。独立复核发现单类图下表格与二级科目不一致，改用明细单元格断言复现后修复。前端 vitest run src/features/expense --maxWorkers=2 通过 15 项。npm run build 成功，保留分包大小提示。
+- 本机 node .runtime/check-legend.mjs 使用合成数据检查矩形树图、科目清单、负值和零值，确认点击小方块能返回对应科目。未在真实账套上验证本轮展示变更。
+
+### 单月构成图配色
+
+- 复用总览橙灰色，按正值图块大小分配不同底色，负数保留红色。前端 vitest run src/features/expense --maxWorkers=2 通过 15 项，npm run build 成功并提示分包体积较大。调整清单表头盒模型后再运行 node .runtime/check-legend.mjs，合成数据验证同金额相邻块、文字对比、清单及色条对应和点击下钻。独立复核未发现口径变化。
+
+### 2026-12-22 费用专项月度构成与人效
+
+- 先复现单月堆叠、全年只显示一个月、项目未拆分、月度金额排序无效、重置残留专项及人员表缺失。独立评审发现仅有人数时行缺失和人数来源版本未返回，补测试并修复。
+- frontend 下运行 node node_modules/vitest/vitest.mjs run src/features/expense/ --maxWorkers=2，3 文件 20 项通过。npm run build 成功，保留大包提示。无头 Chrome 使用合成数据验证单月负值点击、滚动至第 67 项、12 月堆积及 45 个长图例限制两行。
+- mvn -o -f backend/pom.xml -Dtest=AnalyticsHttpIntegrationTest test 在 PostgreSQL 测试库通过 86 项。ImportHttpIntegrationTest 和 WorkflowHttpIntegrationTest 分别通过 78 和 56 项。FoundationHttpIntegrationTest 默认连接 5432 失败，显式指定 FTS_TEST_DB_URL 指向 55432 的 fts_test 后重跑 26 项通过。补充人数来源和缺薪酬行后重跑人效、排序两项通过。
+- 本地独立打包并重启 API，通过固定模板导入 2025-12 四家公司汇总人数，均匹配薪酬。实测 27 组供应商金额双向排序及 17 组游戏项目当月金额与父科目一致。其他月份及部门级人数未提供。源表、导入附件和截图均未入库到 Git。
+
+### 2026-12-22 成本性态双柱
+先验证默认分组图缺失及下方组内占比缺失，独立评审后统一表格、明细和导出范围。原测试只检查最后一个请求，新增两次按性态查询后改为校验主请求和两个子查询的筛选及版本。frontend 执行 node node_modules/vitest/vitest.mjs run src/features/expense/ --maxWorkers=2，21 项通过。npm run build 成功，有大包提示。无头 Chrome 合成数据检查双柱、图例筛选和点击定位。本地接口逐月核对 2025 年两组各 12 个月金额及占比。导出使用既有导出组件，未实际下载文件。
+
+### 2026-12-22 常用科目对照与投资利润分项
+在 frontend 执行 node node_modules/vitest/vitest.mjs run InvestmentChart.test RevenueMetricCards.test ExpenseWorkspace.test MasterPage.test PrototypePage.test --maxWorkers=2，5 个文件 24 项通过。初测缺少对照组件，后修正同名标签的断言。独立评审发现合计缺失会遮蔽已披露分项，新增测试确认失败并修复，单跑 InvestmentChart.test 三项通过。npm run build 成功，有大包提示。无头 Chrome 合成数据验证四个资产标签、损益图例、对照抽屉。原表仅做本地只读核对，存在未匹配和多科目记录。常用编码仅作展示参考，未按公司发布主数据，未改动原分组和财务计算。

@@ -1,12 +1,13 @@
 import { useLayoutEffect, useRef } from 'react';
 import { init, use, type EChartsCoreOption } from 'echarts/core';
-import { BarChart, LineChart, PieChart } from 'echarts/charts';
+import { BarChart, LineChart, PieChart, TreemapChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent, LegendComponent, DataZoomComponent } from 'echarts/components';
 import { SVGRenderer } from 'echarts/renderers';
 use([
   BarChart,
   LineChart,
   PieChart,
+  TreemapChart,
   GridComponent,
   TooltipComponent,
   LegendComponent,
@@ -22,7 +23,7 @@ export function FinancialChart({
 }: {
   label: string;
   option: EChartsCoreOption;
-  onPoint: (series: number, index: number) => void;
+  onPoint: (series: number, index: number, datum: unknown) => void;
   height?: number;
 }) {
   const container = useRef<HTMLDivElement>(null);
@@ -36,7 +37,7 @@ export function FinancialChart({
     const chart = init(el, undefined, { renderer: 'svg' });
     chart.setOption({ animation: false, ...option });
     chart.on('click', (p) => {
-      if (p.componentType === 'series') click.current(p.seriesIndex ?? 0, p.dataIndex);
+      if (p.componentType === 'series') click.current(p.seriesIndex ?? 0, p.dataIndex, p.data);
     });
     const observer = new ResizeObserver(() => chart.resize());
     observer.observe(el);

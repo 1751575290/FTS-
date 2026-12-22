@@ -1,3 +1,4 @@
+import { AccountButton } from '../AccountGuide';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Alert, Button, Collapse, Form, Input, Segmented, Select, Space, Statistic, Tabs, Tag } from 'antd';
@@ -198,15 +199,18 @@ function TaxReports() {
         title="税务管理"
         description="发票额度、缴税分析、税负监控与税务事项。按公司和月份查询，保留每条数据的来源。"
         extra={
-          <Segmented
-            aria-label="税务数据来源"
-            value={mode}
-            options={[
-              { value: 'demo', label: '演示数据' },
-              { value: 'actual', label: '已导入数据' },
-            ]}
-            onChange={(value) => navigate('dataMode', value)}
-          />
+          <>
+            <AccountButton scope="tax" />{' '}
+            <Segmented
+              aria-label="税务数据来源"
+              value={mode}
+              options={[
+                { value: 'demo', label: '演示数据' },
+                { value: 'actual', label: '已导入数据' },
+              ]}
+              onChange={(value) => navigate('dataMode', value)}
+            />
+          </>
         }
       />
       <Alert

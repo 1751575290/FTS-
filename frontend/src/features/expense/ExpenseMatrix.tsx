@@ -6,34 +6,38 @@ import type { ExpenseRow } from './expenseTypes';
 export function ExpenseMatrix({
   rows,
   months,
+  categoryOf,
+  expenseRates,
   title,
   share,
   onSource,
 }: {
   rows: ExpenseRow[];
   months: string[];
+  categoryOf?: (row: ExpenseRow) => string;
+  expenseRates?: ReadonlyMap<string, string | null>;
   title: string;
   share: boolean;
   onSource: (row: ExpenseRow) => void;
 }) {
   const accounts = new Map<string | null, Map<string, ExpenseRow>>();
-  let peak = 0;
   for (const row of rows) {
     if (!row.period) continue;
     const values = accounts.get(row.dimension) ?? new Map<string, ExpenseRow>();
-    values.set(row.period, row);
+    values.set(categoryOf ? categoryOf(row) : row.period, row);
     accounts.set(row.dimension, values);
-    if (row.status === 'READY') peak = Math.max(peak, Math.abs(Number(share ? row.share : row.value)));
   }
-  const singleYear = months[0]?.slice(0, 4) === months.at(-1)?.slice(0, 4);
+  const singleYear = !categoryOf && months[0]?.slice(0, 4) === months.at(-1)?.slice(0, 4);
   return (
     <>
       <div className="expense-matrix-key small muted">
-        {rows[0].currency} · {rows[0].unit}　颜色越深，{share ? '占比' : '金额'}绝对值越大　
+        {rows[0].currency} · {rows[0].unit}
+        {share && ' · 构成占比（%）'}
+        　颜色越深，占本列合计的比例绝对值越大　
         <span>橙色为正</span>　<span>蓝色为负</span>　— 无数据　点击数字查看明细
       </div>
       <div className="expense-matrix">
-        <table aria-label={title.endsWith('月度构成') ? title : title + '月度构成'}>
+        <table aria-label={categoryOf || title.endsWith('月度构成') ? title : title + '月度构成'}>
           <thead>
             <tr>
               <th scope="col">
@@ -57,13 +61,21 @@ export function ExpenseMatrix({
                     return <td key={m}>{row ? '待确认' : '—'}</td>;
                   const amount = formatExpenseAmount(row.value);
                   const pct = row.share == null ? '占比不可用' : formatPercentage(row.share) + '%';
-                  const tip = [account ?? '未分类', m, amount + ' ' + row.unit, pct].join(' · ');
-                  const v = Number(share ? row.share : row.value);
+                  const tip = [
+                    categoryOf ? m : '',
+                    account ?? '未分类',
+                    row.period,
+                    amount + ' ' + row.unit,
+                    pct,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
+                  const v = Number(row.share);
                   const backgroundColor = v
                     ? 'rgba(' +
                       (v < 0 ? '71,147,214' : '255,135,32') +
                       ',' +
-                      (0.055 + 0.53 * Math.sqrt(Math.abs(v) / peak)) +
+                      (0.035 + 0.62 * Math.sqrt(Math.min(1, Math.abs(v) / 100))) +
                       ')'
                     : undefined;
                   return (
@@ -84,6 +96,19 @@ export function ExpenseMatrix({
               </tr>
             ))}
           </tbody>
+          {expenseRates && (
+            <tfoot>
+              <tr>
+                <th scope="row" title="当月四项期间费用合计 ÷ 当月营业收入">
+                  费用率
+                </th>
+                {months.map((m) => {
+                  const value = expenseRates.get(m);
+                  return <td key={m}>{value == null ? '—' : formatPercentage(value) + '%'}</td>;
+                })}
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
     </>

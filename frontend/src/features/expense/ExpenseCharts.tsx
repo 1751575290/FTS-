@@ -3,14 +3,16 @@ import { Alert, Pagination } from 'antd';
 import { Bar, Column, DualAxes } from '@ant-design/plots';
 import dayjs from 'dayjs';
 import { ExpenseMatrix } from './ExpenseMatrix';
+import { monthlyColumnLabel, MonthlyAccountBars } from './MonthlyAccountBars';
 import { CompositionBars } from './CompositionBars';
+import { ExpenseTreemap } from './ExpenseTreemap';
 import { EmptyState } from '../../components/States';
 import { formatPercentage } from '../../components/format';
 import { expenseGroup, formatExpenseAmount } from './expenseData';
 import type { ExpenseResult, ExpenseRow, ExpenseSection } from './expenseTypes';
 
-const palette = ['#e8872f', '#555b64', '#f5b779', '#989fa8', '#33373d', '#c9cdd3', '#b56928', '#ead1b8'];
-function overviewMonths(section: ExpenseSection) {
+import { palette } from './expensePalette';
+export function overviewMonths(section: ExpenseSection) {
   const { periodFrom, periodTo } = section.query;
   if (!periodFrom || !periodTo)
     return [...new Set(section.monthly.map((row) => row.period).filter((m) => m != null))].sort();
@@ -41,7 +43,11 @@ function amountTick(value: number) {
 }
 
 export function ExpenseCharts({
+  categoryTotals,
+  onTotal,
   compositionBars,
+  singleMonth,
+  percentageLabels = true,
   lineLabel = '费用率',
   section,
   rateSeries,
@@ -50,8 +56,12 @@ export function ExpenseCharts({
   showValues,
   onSource,
 }: {
+  categoryTotals?: ExpenseRow[];
+  onTotal?: (row: ExpenseRow) => void;
   lineLabel?: string;
   compositionBars?: boolean;
+  singleMonth?: boolean;
+  percentageLabels?: boolean;
   section: ExpenseSection;
   rateSeries: ExpenseResult['rateSeries'];
   kind: 'overview' | 'monthly' | 'bar' | 'composition';
@@ -61,6 +71,7 @@ export function ExpenseCharts({
 }) {
   const source = useRef(onSource);
   const [pages, setPages] = useState<Record<string, number>>({});
+  const [hidden, setHidden] = useState<Record<string, string[]>>({});
   useLayoutEffect(() => {
     source.current = onSource;
   }, [onSource]);
@@ -71,6 +82,43 @@ export function ExpenseCharts({
     <>
       {keys.map((key) => {
         const allRows = rows.filter((row) => expenseGroup(row) === key);
+        const columnLabel =
+          kind === 'monthly' &&
+          monthlyColumnLabel(section.dimension, !!singleMonth || overviewMonths(section).length === 1);
+        if (columnLabel)
+          return (
+            <MonthlyAccountBars
+              label={columnLabel}
+              key={key}
+              rows={allRows}
+              months={overviewMonths(section)}
+              showAmount={section.dimension === 'projectName' || showValues}
+              onSource={onSource}
+            />
+          );
+        if (kind === 'monthly' && section.id === 'special' && overviewMonths(section).length > 1)
+          return (
+            <CompositionBars
+              key={key}
+              title={section.title}
+              rows={allRows}
+              months={overviewMonths(section)}
+              share
+              percentageLabels={percentageLabels}
+              onSource={onSource}
+            />
+          );
+        if (kind === 'composition' && compositionBars && singleMonth)
+          return (
+            <ExpenseTreemap
+              key={key}
+              rows={allRows}
+              title={section.title}
+              share={showValues}
+              total={categoryTotals?.find((row) => expenseGroup(row) === key)}
+              onSource={onSource}
+            />
+          );
         const Composition = compositionBars ? CompositionBars : ExpenseMatrix;
         if (kind === 'composition')
           return (
@@ -78,6 +126,15 @@ export function ExpenseCharts({
               key={key}
               title={section.dimension === 'accountLevel1' ? '四项期间费用月度构成' : section.title}
               months={overviewMonths(section)}
+              expenseRates={
+                section.dimension === 'accountLevel1'
+                  ? new Map(
+                      rateSeries.filter((r) => expenseGroup(r) === key).map((r) => [r.dimension, r.value]),
+                    )
+                  : undefined
+              }
+              onTotal={onTotal}
+              totals={categoryTotals?.filter((row) => expenseGroup(row) === key)}
               rows={allRows}
               share={showValues}
               onSource={onSource}
@@ -100,8 +157,12 @@ export function ExpenseCharts({
         }));
         const categories = [...new Set(points.map((point) => point.category))];
         const rates = kind === 'overview' ? ratePoints(rateSeries, key) : [];
+        const legendKey = JSON.stringify([key, section.id, categories, lineLabel]);
+        const muted = hidden[legendKey] ?? [];
+        const legendItems = categories.map((name, i) => ({ name, color: palette[i % palette.length] }));
+        if (rates.length) legendItems.push({ name: lineLabel + '（右轴）', color: '#222' });
         const rateMark = {
-          data: rates,
+          data: muted.includes(lineLabel + '（右轴）') ? [] : rates,
           yField: 'rate',
           scale: { y: { key: 'expenseRate', independent: false, nice: true } },
           axis: {
@@ -179,7 +240,6 @@ export function ExpenseCharts({
               {kind === 'overview' &&
                 points.some((p) => p.value < 0) &&
                 '　零轴下方表示该类费用当月净额为负，点击色块可查看明细。'}
-              {rates.length > 0 && '　● ' + lineLabel + '（右轴）'}
               {lineLabel !== '费用率' && '　占比按当月四项期间费用合计计算'}
               {normalized ? ' · 月度构成占比' : ''}
             </div>
@@ -189,21 +249,43 @@ export function ExpenseCharts({
             {selected.some((row) => row.status === 'PENDING') && (
               <Alert type="info" title="部分金额缺失，图中只绘制已就绪数据；请在分析明细中核对。" />
             )}
+            {kind === 'overview' && legendItems.length > 0 && (
+              <div className="expense-legend" role="group" aria-label="费用图例">
+                {legendItems.map(({ name, color }) => (
+                  <button
+                    type="button"
+                    key={name}
+                    aria-pressed={!muted.includes(name)}
+                    onClick={() =>
+                      setHidden({
+                        ...hidden,
+                        [legendKey]: muted.includes(name)
+                          ? muted.filter((item) => item !== name)
+                          : [...muted, name],
+                      })
+                    }
+                  >
+                    <span style={{ backgroundColor: color }} />
+                    {name}
+                  </button>
+                ))}
+              </div>
+            )}
             <div role="img" aria-label={`${section.title}图表，明细表提供精确数值与键盘下钻`}>
               {kind === 'overview' ? (
                 <DualAxes
                   xField="period"
-                  height={390}
+                  height={350}
                   animate={false}
                   paddingLeft={85}
                   paddingRight={80}
-                  paddingBottom={85}
+                  paddingBottom={45}
                   scale={{ x: { domain: overviewMonths(section), paddingInner: 0.35 } }}
-                  legend={{ color: { position: 'bottom' } }}
+                  legend={false}
                   children={[
                     {
                       type: 'interval',
-                      data: points,
+                      data: points.filter((point) => !muted.includes(point.category)),
                       yField: 'value',
                       colorField: 'category',
                       encode: { x: 'period', y: 'value', color: 'category' },
@@ -216,7 +298,7 @@ export function ExpenseCharts({
                           independent: true,
                         },
                       },
-                      legend: { color: { position: 'bottom' } },
+                      legend: false,
                       labels: showValues
                         ? [
                             {
@@ -238,7 +320,12 @@ export function ExpenseCharts({
                           (d: { category: string; row: ExpenseRow }) => ({
                             name: d.category,
                             color: segmentColor(d),
-                            value: `${formatExpenseAmount(d.row.value)} ${d.row.unit}`,
+                            value:
+                              `${formatExpenseAmount(d.row.value)} ${d.row.unit}` +
+                              (lineLabel === '费用率'
+                                ? ' · 占比 ' +
+                                  (d.row.share == null ? '—' : formatPercentage(d.row.share) + '%')
+                                : ''),
                           }),
                         ],
                       },

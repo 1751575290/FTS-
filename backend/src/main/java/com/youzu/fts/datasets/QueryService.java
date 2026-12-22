@@ -146,7 +146,7 @@ public class QueryService {
         var reasons=new ArrayList<String>();String status="READY";
         if(total==0) { status="NO_DATA";reasons.add("当前筛选范围没有已生效数据"); }
         else if(reporting.size()>1) { status="MIXED_CURRENCY";reasons.add("报表币种或单位不同，金额分组显示，不跨组相加"); }
-        boolean amountDataset=!List.of("account_chart","fund_master","investee_financial","tax_observation","tax_case").contains(definition.id());
+        boolean amountDataset=!List.of("account_chart","fund_master","investee_financial","tax_observation","tax_case","expense_staff").contains(definition.id());
         if(missing>0 && amountDataset) { status="PARTIAL_DATA"; reasons.add("部分数据缺少可统计金额，正式指标需要补齐口径"); }
         return new Summary(total,totals,groups,Map.of("status",status,"reasons",reasons,"missingAmounts",amountDataset?missing:0L));
     }

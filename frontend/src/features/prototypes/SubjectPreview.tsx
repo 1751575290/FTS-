@@ -1,3 +1,4 @@
+import { AccountButton } from '../AccountGuide';
 import { useState } from 'react';
 import { Button, Table, Tabs, Tag, Space, Input, Segmented } from 'antd';
 import { TopicChart } from './TopicChart';
@@ -168,6 +169,7 @@ export function SubjectPreview({ module }: { module: string }) {
           {demo ? '退出演示' : '查看演示数据'}
         </Button>
         {demo ? <Tag color="warning">合成样例 · 金额单位为万元</Tag> : <Tag>字段预览 · 暂无正式数据</Tag>}
+        <AccountButton scope={module === 'impairment' ? 'impairment' : 'operating'} />
       </Space>
       <Tabs
         activeKey={topic}

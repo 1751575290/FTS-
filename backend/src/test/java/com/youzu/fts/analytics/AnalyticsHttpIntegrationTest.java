@@ -127,6 +127,35 @@ class AnalyticsHttpIntegrationTest {
         fact("revenue_cost","A","2025-12","CNY","50.00",Map.of("category","收入","projectName","项目乙"));
         fact("revenue_cost","A","2025-12","CNY","90.00",Map.of("category","成本","projectName","项目甲"));
     }
+    @Test void monthlySupplierOrderFollowsSignedAmountWithinEachMonth() throws Exception {
+        for(String month:List.of("2025-01","2025-02")) {
+            for(String name:List.of("A","B","C")) {
+                var amount=name.equals("C")?"0":name.equals(month.endsWith("01")?"A":"B")?"23":"-1";
+                fact("expense","A",month,"CNY",amount,Map.of("accountCode","66","accountName","66\\管理费用\\中介服务费\\咨询","counterpartyName",name));
+            }
+        }
+        for(String order:List.of("asc","desc","none")) {
+            var rows=http.ok("POST","/analytics/expense/workspace",Map.of("view","special","specialty","中介服务费","dimension","counterpartyName","order",order)).path("sections").get(0).path("monthly");
+            StringBuilder actual=new StringBuilder();
+            rows.forEach(row->actual.append(row.path("dimension").asText()));
+            assertThat(actual.toString()).isEqualTo(switch(order){case "asc"->"BCAACB";case "desc"->"ACBBCA";default->"ABCABC";});
+        }
+    }
+    @Test void payrollMatchesAuthorizedCompanyAndMonthOnly() throws Exception {
+        for(String m:List.of("01","02","03")) fact("expense","A","2025-"+m,"CNY","101",Map.of("accountCode","66010101","accountName","66010101\\销售费用\\职工薪酬\\工资"));
+        fact("expense_staff","A","2025-01",null,null,Map.of("headcount","3"));
+        fact("expense_staff","A","2025-02",null,null,Map.of("headcount","0"));
+        fact("expense_staff","B","2025-03",null,null,Map.of("headcount","9"));
+        var staffId=fact("expense_staff","A","2025-04",null,null,Map.of("headcount","5"));
+        var rows=http.ok("POST","/analytics/expense/workspace",Map.of("view","special","specialty","职工薪酬","dimension","companyName","scope",Map.of("periodFrom","2025-01","periodTo","2025-04"))).path("payroll");
+        assertThat(rows.size()).isEqualTo(4);
+        assertThat(rows.get(3).path("staffRowId").asText()).isEqualTo(staffId.toString());
+        assertThat(rows.get(3).path("amount").isNull()).isTrue();
+        assertThat(rows.get(0).path("perPerson").asText()).isEqualTo("33.67");
+        assertThat(rows.get(1).path("headcount").asText()).isEqualTo("0");
+        assertThat(rows.get(1).path("perPerson").isNull()).isTrue();
+        assertThat(rows.get(2).path("headcount").isNull()).isTrue();
+    }
     @Test void expenseHeatmapUsesSignedSharesInDescendingOrder() throws Exception {
         fact("expense","A","2025-02","CNY","30",Map.of("accountLevel1","销售费用"));
         fact("expense","A","2025-02","CNY","80",Map.of("accountLevel1","管理费用"));

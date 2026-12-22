@@ -202,6 +202,48 @@
 .expense-chart-group {
   margin: 12px 0;
 }
+.expense-legend {
+  max-height: 48px;
+  overflow-y: auto;
+  scroll-snap-type: y mandatory;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 10px 16px 4px;
+}
+.expense-legend button {
+  height: 22px;
+  box-sizing: border-box;
+  max-width: min(240px, 100%);
+  scroll-snap-align: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: #454950;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.expense-legend button[aria-pressed='false'] {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+.expense-legend .expense-legend-name {
+  flex-shrink: 1;
+  width: auto;
+  height: auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.expense-legend span {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+}
 .expense-chart-group > div[role='img'] {
   overflow: auto;
   max-height: 640px;
@@ -305,4 +347,168 @@
 }
 .expense-filter-bar label > .ant-select.expense-topic {
   width: 224px;
+}
+
+.expense-tree-caption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: 10px 0 12px;
+  font-size: 12px;
+  color: #586477;
+}
+.expense-tree {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(348px, 32%);
+  gap: 20px;
+  align-items: start;
+}
+.expense-tree-list {
+  max-height: 395px;
+  overflow: auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.expense-tree-strip {
+  display: flex;
+  height: 6px;
+  gap: 1px;
+  margin: 4px 0 10px;
+  overflow: hidden;
+  border-radius: 2px;
+}
+.expense-tree-list > :is(button, div) {
+  box-sizing: border-box;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 10px;
+  align-items: center;
+  text-align: right;
+  padding: 10px 8px;
+  border: 0;
+  border-bottom: 1px solid #eef0f3;
+  font: inherit;
+  color: inherit;
+  background: white;
+}
+.expense-tree-list > div {
+  position: sticky;
+  top: 0;
+  background: #f6f8fa;
+}
+.expense-tree-list button {
+  cursor: pointer;
+}
+.expense-tree-list button:hover {
+  background: #fff4e9;
+}
+.expense-tree-list > :is(button, div) > :first-child {
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.expense-tree-list > :is(button, div) > :nth-child(3) {
+  width: 60px;
+}
+.expense-tree-list i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 7px;
+  border-radius: 2px;
+}
+@media (max-width: 1150px) {
+  .expense-tree {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.expense-account-chart {
+  margin: 12px 0 18px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.expense-account-head,
+.expense-account-head [role='group'] {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.expense-account-head {
+  flex-wrap: wrap;
+  margin: 0 8px 10px;
+}
+.expense-account-head i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  margin-right: 6px;
+  background: #e8872f;
+}
+
+.expense-account-scroll {
+  overflow-x: auto;
+}
+.expense-account-columns {
+  display: flex;
+}
+.expense-account-column {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  border: 0;
+  background: transparent;
+  padding: 0 0 6px;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.expense-account-column:hover,
+.expense-account-column:focus-visible {
+  background: #f6f8fa;
+  outline-offset: -2px;
+}
+.expense-account-track {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 226px;
+  margin: 28px 0;
+}
+.expense-account-track i,
+.expense-account-track b,
+.expense-account-track strong {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  line-height: 24px;
+}
+.expense-account-track i {
+  height: 1px;
+  background: #cbd3de;
+}
+.expense-account-track b {
+  width: 44px;
+  min-height: 1px;
+  left: calc(50% - 22px);
+  background: #e8872f;
+  border-radius: 3px 3px 0 0;
+}
+.expense-account-chart .is-negative {
+  background: #576e89;
+  border-radius: 0 0 3px 3px;
+}
+.expense-account-label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  line-height: 18px;
+  padding: 0 6px;
 }

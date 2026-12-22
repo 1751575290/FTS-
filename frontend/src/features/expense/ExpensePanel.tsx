@@ -1,3 +1,5 @@
+import { BehaviorComparison, pairedSource } from './BehaviorComparison';
+import { monthlyColumnLabel } from './MonthlyAccountBars';
 import { compositionSummary } from './expenseTypes';
 import type { ExpensePanelState } from '../analytics/analyticsTypes';
 import { Alert, Button, Checkbox, DatePicker, Select, Segmented, Spin, Table } from 'antd';
@@ -10,6 +12,7 @@ import { formatPercentage } from '../../components/format';
 import { formatExpenseAmount } from './expenseData';
 import { ExportAction } from '../datasets/ExportAction';
 import { ExpenseCharts } from './ExpenseCharts';
+import { SingleMonthComposition } from './SingleMonthComposition';
 import { categorySlice, expenseGroup, expenseSourceQuery } from './expenseData';
 import type { ExpenseRequest, ExpenseResult, ExpenseRow, ExpenseSection } from './expenseTypes';
 
@@ -34,29 +37,36 @@ export function ExpensePanel({
   onControls: (patch: ExpensePanelState) => void;
   onSource: (query: DataQuery) => void;
 }) {
-  const { period, showValues = false, behavior, monthly = false } = controls;
+  const { period, showValues = !!category, behavior, monthly = false } = controls;
   const isAnalysis = request.view === 'special' || request.view === 'behavior';
-  const comparison = isAnalysis && !monthly ? controls.comparison : undefined;
-  const composition = !!category && !!controls.composition;
+  const paired = request.view === 'behavior' && request.dimension === 'costBehavior' && !monthly && !behavior;
+  const comparison = isAnalysis && !monthly && !paired ? controls.comparison : undefined;
+  const composition = !!category;
+  const bars = controls.compositionBars ?? true;
   const detail = composition && category !== compositionSummary;
-  const title = category ? category + (composition ? '月度构成' : '金额与占比') : initial.title;
   const localRequest = {
     ...request,
-    view: detail ? 'composition' : request.view,
+    view: request.view,
     scope: {
       ...request.scope,
       ...(period ? { periodFrom: period[0], periodTo: period[1] } : {}),
       filters: [
         ...request.scope.filters,
         ...(behavior
-          ? [{ field: 'costBehavior', operator: 'eq', value: behavior === '未分类' ? null : behavior }]
+          ? [
+              {
+                field: 'costBehavior',
+                operator: 'eq' as const,
+                value: behavior === '未分类' ? null : behavior,
+              },
+            ]
           : []),
       ],
     },
   };
   const local = useQuery({
     queryKey: ['analytics', 'expense', 'panel', localRequest],
-    enabled: detail || !!period || !!behavior,
+    enabled: !!period || !!behavior,
     queryFn: ({ signal }) =>
       api<ExpenseResult>('/analytics/expense/workspace', {
         method: 'POST',
@@ -64,24 +74,52 @@ export function ExpensePanel({
         signal,
       }),
   });
-  const base =
-    detail || period || behavior
-      ? local.data?.sections.find((s) => s.id === (detail ? category : initial.id))
-      : initial;
-  const section = base && category && !composition ? categorySlice(base, category) : base;
-  const rates =
-    category && !composition
-      ? (section?.monthly ?? []).map((row) => ({
-          dimension: row.period!,
-          currency: row.currency,
-          sourceUnit: row.unit,
-          value: row.share ?? null,
-        }))
-      : (local.data?.rateSeries ?? rateSeries);
+  const { periodFrom, periodTo } = localRequest.scope;
+  const singleMonth = !!periodFrom && periodFrom === periodTo;
+  const chartLabel = singleMonth ? '构成图' : '柱状图';
+  const split = category === compositionSummary && singleMonth;
+  const title = split
+    ? periodFrom + ' 四项期间费用二级科目构成'
+    : category
+      ? category + '月度构成'
+      : initial.title;
+  const totals = period || behavior ? local.data?.sections.find((s) => s.id === initial.id) : initial;
+  const projectSplit =
+    monthly &&
+    singleMonth &&
+    request.view === 'special' &&
+    request.specialty === '无形资产摊销费' &&
+    initial.dimension === 'expenseAccountLevel3';
+  const projectColumns = monthly && singleMonth && initial.dimension === 'projectName';
+  const stacked = paired || (monthly && !singleMonth && request.view === 'special');
+  const breakdownRequest: ExpenseRequest = {
+    ...request,
+    view: projectSplit ? 'special' : 'composition',
+    ...(projectSplit ? { specialty: '游戏项目摊销', dimension: 'projectName' } : {}),
+    scope: { ...localRequest.scope, versionIds: totals?.query.versionIds },
+  };
+  const breakdown = useQuery({
+    queryKey: ['analytics', 'expense', 'panel', breakdownRequest],
+    enabled: !!totals && (detail || !!split || projectSplit),
+    queryFn: ({ signal }) =>
+      api<ExpenseResult>('/analytics/expense/workspace', {
+        method: 'POST',
+        body: JSON.stringify(breakdownRequest),
+        signal,
+      }),
+  });
+  const base = detail ? breakdown.data?.sections.find((s) => s.id === category) : totals;
+  const combined = detail && bars;
+  const categorySummary = combined && totals && category ? categorySlice(totals, category) : undefined;
+  const section = combined && !singleMonth ? categorySummary : base;
+  const rates = period || behavior ? (local.data?.rateSeries ?? []) : rateSeries;
   const hasMonthly = !isAnalysis || monthly;
   const monthlyTable = hasMonthly && !controls.periodSummary;
   const rateByPeriod = new Map(rates.map((row) => [expenseGroup(row) + row.dimension, row.value]));
   if (local.error) return <ErrorState error={local.error} retry={() => local.refetch()} />;
+  if ((detail || split) && breakdown.error)
+    return <ErrorState error={breakdown.error} retry={() => breakdown.refetch()} />;
+  const detailQuery = section ? (paired ? pairedSource(section) : expenseSourceQuery(section)) : undefined;
   const source = (row?: ExpenseRow, previous?: string) => {
     if (!section || local.isFetching) return;
     if (previous) {
@@ -104,23 +142,12 @@ export function ExpensePanel({
           )}
         </h3>
         <div className="table-toolbar-actions expense-panel-controls">
-          {category && category !== compositionSummary && (
-            <Segmented
-              aria-label="费用构成视图"
-              value={composition ? 'detail' : 'trend'}
-              options={[
-                { label: '金额与占比', value: 'trend' },
-                { label: '二级科目构成', value: 'detail' },
-              ]}
-              onChange={(value) => onControls({ composition: value === 'detail', periodSummary: false })}
-            />
-          )}
           {composition && (
             <Segmented
               aria-label="构成展示方式"
-              options={['热力表', '柱状图']}
-              value={controls.compositionBars ? '柱状图' : '热力表'}
-              onChange={(v) => onControls({ compositionBars: v === '柱状图' })}
+              options={[chartLabel, '热力表']}
+              value={bars ? chartLabel : '热力表'}
+              onChange={(v) => onControls({ compositionBars: v === chartLabel })}
             />
           )}
           {isAnalysis && (
@@ -167,7 +194,7 @@ export function ExpensePanel({
               }))}
             />
           )}
-          {isAnalysis && !monthly && (
+          {isAnalysis && !monthly && !paired && (
             <Select
               aria-label={`${initial.title}对比期间`}
               placeholder="不比较"
@@ -180,44 +207,105 @@ export function ExpensePanel({
               ]}
             />
           )}
-          <Checkbox checked={showValues} onChange={(e) => onControls({ showValues: e.target.checked })}>
-            {composition ? '显示占比' : '显示数字'}
-          </Checkbox>
-          <Button size="small" disabled={!section || local.isFetching} onClick={() => source()}>
+          {!projectColumns && (
+            <Checkbox
+              checked={stacked ? (controls.showValues ?? true) : showValues}
+              onChange={(e) => onControls({ showValues: e.target.checked })}
+            >
+              {composition
+                ? '显示占比'
+                : stacked
+                  ? '显示百分比'
+                  : monthly && monthlyColumnLabel(initial.dimension, singleMonth)
+                    ? '显示金额'
+                    : '显示数字'}
+            </Checkbox>
+          )}
+          <Button
+            size="small"
+            disabled={!section || local.isFetching}
+            onClick={() => detailQuery && onSource(detailQuery)}
+          >
             数据明细
           </Button>
           <ExportAction
             compact
             disabled={!section || local.isFetching}
             options={
-              section ? [{ dataset: 'expense', label: title, query: expenseSourceQuery(section) }] : []
+              detailQuery
+                ? [{ dataset: 'expense', label: paired ? '固定与变动成本' : title, query: detailQuery }]
+                : []
             }
           />
         </div>
       </div>
-      {!section ? (
+      {!section || !base || (split && !breakdown.data) ? (
         <Spin />
       ) : (
         <>
-          {section.truncated && (
+          {(section.truncated || base.truncated) && (
             <Alert type="warning" title="分组已截断，请缩小范围；导出包含筛选状态下全部明细。" />
           )}
-          {!category && !isAnalysis && (period ? local.data?.rateCoverageNotice : trendNotice) && (
+          {!detail && !isAnalysis && (period ? local.data?.rateCoverageNotice : trendNotice) && (
             <div className="small muted">
               月度趋势 · {period ? local.data?.rateCoverageNotice : trendNotice}
             </div>
           )}
-          <ExpenseCharts
-            compositionBars={controls.compositionBars}
-            key={category ? title : monthly ? 'monthly' : 'group'}
-            section={section}
-            kind={composition ? 'composition' : monthly ? 'monthly' : isAnalysis ? 'bar' : 'overview'}
-            lineLabel={category && !composition ? category + '占比' : '费用率'}
-            compare={comparison}
-            showValues={showValues}
-            rateSeries={rates}
-            onSource={source}
-          />
+          {paired ? (
+            <BehaviorComparison
+              section={section}
+              order={request.order}
+              showLabels={controls.showValues ?? true}
+              onSource={onSource}
+            />
+          ) : split ? (
+            <SingleMonthComposition
+              rateByPeriod={rateByPeriod}
+              sections={breakdown.data?.sections ?? []}
+              bars={bars}
+              share={showValues}
+              onSource={onSource}
+            />
+          ) : (
+            <ExpenseCharts
+              compositionBars={bars}
+              singleMonth={singleMonth}
+              percentageLabels={controls.showValues ?? true}
+              categoryTotals={categorySummary?.monthly}
+              onTotal={(row) => onSource(expenseSourceQuery(totals!, row))}
+              key={category ? title : monthly ? 'monthly' : 'group'}
+              section={base}
+              kind={composition ? 'composition' : monthly ? 'monthly' : isAnalysis ? 'bar' : 'overview'}
+              compare={comparison}
+              showValues={showValues}
+              rateSeries={rates}
+              onSource={combined ? (row) => onSource(expenseSourceQuery(base, row)) : source}
+            />
+          )}
+          {projectSplit && (
+            <div>
+              <h4>游戏项目摊销 · {periodFrom} 按项目汇总</h4>
+              {breakdown.error ? (
+                <ErrorState error={breakdown.error} retry={() => breakdown.refetch()} />
+              ) : breakdown.data ? (
+                breakdown.data.sections.map((project) => (
+                  <div key={project.id}>
+                    {project.truncated && <Alert type="warning" title="项目未全部显示，请缩小筛选范围。" />}
+                    <ExpenseCharts
+                      section={project}
+                      kind="monthly"
+                      singleMonth
+                      rateSeries={[]}
+                      showValues
+                      onSource={(row) => onSource(expenseSourceQuery(project, row))}
+                    />
+                  </div>
+                ))
+              ) : (
+                <Spin />
+              )}
+            </div>
+          )}
           {hasMonthly && (
             <Segmented
               size="small"
@@ -230,81 +318,83 @@ export function ExpensePanel({
               onChange={(value) => onControls({ periodSummary: value === 'summary' })}
             />
           )}
-          <Table<ExpenseRow>
-            key={String(monthlyTable)}
-            size="small"
-            sticky={{ offsetScroll: 0 }}
-            rowKey={(row) => JSON.stringify([row.period, row.dimension, row.currency, row.unit])}
-            dataSource={monthlyTable ? section.monthly : section.rows}
-            pagination={{
-              defaultPageSize: monthlyTable ? 12 : 10,
-              showSizeChanger: true,
-              hideOnSinglePage: true,
-            }}
-            scroll={{ x: 1050 }}
-            columns={[
-              ...(monthlyTable ? [{ title: '月份', dataIndex: 'period' }] : []),
-              { title: '分析维度', dataIndex: 'dimension', render: (v) => v ?? '未填写／未分类' },
-              {
-                title: '金额',
-                align: 'right',
-                render: (_, r) =>
-                  r.status === 'READY'
-                    ? formatExpenseAmount(r.value)
-                    : r.status === 'NO_DATA'
-                      ? '本期无记录'
-                      : '数据缺失',
-              },
-              { title: '币种／单位', render: (_, r) => `${r.currency} · ${r.unit}` },
-              {
-                title: '构成占比',
-                align: 'right',
-                render: (_, r) => (r.share != null ? `${formatPercentage(r.share)}%` : '—'),
-              },
-              ...(monthlyTable && !category && !isAnalysis
-                ? [
-                    {
-                      title: '当月费用率',
-                      align: 'right' as const,
-                      render: (_: unknown, r: ExpenseRow) => {
-                        const v = rateByPeriod.get(expenseGroup(r) + r.period);
-                        return v == null ? '—' : formatPercentage(v) + '%';
-                      },
-                    },
-                  ]
-                : []),
-              ...(monthlyTable ? [] : ['previous-year', 'previous-period']).map((mode) => ({
-                title: mode === 'previous-year' ? '同比变动' : '环比变动',
-                align: 'right' as const,
-                render: (_: unknown, r: ExpenseRow) => {
-                  const c = r.comparisons?.[mode];
-                  return c?.status === 'READY'
-                    ? `${formatExpenseAmount(c.change)} / ${c.changeRate != null ? `${formatPercentage(c.changeRate)}%` : '基期为零'}${c.reason ? '（覆盖不齐）' : ''}`
-                    : '缺少可比数据';
+          {!paired && (
+            <Table<ExpenseRow>
+              key={String(monthlyTable)}
+              size="small"
+              sticky={{ offsetScroll: 0 }}
+              rowKey={(row) => JSON.stringify([row.period, row.dimension, row.currency, row.unit])}
+              dataSource={monthlyTable ? section.monthly : section.rows}
+              pagination={{
+                defaultPageSize: monthlyTable ? 12 : 10,
+                showSizeChanger: true,
+                hideOnSinglePage: true,
+              }}
+              scroll={{ x: 1050 }}
+              columns={[
+                ...(monthlyTable ? [{ title: '月份', dataIndex: 'period' }] : []),
+                { title: '分析维度', dataIndex: 'dimension', render: (v) => v ?? '未填写／未分类' },
+                {
+                  title: '金额',
+                  align: 'right',
+                  render: (_, r) =>
+                    r.status === 'READY'
+                      ? formatExpenseAmount(r.value)
+                      : r.status === 'NO_DATA'
+                        ? '本期无记录'
+                        : '数据缺失',
                 },
-              })),
-              {
-                title: '操作',
-                render: (_, r) => (
-                  <>
-                    <Button
-                      type="link"
-                      size="small"
-                      disabled={r.status === 'NO_DATA' || local.isFetching}
-                      onClick={() => source(r)}
-                    >
-                      查看明细
-                    </Button>
-                    {comparison && r.comparisons?.[comparison]?.value != null && (
-                      <Button type="link" size="small" onClick={() => source(r, comparison)}>
-                        查看基期
+                { title: '币种／单位', render: (_, r) => `${r.currency} · ${r.unit}` },
+                {
+                  title: '构成占比',
+                  align: 'right',
+                  render: (_, r) => (r.share != null ? `${formatPercentage(r.share)}%` : '—'),
+                },
+                ...(monthlyTable && !detail && !isAnalysis
+                  ? [
+                      {
+                        title: '当月费用率',
+                        align: 'right' as const,
+                        render: (_: unknown, r: ExpenseRow) => {
+                          const v = rateByPeriod.get(expenseGroup(r) + r.period);
+                          return v == null ? '—' : formatPercentage(v) + '%';
+                        },
+                      },
+                    ]
+                  : []),
+                ...(monthlyTable ? [] : ['previous-year', 'previous-period']).map((mode) => ({
+                  title: mode === 'previous-year' ? '同比变动' : '环比变动',
+                  align: 'right' as const,
+                  render: (_: unknown, r: ExpenseRow) => {
+                    const c = r.comparisons?.[mode];
+                    return c?.status === 'READY'
+                      ? `${formatExpenseAmount(c.change)} / ${c.changeRate != null ? `${formatPercentage(c.changeRate)}%` : '基期为零'}${c.reason ? '（覆盖不齐）' : ''}`
+                      : '缺少可比数据';
+                  },
+                })),
+                {
+                  title: '操作',
+                  render: (_, r) => (
+                    <>
+                      <Button
+                        type="link"
+                        size="small"
+                        disabled={r.status === 'NO_DATA' || local.isFetching}
+                        onClick={() => source(r)}
+                      >
+                        查看明细
                       </Button>
-                    )}
-                  </>
-                ),
-              },
-            ]}
-          />
+                      {comparison && r.comparisons?.[comparison]?.value != null && (
+                        <Button type="link" size="small" onClick={() => source(r, comparison)}>
+                          查看基期
+                        </Button>
+                      )}
+                    </>
+                  ),
+                },
+              ]}
+            />
+          )}
         </>
       )}
     </section>
