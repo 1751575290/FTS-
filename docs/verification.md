@@ -371,3 +371,6 @@ GitHub 开发分支与主干同点，GitLab 开发分支落后 master 一个合�
 ### 事件触发的内群通知
 先复现受限环境目标配置未识别和未设模式时测试服成功后漏发。Python unittest discover 分别运行 test_feishu.py、test_deploy_test.py，各 6 项通过。GitLab 首次通知作业因执行器拉取镜像超时失败，改用 hk-docker 后受保护主干 push 对应作业 543270 成功。独立静态复核未发现阻断问题。已核实本机 FTS-ReleaseWatch 计划任务移除。测试服仅验证脚本模拟流程，未在实际服务器执行部署。
 后续通过历史对话恢复已核实的测试机指纹，校验主机后确认实际部署为独立 fts-test 项目。先复现事件监听模块缺失，test_release_events.py 3 项通过，覆盖版本一致、重试、去重和未就绪。独立复核后在真实测试服初始化现有版本基线，验证 systemd 服务 enabled、running、无重启，健康检查 UP。同版本跳过，服务凭据联调消息获飞书成功回执。未替换业务镜像，真实换版事件待下次发布验证。
+
+### 版本通知摘要和群切换
+新增用例先复现缺少摘要、合并正文过滤、推送范围提取、版本基线与失败重试。独立复核后收紧标题和显式说明的选取范围，补上多提交读取及历史版本去重。Python unittest discover 分别运行 test_feishu.py、test_release_events.py、test_deploy_test.py，10、7、6 项通过。frontend 下 npm run build 成功，校验公开更新文件与构建产物哈希一致，仍有大包提示。三个来源已改用用户指定的新内部测试群。独立服务已记录现有版本基线，核验群名和群号后联调成功，未更换业务容器。

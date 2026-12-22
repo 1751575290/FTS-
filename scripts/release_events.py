@@ -62,16 +62,62 @@ def check(path, probe, send, baseline=False):
     return True
 
 
-def notify(tag):
+def highlights():
+    """Read public release notes from the deployed web bundle, never from a branch tip."""
+    try:
+        result = subprocess.run(
+            [DOCKER, "exec", "fts-test-web-1", "head", "-c", "16384",
+             "/usr/share/nginx/html/fts-updates.json"],
+            capture_output=True, encoding="utf-8", timeout=6,
+        )
+        if result.returncode == 0:
+            rows = json.loads(result.stdout)
+            if isinstance(rows, list) and all(isinstance(row, str) for row in rows):
+                return rows
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return []
+
+
+def description(tag, rows, previous):
+    if tag in previous:
+        return f"• 测试服已切回此前部署的版本 {tag}。"
+    old = {line for version in previous.values() for line in version}
+    return feishu.brief(row for row in rows if row not in old) or "本次未提供新的功能说明。"
+
+
+def send_internal(message):
     config = json.loads((Path(os.environ["CREDENTIALS_DIRECTORY"]) / "agent").read_text())
     os.environ["FTS_FEISHU_TARGET"] = json.dumps(config["target"])
     os.environ["FTS_FEISHU_APP_SECRET"] = config["secret"]
     try:
-        message = (f"【游族财税】测试服已更新 · {tag}\n健康检查通过，请保存工作后刷新页面。"
-                   f"\nhttp://{os.environ['FTS_TEST_ADDRESS']}:81/revenue")
         feishu.send("INTERNAL", message)
     finally:
         del os.environ["FTS_FEISHU_APP_SECRET"]
+
+
+def notify(tag, initial=False):
+    history = STATE.with_name("highlights.json")
+    previous = json.loads(history.read_text(encoding="utf-8")) if history.exists() else {}
+    rows = highlights()
+    if ready() != tag:
+        raise RuntimeError("读取说明期间测试服版本发生变化")
+    if not initial:
+        intro = description(tag, rows, previous)
+        send_internal(f"【游族财税】测试服已更新 · {tag}\n{intro}\n请保存工作后刷新页面。"
+                      f"\nhttp://{os.environ['FTS_TEST_ADDRESS']}:81/revenue")
+    previous.setdefault(tag, rows)
+    tmp = history.with_suffix(".tmp")
+    tmp.write_text(json.dumps(previous, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(history)
+
+
+def baseline():
+    tag = ready()
+    if not tag:
+        return False
+    notify(tag, initial=True)
+    return check(STATE, lambda: tag, notify, baseline=True)
 
 
 def reconcile():
@@ -99,5 +145,5 @@ def listen():
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--baseline"]:
-        sys.exit(0 if check(STATE, ready, notify, baseline=True) else 1)
+        sys.exit(0 if baseline() else 1)
     listen()
