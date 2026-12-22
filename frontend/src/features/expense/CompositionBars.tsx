@@ -154,7 +154,7 @@ export function CompositionBars({
           }
         }}
         option={{
-          grid: { top: 26, bottom: months.length > 14 ? 88 : 42, left: 80, right: line ? 76 : 25 },
+          grid: { top: 28, bottom: months.length > 14 ? 96 : 48, left: 85, right: line ? 76 : 25 },
           tooltip: {
             trigger: 'item',
             confine: true,

@@ -3,6 +3,8 @@ import { init, use, type EChartsCoreOption } from 'echarts/core';
 import { BarChart, LineChart, PieChart, TreemapChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent, LegendComponent, DataZoomComponent } from 'echarts/components';
 import { SVGRenderer } from 'echarts/renderers';
+import { financialChartTheme } from '../styles/chartTheme';
+
 use([
   BarChart,
   LineChart,
@@ -34,7 +36,7 @@ export function FinancialChart({
   useLayoutEffect(() => {
     const el = container.current!;
     if (!el.clientWidth) return;
-    const chart = init(el, undefined, { renderer: 'svg' });
+    const chart = init(el, financialChartTheme, { renderer: 'svg' });
     chart.setOption({ animation: false, ...option });
     chart.on('click', (p) => {
       if (p.componentType === 'series') click.current(p.seriesIndex ?? 0, p.dataIndex, p.data);

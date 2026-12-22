@@ -2,6 +2,13 @@
 
 本文件只记录软件行为、合成测试与交付边界。私人工作簿的记录数量、公司或产品清单、金额、比例、期间覆盖情况及详细核对结果保留在已忽略的本地目录，不作为公开发布材料。
 
+## 2026-12-22 工作台字号与布局
+
+- 在本机预览中用 Playwright 检查 13 个业务、专题和设置页面，窗口尺寸覆盖 1280×800、1366×768、1440×900、1536×864 和 1664×958。未发现整页横向溢出。另检查了登录页、展开的系统设置菜单及导入导出弹窗。
+- 浏览器实测一级菜单为 15px、字重 600，表格标题行和正文为 14px，辅助说明及图表刻度为 13px。较窄窗口下费用指标分两行显示，每行三张卡。
+- 在费用明细纵向滚动后，固定表头上沿与顶部栏下沿均在 50px 处。长列名可换行，横向滚动前后检查表头和首行各列的起点与宽度，均一致。
+- 前端分两批运行导航、图表、财务模块、税务、导入和数据管理等 13 个测试文件，合计 95 项通过。TypeScript、Prettier 和 Vite 生产构建通过。仍有图表分包大小及 Ant Design 表格展开图标接口弃用提示。
+
 ## 2026-12-21 合并回归 · 收入分析、导入与版本恢复
 
 本轮合并 `784621c` 的三次更新与基于 `25113bb` 的九项 P1 修复。24 个文件双方都有改动，9 个文件中的 17 处文本冲突已逐项合并。使用合成数据、独立 PostgreSQL 回归库与流程库完成下列验证。
@@ -341,3 +348,4 @@
 
 ### 2026-12-22 常用科目对照与投资利润分项
 在 frontend 执行 node node_modules/vitest/vitest.mjs run InvestmentChart.test RevenueMetricCards.test ExpenseWorkspace.test MasterPage.test PrototypePage.test --maxWorkers=2，5 个文件 24 项通过。初测缺少对照组件，后修正同名标签的断言。独立评审发现合计缺失会遮蔽已披露分项，新增测试确认失败并修复，单跑 InvestmentChart.test 三项通过。npm run build 成功，有大包提示。无头 Chrome 合成数据验证四个资产标签、损益图例、对照抽屉。原表仅做本地只读核对，存在未匹配和多科目记录。常用编码仅作展示参考，未按公司发布主数据，未改动原分组和财务计算。
+合入主干 0bc125c 后保留顶部图例与统一字体。frontend 执行 node node_modules/vitest/vitest.mjs run InvestmentChart.test RevenueMetricCards.test src/features/expense/ MasterPage.test PrototypePage.test --maxWorkers=2，8 文件 34 项通过。npm run build 通过，仍有大包提示。Chrome 再次验证投资图轴标签与科目对照抽屉。

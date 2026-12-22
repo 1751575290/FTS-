@@ -1,3 +1,4 @@
+import { plotTheme } from '../../styles/chartTheme';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Pagination, theme } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
@@ -146,7 +147,6 @@ function Combined({
             : monthlyLayout
               ? labelFor(key)
               : wrapCategory(labelFor(key)),
-        labelFontSize: 12,
         labelAutoEllipsis: false,
         labelAutoHide: false,
         labelAutoRotate: false,
@@ -266,7 +266,7 @@ function Combined({
           aria-label={`${label}，左轴金额、右轴毛利率；精确数值和键盘下钻请使用等价表格`}
           style={{ height, minWidth }}
         >
-          {visible && <DualAxes {...config} />}
+          {visible && <DualAxes theme={plotTheme} {...config} />}
         </div>
       </div>
       {paged && (

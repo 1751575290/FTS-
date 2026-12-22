@@ -1,3 +1,4 @@
+import { plotTheme } from '../../styles/chartTheme';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Alert, Pagination } from 'antd';
 import { Bar, Column, DualAxes } from '@ant-design/plots';
@@ -274,6 +275,7 @@ export function ExpenseCharts({
             <div role="img" aria-label={`${section.title}图表，明细表提供精确数值与键盘下钻`}>
               {kind === 'overview' ? (
                 <DualAxes
+                  theme={plotTheme}
                   xField="period"
                   height={350}
                   animate={false}
@@ -358,6 +360,7 @@ export function ExpenseCharts({
                 />
               ) : kind === 'monthly' ? (
                 <Column
+                  theme={plotTheme}
                   data={points}
                   xField="period"
                   yField="value"
@@ -397,6 +400,7 @@ export function ExpenseCharts({
                 />
               ) : (
                 <Bar
+                  theme={plotTheme}
                   data={bars}
                   xField="category"
                   yField="value"

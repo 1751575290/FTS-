@@ -10,7 +10,7 @@
   overflow: visible;
 }
 .revenue-analysis-workspace .analysis-filter-strip .filter-field {
-  font-size: 12px;
+  font-size: var(--font-body);
   flex: 1 1 170px;
 }
 .revenue-analysis-workspace .analysis-filter-strip .company-scope-field {
@@ -26,7 +26,7 @@
   min-width: 0;
 }
 .revenue-analysis-workspace .analysis-filter-strip .ant-picker-input input {
-  font-size: 13px;
+  font-size: var(--font-body);
 }
 .revenue-analysis-workspace .analysis-filter-strip .filter-strip-actions {
   margin-inline-start: auto;
@@ -40,7 +40,7 @@
 .revenue-scope {
   margin-inline-start: auto;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-caption);
 }
 .revenue-scope strong {
   margin-left: 6px;
@@ -49,7 +49,7 @@
 }
 
 .revenue-analysis-workspace .analysis-filter-strip .applied-bar .ant-tag {
-  font-size: 11px;
+  font-size: var(--font-caption);
 }
 .revenue-analysis-workspace .analysis-filter-strip .applied-bar {
   padding-block: 5px;
@@ -69,7 +69,7 @@ body:has(.revenue-analysis-workspace) {
   }
 }
 .revenue-coverage.ant-btn {
-  font-size: 12px;
+  font-size: var(--font-caption);
   color: #875115;
   background: #fff6e5;
   border: 1px solid #ffdfb5;
@@ -83,7 +83,7 @@ body:has(.revenue-analysis-workspace) {
   max-width: min(490px, 80vw);
   max-height: 300px;
   overflow: auto;
-  font-size: 12px;
+  font-size: var(--font-caption);
   line-height: 1.8;
 }
 .revenue-coverage-detail p {
@@ -120,8 +120,8 @@ body:has(.revenue-analysis-workspace) {
 }
 .revenue-analysis-workspace .revenue-metric-select .metric-label {
   width: 100%;
-  font-size: 13px;
-  font-weight: 550;
+  font-size: 15px;
+  font-weight: 600;
   line-height: 20px;
   display: flex;
   color: #343434;
@@ -134,7 +134,7 @@ body:has(.revenue-analysis-workspace) {
 .revenue-metric-select .revenue-card-period {
   margin-inline-start: auto;
   color: #667085;
-  font-size: 12px;
+  font-size: var(--font-caption);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -172,7 +172,7 @@ body:has(.revenue-analysis-workspace) {
 }
 .revenue-analysis-workspace .revenue-metric-unit {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-caption);
   letter-spacing: 0;
 }
 .revenue-analysis-workspace [data-metric='grossMargin'] .revenue-metric-unit {
@@ -182,9 +182,9 @@ body:has(.revenue-analysis-workspace) {
   font-weight: 500;
 }
 .revenue-analysis-workspace .revenue-card-comparison {
-  font-size: 12px;
-  color: #666;
-  line-height: 18px;
+  font-size: var(--font-caption);
+  color: var(--muted);
+  line-height: 20px;
   gap: 4px;
   font-variant-numeric: tabular-nums;
 }
@@ -202,7 +202,7 @@ body:has(.revenue-analysis-workspace) {
   border-color: #f1f1f1;
 }
 .revenue-card-footer .ant-btn-link {
-  font-size: 12px;
+  font-size: var(--font-caption);
   padding: 0;
   gap: 3px;
 }
@@ -211,11 +211,11 @@ body:has(.revenue-analysis-workspace) {
   flex-wrap: wrap;
 }
 .revenue-analysis-workspace .table-title {
-  font-size: 15px;
+  font-size: 16px;
 }
 .revenue-analysis-workspace .table-title .small {
   font-weight: 400;
-  font-size: 12px;
+  font-size: var(--font-caption);
 }
 .revenue-analysis-workspace .data-panel .ant-tag {
   margin: 0;
@@ -237,7 +237,7 @@ body:has(.revenue-analysis-workspace) {
 }
 .revenue-analysis-workspace .revenue-combined-chart h3,
 .revenue-projects h3 {
-  font-size: 14px;
+  font-size: 16px;
   margin: 0 0 10px;
   font-weight: 600;
   line-height: 20px;
@@ -255,7 +255,7 @@ body:has(.revenue-analysis-workspace) {
 }
 .revenue-projects h3 span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-caption);
   font-weight: 400;
 }
 .contribution-head,
@@ -266,12 +266,12 @@ body:has(.revenue-analysis-workspace) {
   gap: 5px;
   align-items: center;
   width: 100%;
-  font-size: 12px;
+  font-size: var(--font-caption);
   padding: 0;
 }
 .contribution-head {
   color: #68696b;
-  font-size: 12px;
+  font-size: var(--font-caption);
   background: #f7f8f9;
   padding: 6px 5px;
 }
@@ -290,7 +290,7 @@ body:has(.revenue-analysis-workspace) {
 .contribution-values {
   line-height: 20px;
   font-weight: 500;
-  font-size: 13px;
+  font-size: var(--font-body);
   white-space: normal;
   overflow-wrap: anywhere;
   height: auto;
@@ -301,7 +301,7 @@ body:has(.revenue-analysis-workspace) {
   color: var(--accent-text);
 }
 .contribution-name {
-  font-weight: 550;
+  font-weight: 600;
 }
 .contribution-track,
 .contribution-note {
@@ -309,7 +309,7 @@ body:has(.revenue-analysis-workspace) {
   align-items: center;
   gap: 10px;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: var(--font-caption);
   color: var(--muted);
 }
 .contribution-track .ant-progress {
@@ -371,7 +371,7 @@ body:has(.revenue-analysis-workspace) {
 .contribution-values .ant-btn {
   height: auto;
   padding: 0;
-  font-size: 13px;
+  font-size: var(--font-body);
   white-space: normal;
   justify-content: end;
   line-height: 20px;
@@ -398,7 +398,7 @@ body:has(.revenue-analysis-workspace) {
   max-width: 620px;
 }
 .coverage-calendar span {
-  font-size: 11px;
+  font-size: var(--font-caption);
   min-width: 26px;
   text-align: center;
   flex: 1;

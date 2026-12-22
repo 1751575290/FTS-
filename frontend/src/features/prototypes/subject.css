@@ -7,7 +7,8 @@
   border-bottom: 1px solid var(--line);
 }
 .subject-chart h3 {
-  font-size: 15px;
+  font-size: 16px;
+  font-weight: 600;
   margin: 0 0 8px;
 }
 .subject-chart aside {
@@ -15,7 +16,7 @@
   padding: 20px;
   border-radius: 6px;
   line-height: 1.8;
-  font-size: 13px;
+  font-size: var(--font-body);
 }
 .subject-chart aside strong {
   border-left: 3px solid #fa7817;
