@@ -30,6 +30,12 @@ def send_app(prefix, text):
     secret = os.getenv("FTS_FEISHU_APP_SECRET")
     chat_id = os.getenv(prefix + "CHAT_ID", "")
     name = os.getenv(prefix + "CHAT_NAME")
+    if prefix == "FTS_FEISHU_INTERNAL_" and os.getenv("FTS_FEISHU_TARGET"):
+        try:
+            target = json.loads(os.environ["FTS_FEISHU_TARGET"])
+            app_id, chat_id, name = target["app_id"], target["chat_id"], target["name"]
+        except (ValueError, KeyError, TypeError):
+            raise RuntimeError("内群配置无效") from None
     if not app_id or not secret or not name or not re.fullmatch(r"oc_[a-zA-Z0-9_-]+", chat_id):
         raise RuntimeError(f"缺少飞书应用配置或 {prefix}CHAT_ID / CHAT_NAME")
     auth = request("/open-apis/auth/v3/tenant_access_token/internal",

@@ -9,6 +9,16 @@ import feishu
 
 
 class FeishuRouting(unittest.TestCase):
+    @patch.dict(os.environ, {"FTS_FEISHU_TARGET":'{"app_id":"synthetic","name":"合成内群","chat_id":"oc_test"}',
+                             "FTS_FEISHU_APP_SECRET":"fixture"}, clear=True)
+    @patch("feishu.request")
+    def test_scoped_target(self, request):
+        request.side_effect = [{"tenant_access_token":"fixture"}, {"data":{"name":"合成内群"}}, {"code":0}]
+        feishu.main_update("GitLab", "https://example.org/commit/abc")
+        self.assertEqual(request.call_args.args[1]["receive_id"], "oc_test")
+        with self.assertRaises(RuntimeError):
+            feishu.send("EXTERNAL", "更新")
+
     @patch.dict(os.environ, {"FTS_FEISHU_APP_ID":"synthetic", "FTS_FEISHU_APP_SECRET":"fixture",
                              "FTS_FEISHU_INTERNAL_CHAT_ID":"oc_test", "FTS_FEISHU_INTERNAL_CHAT_NAME":"合成内群"},clear=True)
     @patch("feishu.request")
