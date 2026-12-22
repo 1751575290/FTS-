@@ -69,12 +69,18 @@ Infrastructure files passed independent review, including startup failure probes
 
 ## 测试服站内信与飞书
 
-GitHub 主干通过 Actions 独立发送。GitLab master 和测试服当前采用 Windows 登录用户计划任务 FTS-ReleaseWatch，每两分钟执行一次。只发对内群。任务运行目录在当前用户的 LocalAppData 下的 FTS-ReleaseWatch，包含独立复制的 watch_updates.py、feishu.py、启动脚本和 watch-state.json。密钥用当前用户的 Windows DPAPI 加密，禁止提交运行目录。升级脚本时同步更新运行副本。移动 Python 或 PowerShell 后需更新任务路径。
+三个来源只通知内群。GitHub 默认分支的 push 由 Actions 处理。GitLab 受保护默认分支的 push 由 notify_internal 处理，分支流水线和标签不发送。任务使用 hk-docker 执行器和 fts-notifications-main 环境，action 为 access，不会部署业务。请查看该作业本身的结果，其他测试作业可能仍在排队。不要同时运行旧版 watch_updates.py 或 Windows 计划任务 FTS-ReleaseWatch。
 
-用 Get-ScheduledTaskInfo -TaskName FTS-ReleaseWatch 查看结果。返回 2 表示尚未完成本机密钥配置。用 watch-state.json 核对每个来源的 status 和 checked 时间。首次仅记录基线，GitLab 比较 master 提交号，测试服要求健康检查通过且连续两次观察到相同的新工作台 HTML。页面修改时间变化不会触发通知。外部发布工具如仅替换后端且未更新页面，轮询无法感知。使用仓库 Compose 构建时请为每次发布指定唯一 FTS_IMAGE_TAG，前端镜像将其写入页面注释。
+GitLab 在通知环境设置两个受保护变量。FTS_FEISHU_TARGET 是包含 app_id、chat_id、name 的 JSON 对象，FTS_FEISHU_APP_SECRET 采用掩码和隐藏，关闭变量展开。不要将密钥写入仓库、构建参数或镜像。发信前机器人会核验群名。
 
-电脑离线、退出登录或断开内网时暂停，恢复后仅比较最新状态。两次检查之间的中间版本可能跳过。发送失败会重试，网络超时或状态写入失败可能重复。不要同时启用同一来源的直发和轮询。
+### 现用测试服
 
-如后续改用直发，先停用对应轮询。GitLab 需有可用执行器和主干任务，测试服需使用包含站内信迁移的版本。在对应环境配置 FTS_NOTIFY_MODE=direct 和 FTS_FEISHU_APP_ID、FTS_FEISHU_APP_SECRET、FTS_FEISHU_INTERNAL_CHAT_NAME、FTS_FEISHU_INTERNAL_CHAT_ID。使用受保护变量，勿写入源码。应用需要查询群信息和发消息权限，群名不符时停止。
+现网测试项目 fts-test 使用独立的 fts-test-notice.service。它只订阅 Docker 中该项目的容器启动事件。web、api、worker 启动后，核对 fts-test-web 和 fts-test-backend 的三个运行标签一致、web 绑定指定 IP 的 81 端口且 /health 返回 UP。新版本才发内群。启动服务时补查一次，平时阻塞等待 Docker 事件。不要修改版本内容后复用旧标签。同版本重启不会提醒，切回上一个版本会提醒。分批更换时必须让三个服务使用相同的新标签。只替换静态文件不会触发通知。
 
-在已配置 81 端口的测试环境运行 python3 scripts/deploy_test.py --version 版本号 --notes 更新说明文件。脚本需要 Python 3.10+ 和支持 --wait 的 Docker Compose v2。串行发布，检查健康状态及镜像标签后发布全站站内信。直发模式只对内群发送，并记录成功时间，同版本再次执行只重试未确认的内部通知。
+管理员维护 /opt/fts-test-notice 中的 release_events.py 和 feishu.py，使用 deploy/fts-test-notice.service。/etc/fts-test-notice/site 定义 FTS_TEST_ADDRESS，LoadCredential 从同目录的 agent 读取仅管理员可读的 JSON，其中 target 是内群目标对象，secret 是应用密钥。不要上传该文件。初次安装前先带地址变量执行 python3 -I release_events.py --baseline，仅初始化 /var/lib/fts-test-notice/last。更新通知代码时只重启通知服务，勿重新初始化基线。
+
+用 systemctl status fts-test-notice 和 journalctl -u fts-test-notice 排查。事件到达后有界重试，耗尽后检查服务和凭据再重启通知服务补发。飞书已接收但回执或状态写入失败可能重复。该监听器仅发送飞书消息，不负责数据库迁移或写入站内信。
+
+### 仓库默认 Compose 发布脚本
+
+另一种部署布局使用 fts-web 和 fts-backend 镜像，不能与上述独立栈混用。该布局可在已配置 81 端口的项目目录中执行 python3 scripts/deploy_test.py --version 唯一版本号 --notes 更新说明文件。需要 Python 3.10+、支持 --wait 的 Docker Compose v2、包含 V007 和 V008 的应用，以及在发布进程单独注入的飞书配置。健康检查和运行镜像标签校验通过后写入全站站内信，随后通知内群。无需 FTS_NOTIFY_MODE。不要在同一套环境同时启用两条发送路径。
