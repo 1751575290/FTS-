@@ -15,6 +15,7 @@ const openGuide = () => userEvent.click(screen.getByText('取数说明、字段�
 
 const user = { ...testUser, roles: ['VIEWER'], modules: ['tax'] };
 const server = setupServer(
+  http.get('*/api/announcements', () => HttpResponse.json({ items: [], unread: 0, total: 0 })),
   http.get('*/api/auth/me', () => HttpResponse.json(user)),
   http.get('*/api/auth/csrf', () => HttpResponse.json({ token: 'test', headerName: 'X-CSRF-TOKEN' })),
   http.post('*/api/tax/tax_observation/query', () =>

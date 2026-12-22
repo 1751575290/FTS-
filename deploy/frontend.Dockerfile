@@ -5,6 +5,9 @@ COPY frontend/package.json frontend/pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY frontend/ ./
 RUN pnpm build
+ARG FTS_RELEASE=local
+RUN echo "$FTS_RELEASE" | grep -Eq '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$' && \
+    printf '\n<!--fts-release:%s-->\n' "$FTS_RELEASE" >> dist/index.html
 
 FROM nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf

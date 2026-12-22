@@ -1,3 +1,4 @@
+import { ReleaseInbox } from './ReleaseInbox';
 import { Avatar, Breadcrumb, Button, Dropdown, Menu, Tag, Tooltip } from 'antd';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import {
@@ -263,6 +264,7 @@ function WorkspaceShell() {
             />
           </nav>
           <div className="topbar-user">
+            <ReleaseInbox key={user.id} userId={user.id} />
             <Tooltip title="导入导出记录">
               <Button
                 type="text"

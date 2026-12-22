@@ -27,6 +27,7 @@ export interface ExpenseSection {
   query: DataQuery;
   rows: ExpenseRow[];
   monthly: ExpenseRow[];
+  pairedMonthly?: (ExpenseRow & { costBehavior: string })[];
   totals: ExpenseRow[];
   truncated: boolean;
   comparisonQueries: Record<string, DataQuery>;

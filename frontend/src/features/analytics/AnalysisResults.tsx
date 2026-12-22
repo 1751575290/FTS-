@@ -41,6 +41,7 @@ export function AnalysisResults({
   exportOptions = [],
   activeMetric = 'all',
   onMetricSelect,
+  sortControls,
   projectPanel,
   secondary = false,
   sourceQuery,
@@ -61,6 +62,7 @@ export function AnalysisResults({
   exportOptions?: ExportOption[];
   activeMetric?: string;
   onMetricSelect?: (metric: string) => void;
+  sortControls?: ReactNode;
   projectPanel?: ReactNode;
   secondary?: boolean;
   sourceQuery?: (row: AnalysisRecord) => DataQuery | undefined;
@@ -223,6 +225,7 @@ export function AnalysisResults({
               ))}
             </Space.Compact>
           )}
+          {sortControls}
           <>
             <Select
               className="panel-select"

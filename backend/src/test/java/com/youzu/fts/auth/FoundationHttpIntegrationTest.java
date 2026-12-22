@@ -318,6 +318,36 @@ class FoundationHttpIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT password_hash FROM fts_user WHERE id=?",String.class,target)).isEqualTo(originalHash);
     }
 
+    @Test void announcementDeliveryRetriesOnlyUnconfirmedGroups() {
+        jdbc.execute("TRUNCATE fts_announcement CASCADE");
+        String sql="select fts_pending_notifications('retry-v1','internal','public')::text";
+        assertThat(jdbc.queryForObject(sql,String.class)).contains("INTERNAL","EXTERNAL");
+        jdbc.update("update fts_announcement set internal_sent_at=now() where version='retry-v1'");
+        assertThat(jdbc.queryForObject(sql,String.class)).contains("EXTERNAL","public").doesNotContain("INTERNAL","internal");
+        jdbc.update("update fts_announcement set external_sent_at=now() where version='retry-v1'");
+        assertThat(jdbc.queryForObject(sql,String.class)).isEqualTo("{}");
+    }
+
+    @Test void releaseInboxIsGlobalIdempotentAndReadPerUser() throws Exception {
+        var path="/announcements";
+        assertThat(new Browser().get(path).statusCode()).isEqualTo(401);
+        jdbc.execute("TRUNCATE fts_announcement CASCADE");
+        for(int i=0;i<2;i++)jdbc.queryForObject("select fts_publish_update(?,?)",Boolean.class,"test-v1","支持项目分析");
+        Browser a=new Browser(),b=new Browser();
+        a.login("viewer-a");b.login("viewer-b");
+        var inbox=mapper.readTree(a.get(path).body());
+        assertThat(inbox.path("unread").asInt()).isEqualTo(1);
+        assertThat(inbox.at("/items/0/body").asText()).isEqualTo("支持项目分析");
+        var mark=path+"/"+inbox.at("/items/0/id").asText()+"/read";
+        assertThat(a.raw("POST",mark,null,false).statusCode()).isEqualTo(403);
+        for(int i=0;i<2;i++)assertThat(a.send("POST",mark,null).statusCode()).isEqualTo(204);
+        assertThat(mapper.readTree(a.get(path).body()).path("unread").asInt()).isZero();
+        assertThat(mapper.readTree(b.get(path).body()).path("unread").asInt()).isEqualTo(1);
+        jdbc.queryForObject("select fts_publish_update(?,?)",Boolean.class,"test-v2","新增排序");
+        assertThat(mapper.readTree(a.get(path).body()).at("/items/0/version").asText()).isEqualTo("test-v2");
+        assertThat(mapper.readTree(a.get(path).body()).path("unread").asInt()).isEqualTo(1);
+    }
+
     private class Browser {
         final HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).connectTimeout(Duration.ofSeconds(5)).build();
         String csrf;

@@ -22,6 +22,7 @@ const modules = [
 ];
 const reviewer = { ...testUser, roles: ['REVIEWER'], modules: [...modules, 'releases'] };
 const server = setupServer(
+  http.get('*/api/announcements', () => HttpResponse.json({ items: [], unread: 0, total: 0 })),
   http.get('*/api/auth/me', () => HttpResponse.json(reviewer)),
   http.get('*/api/auth/csrf', () => HttpResponse.json({ token: 'test', headerName: 'X-CSRF-TOKEN' })),
   http.get('*/api/datasets', () => HttpResponse.json([])),

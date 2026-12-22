@@ -16,6 +16,7 @@ vi.mock('@ant-design/plots', async () => {
 
 const user = { ...testUser, roles: ['VIEWER'], modules: ['tax'] };
 const server = setupServer(
+  http.get('*/api/announcements', () => HttpResponse.json({ items: [], unread: 0, total: 0 })),
   http.get('*/api/auth/me', () => HttpResponse.json(user)),
   http.get('*/api/auth/csrf', () => HttpResponse.json({ token: 'test', headerName: 'X-CSRF-TOKEN' })),
   http.post('*/api/datasets/tax_observation/query', () => HttpResponse.json({ items: [] })),

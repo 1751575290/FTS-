@@ -40,6 +40,7 @@ const server = setupServer(
         value: null,
         status: 'PENDING',
         reasons: ['缺少收入'],
+        comparisons: { 'previous-period': { status: 'READY', change: '2.25' } },
         unit: '%',
       },
       rateSeries:
@@ -123,6 +124,7 @@ it('returns to the overview when the selected expense card is clicked again', as
     />,
   );
   const card = await screen.findByRole('button', { name: '查看管理费用构成' });
+  expect(screen.getByText('2.25 个百分点')).toBeVisible();
   await userEvent.click(card);
   expect(card).toHaveAttribute('aria-pressed', 'true');
   await userEvent.click(card);
@@ -352,6 +354,7 @@ it('lets salary analysis group departments by level, retaining the level through
   const props = { navigation: null, onStateChange: vi.fn(), onDrilldown, onExitSnapshot: vi.fn() };
   const first = renderApp(<ExpenseWorkspace {...props} />);
   await chooseTopic('成本费用专项', '职工薪酬', '按月明细构成');
+  expect(await screen.findByText('职工薪酬 · 期间费用')).toBeVisible();
   await userEvent.click(await screen.findByLabelText('费用聚合维度'));
   await userEvent.click(await screen.findByText('部门', { selector: '.ant-select-item-option-content' }));
   await userEvent.click(await screen.findByLabelText('部门层级'));
@@ -372,26 +375,25 @@ it('restores panel controls after drilldown and clears local filters on reset', 
   await chooseTopic('固定与变动', '成本性态分布');
   await waitFor(() => {
     expect(requests).toContainEqual(expect.objectContaining({ view: 'behavior', dimension: 'costBehavior' }));
-    for (const value of ['固定成本', '变动成本']) {
-      expect(requests).toContainEqual(
-        expect.objectContaining({
-          view: 'special',
-          specialty: '全部专项',
-          dimension: 'expenseAccountLevel2',
-          scope: expect.objectContaining({
-            versionIds: ['expense-v1'],
-            filters: expect.arrayContaining([{ field: 'costBehavior', operator: 'eq', value }]),
-          }),
-        }),
-      );
-    }
+    expect(
+      requests.some((q) => q.view === 'special' && q.scope.filters.some((f) => f.field === 'costBehavior')),
+    ).toBe(false);
   });
+  expect(screen.getByRole('combobox', { name: '费用金额排序' }).closest('.table-toolbar')).toBeTruthy();
   expect(screen.getByRole('checkbox', { name: '显示百分比' })).toBeChecked();
+  expect(requests.at(-1)?.scope.filters).toContainEqual({
+    field: 'costBehavior',
+    operator: 'in',
+    value: ['固定成本', '变动成本'],
+  });
   await userEvent.click(await screen.findByText('月度构成'));
+  await screen.findByText('全部性态 · 期间费用');
+  expect(requests.at(-1)?.scope.filters).toEqual([]);
   expect(screen.queryByLabelText('费用图表对比期间')).toBeNull();
   await userEvent.click(screen.getByText('分组对比'));
   await userEvent.click(await screen.findByLabelText('费用图表成本性态'));
   await userEvent.click(await screen.findByText('混合成本'));
+  await screen.findByText('混合成本 · 期间费用');
   await userEvent.click(screen.getByLabelText('费用图表对比期间'));
   await userEvent.click(await screen.findByText('上年同期'));
   await userEvent.click(screen.getByRole('checkbox', { name: '显示数字' }));

@@ -66,3 +66,15 @@ Record the deployed Git SHA and immutable image tags/digests. Take a backup befo
 ## Verification status
 
 Infrastructure files passed independent review, including startup failure probes and Nginx header inheritance checks. Docker is absent from the current development machine, so container build/start claims require later execution on a Docker-capable target. Native Java/PostgreSQL tests provide application evidence separately in `docs/verification.md`. GitLab and SSH destination details have not yet been supplied.
+
+## 测试服站内信与飞书
+
+GitHub 主干通过 Actions 独立发送。GitLab master 和测试服当前采用 Windows 登录用户计划任务 FTS-ReleaseWatch，每两分钟执行一次。只发对内群。任务运行目录在当前用户的 LocalAppData 下的 FTS-ReleaseWatch，包含独立复制的 watch_updates.py、feishu.py、启动脚本和 watch-state.json。密钥用当前用户的 Windows DPAPI 加密，禁止提交运行目录。升级脚本时同步更新运行副本。移动 Python 或 PowerShell 后需更新任务路径。
+
+用 Get-ScheduledTaskInfo -TaskName FTS-ReleaseWatch 查看结果。返回 2 表示尚未完成本机密钥配置。用 watch-state.json 核对每个来源的 status 和 checked 时间。首次仅记录基线，GitLab 比较 master 提交号，测试服要求健康检查通过且连续两次观察到相同的新工作台 HTML。页面修改时间变化不会触发通知。外部发布工具如仅替换后端且未更新页面，轮询无法感知。使用仓库 Compose 构建时请为每次发布指定唯一 FTS_IMAGE_TAG，前端镜像将其写入页面注释。
+
+电脑离线、退出登录或断开内网时暂停，恢复后仅比较最新状态。两次检查之间的中间版本可能跳过。发送失败会重试，网络超时或状态写入失败可能重复。不要同时启用同一来源的直发和轮询。
+
+如后续改用直发，先停用对应轮询。GitLab 需有可用执行器和主干任务，测试服需使用包含站内信迁移的版本。在对应环境配置 FTS_NOTIFY_MODE=direct 和 FTS_FEISHU_APP_ID、FTS_FEISHU_APP_SECRET、FTS_FEISHU_INTERNAL_CHAT_NAME、FTS_FEISHU_INTERNAL_CHAT_ID。使用受保护变量，勿写入源码。应用需要查询群信息和发消息权限，群名不符时停止。
+
+在已配置 81 端口的测试环境运行 python3 scripts/deploy_test.py --version 版本号 --notes 更新说明文件。脚本需要 Python 3.10+ 和支持 --wait 的 Docker Compose v2。串行发布，检查健康状态及镜像标签后发布全站站内信。直发模式只对内群发送，并记录成功时间，同版本再次执行只重试未确认的内部通知。

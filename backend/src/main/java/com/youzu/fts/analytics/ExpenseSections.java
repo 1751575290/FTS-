@@ -40,6 +40,10 @@ final class ExpenseSections {
         return sorter;
     }
     static List<Map<String,Object>> monthly(List<AggregateReader.MonthlyGroup> groups,String order) {
+        return monthly(groups,order,Map.of());
+    }
+    static List<Map<String,Object>> monthly(List<AggregateReader.MonthlyGroup> groups,String order,
+                                           Map<AggregateReader.MonthlyGroup,String> behaviors) {
         record Key(String period,String currency,String unit) {}
         var totals=new HashMap<Key,BigDecimal>();var invalid=new HashSet<Key>();var negative=new HashSet<Key>();
         for(var entry:groups) {
@@ -50,6 +54,7 @@ final class ExpenseSections {
         var result=new ArrayList<Map<String,Object>>();
         for(var entry:groups) {
             var g=entry.group();var k=new Key(entry.period(),g.currency(),g.unit());var item=row(g);item.put("period",entry.period());
+            if (!behaviors.isEmpty()) item.put("costBehavior",behaviors.get(entry));
             var share=invalid.contains(k)?null:FinancialMath.percent(g.value(),totals.get(k));
             item.put("share",MetricResult.decimal(share));item.put("shareStatus",share==null?"UNDEFINED":negative.contains(k)?"SIGNED":"READY");result.add(item);
         }

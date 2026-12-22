@@ -99,16 +99,41 @@ function open(onDrilldown = () => {}) {
     />,
   );
 }
+it('sorts combined groups by each metric without changing the chart selection', async () => {
+  open();
+  await userEvent.click(await screen.findByRole('button', { name: '按毛利查看图表' }));
+  await userEvent.click(screen.getByRole('button', { name: '按毛利查看图表' }));
+  for (const [key, label] of [
+    ['cost', '营业成本'],
+    ['grossProfit', '毛利'],
+    ['grossMargin', '毛利率'],
+    ['revenue', '营业收入'],
+  ]) {
+    await userEvent.click(screen.getByRole('combobox', { name: '排序依据' }));
+    await userEvent.click(screen.getByText(label, { selector: '.ant-select-item-option-content' }));
+    await waitFor(() =>
+      expect(
+        JSON.parse(sessionStorage.getItem('fts:analysis:user-test:revenue:draft')!).applied,
+      ).toMatchObject({
+        dimensionSortMetric: key,
+        dimensionSort: 'value',
+        dimension: 'projectName',
+      }),
+    );
+    expect(queries).toContainEqual(
+      expect.objectContaining({ dimensionSortMetric: key, dimension: 'projectName' }),
+    );
+  }
+});
 it.each(['basis-clear', 'direction-clear', 'basis-repeat', 'direction-repeat'])(
   'cancels sorting through %s and preserves cancellation through cards, apply and reopening',
   async (entry) => {
     const first = open();
     await userEvent.click(await screen.findByRole('button', { name: '按毛利查看图表' }));
     await waitFor(() => expect(queries.at(-1)?.dimension).toBe('projectName'));
-    // Establish an explicit value sort before cancelling it.
+    expect(screen.getByRole('combobox', { name: '金额排序' }).closest('.table-toolbar')).toBeTruthy();
     await userEvent.click(screen.getByRole('combobox', { name: '金额排序' }));
     await userEvent.click(screen.getByText('金额从小到大', { selector: '.ant-select-item-option-content' }));
-    await userEvent.click(screen.getByRole('button', { name: '应用分析条件' }));
     await waitFor(() => expect(queries.at(-1)?.dimensionOrder).toBe('asc'));
     if (entry.endsWith('clear')) {
       await userEvent.click(screen.getByLabelText(entry === 'basis-clear' ? '取消排序依据' : '取消排序方向'));
