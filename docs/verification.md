@@ -367,3 +367,7 @@ Python unittest discover 分别执行 test_deploy_test.py、test_watch_updates.p
 
 ### 双仓合并前回归
 GitHub 开发分支与主干同点，GitLab 开发分支落后 master 一个合并提交。git fetch 后核对 GitLab 主干与共同基点文件树一致。Maven 首次受沙箱网络限制无法连接 PostgreSQL，在本机隔离 fts_test 重跑 mvn -o -f backend/pom.xml -Dtest=FoundationHttpIntegrationTest,AnalyticsHttpIntegrationTest test 全部 116 项通过。frontend 下 Vitest 覆盖应用导航、费用、收入、税务和月度发布等 15 个文件，114 项通过。npm run format:check 初次提示 analyticsTypes.ts 换行格式，Prettier 统一后 Git 文件哈希不变，复测通过。npm run build 成功，仍有大包提示。通知相关 Python 测试 14 项通过。未部署测试服。
+
+### 事件触发的内群通知
+先复现受限环境目标配置未识别和未设模式时测试服成功后漏发。Python unittest discover 分别运行 test_feishu.py、test_deploy_test.py，各 6 项通过。GitLab 首次通知作业因执行器拉取镜像超时失败，改用 hk-docker 后受保护主干 push 对应作业 543270 成功。独立静态复核未发现阻断问题。已核实本机 FTS-ReleaseWatch 计划任务移除。测试服仅验证脚本模拟流程，未在实际服务器执行部署。
+后续通过历史对话恢复已核实的测试机指纹，校验主机后确认实际部署为独立 fts-test 项目。先复现事件监听模块缺失，test_release_events.py 3 项通过，覆盖版本一致、重试、去重和未就绪。独立复核后在真实测试服初始化现有版本基线，验证 systemd 服务 enabled、running、无重启，健康检查 UP。同版本跳过，服务凭据联调消息获飞书成功回执。未替换业务镜像，真实换版事件待下次发布验证。

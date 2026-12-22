@@ -1,0 +1,21 @@
+[Unit]
+Description=FTS test release notifications
+After=docker.service network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I /opt/fts-test-notice/release_events.py
+LoadCredential=agent:/etc/fts-test-notice/agent
+EnvironmentFile=/etc/fts-test-notice/site
+StateDirectory=fts-test-notice
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=30
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
