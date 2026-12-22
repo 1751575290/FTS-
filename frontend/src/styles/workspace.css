@@ -1338,13 +1338,19 @@ h1 {
 .cost-change-down {
   color: #cf1322;
 }
-.analysis-project-toggle.ant-btn {
-  position: absolute;
-  width: 24px;
+.analysis-project-toggle.ant-btn,
+.table-project-toggle.ant-btn {
+  width: 52px;
   height: 24px;
   padding: 0;
-  transform: translateY(-50%);
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
   color: var(--accent);
+}
+.analysis-project-toggle.ant-btn {
+  position: absolute;
+  /* Align with the first line of the chart's top-aligned category label. */
+  transform: translateY(calc(-50% + 6px));
 }
 .revenue-composition {
   padding: 16px 20px;

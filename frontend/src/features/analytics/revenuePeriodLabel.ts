@@ -1,3 +1,7 @@
+export function isSingleMonth(scope?: { periodFrom?: string; periodTo?: string }) {
+  return !!scope?.periodFrom && scope.periodFrom === scope.periodTo;
+}
+
 export function revenuePeriodLabel(scope?: { periodFrom?: string; periodTo?: string }) {
   const from = scope?.periodFrom;
   const to = scope?.periodTo;

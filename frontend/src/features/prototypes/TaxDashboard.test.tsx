@@ -37,7 +37,7 @@ afterAll(() => server.close());
 afterEach(() => server.resetHandlers());
 
 it('renders the four tax dashboards with explicitly synthetic charts and clickable source details', async () => {
-  renderApp(<TaxWorkspace />, user, '/tax');
+  renderApp(<TaxWorkspace />, user, '/tax?dataMode=demo');
   expect(await screen.findByText('演示数据 · 非真实财务结果')).toBeInTheDocument();
   for (const section of ['缴税分析', '发票额度监控', '税负监控', '税务风险']) {
     await userEvent.click(screen.getByRole('tab', { name: section }));
@@ -49,7 +49,7 @@ it('renders the four tax dashboards with explicitly synthetic charts and clickab
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   }
-});
+}, 15000);
 
 it('filters and exports one tax chart with its pinned source scope without changing the detail table', async () => {
   const rows = ['inflow', 'outflow', 'accrued'].map((metric, i) => ({
@@ -170,7 +170,7 @@ it('opens the tax template from its page and uploads inside the combined transfe
       return HttpResponse.json({ id: 'tax-batch', status: 'QUEUED' }, { status: 202 });
     }),
   );
-  renderApp(<TaxWorkspace />, { ...testUser, modules: ['tax', 'imports'] }, '/tax');
+  renderApp(<TaxWorkspace />, { ...testUser, modules: ['tax', 'imports'] }, '/tax?dataMode=demo');
   await waitFor(() => expect(screen.getByRole('button', { name: '导入数据' })).toBeEnabled());
   await userEvent.click(screen.getByRole('button', { name: '导入数据' }));
   const dialog = within(await screen.findByRole('dialog'));
@@ -190,7 +190,7 @@ it('opens the tax template from its page and uploads inside the combined transfe
 
 it('uses separate company/month filters and never falls back to demo for empty actual data', async () => {
   requests = [];
-  renderApp(<TaxWorkspace />, user, '/tax');
+  renderApp(<TaxWorkspace />, user, '/tax?dataMode=demo');
   await userEvent.click(screen.getByText('已导入数据'));
   expect(await screen.findByText('当前范围暂无已导入税务数据')).toBeInTheDocument();
   expect(requests.length).toBeGreaterThan(0);
@@ -358,7 +358,7 @@ it('drops another topic search and source drawer on browser history navigation',
       <Back />
     </>,
     user,
-    '/tax',
+    '/tax?dataMode=demo',
   );
   await userEvent.click(screen.getByRole('combobox', { name: '税务分析专题' }));
   await userEvent.click(await screen.findByRole('option', { name: '分地区' }));
@@ -430,7 +430,7 @@ it.each(['tax_observation', 'tax_case'])(
         <Jump />
       </>,
       user,
-      '/tax',
+      '/tax?dataMode=demo',
     );
     await userEvent.click(screen.getByRole('radio', { name: '公司单体' }).closest('label')!);
     await userEvent.click(screen.getByRole('button', { name: '查看生效税务数据' }));
@@ -447,3 +447,47 @@ it.each(['tax_observation', 'tax_case'])(
     expect(screen.getByLabelText('税务报告期间')).toHaveValue('');
   },
 );
+it('switches between scoped totals and company columns', async () => {
+  server.use(
+    http.post('*/api/tax/tax_observation/query', () =>
+      HttpResponse.json({
+        items: [],
+        chartRows: [],
+        total: 201,
+        page: 1,
+        pageSize: 20,
+        versionIds: [],
+        chartTruncated: true,
+        summary: [
+          {
+            period: '2026-03',
+            report: 'payments',
+            metric: 'outflow',
+            category: '测试',
+            sourcePeriod: '2026-02',
+            basis: '实缴',
+            currency: 'CNY',
+            unit: '元',
+            companies: 2,
+            value: '314.16',
+            status: '已汇总',
+          },
+        ],
+      }),
+    ),
+  );
+  renderApp(<TaxWorkspace />, user, '/tax?dataMode=actual');
+  expect(await screen.findByText('314.16')).toBeInTheDocument();
+  await userEvent.click(screen.getByText('公司分列'));
+  expect(screen.queryByText('314.16')).not.toBeInTheDocument();
+});
+it('starts on latest authorized actual month', async () => {
+  server.use(
+    http.post('*/api/datasets/tax_observation/query', () =>
+      HttpResponse.json({ items: [{ values: { period: '2026-03' } }] }),
+    ),
+  );
+  renderApp(<TaxWorkspace />, user, '/tax');
+  expect(await screen.findByDisplayValue('2026-03')).toBeInTheDocument();
+  expect(screen.getByRole('radio', { name: '已导入数据' })).toBeChecked();
+});

@@ -51,26 +51,270 @@ class AnalyticsHttpIntegrationTest {
         jdbc.update("INSERT INTO fts_rule_version(id,company_id,rule_key,version,status,configuration,reason,created_by) VALUES (?,'A',?,?,'ACTIVE',?::jsonb,'合成规则',?)",id,key,version,mapper.writeValueAsString(configuration),owner);return id;
     }
     UUID fact(String dataset,String company,String date,String currency,String amount,Map<String,Object> extra) throws Exception {
-        boolean snapshot=date.length()==10;String key=dataset+company+date;UUID version=versions.get(key),batch;
+        String ledger=(String)extra.getOrDefault("ledger","L");boolean snapshot=date.length()==10;String key=dataset+company+date+(ledger.equals("L")?"":ledger);UUID version=versions.get(key),batch;
         if(version==null) {
             UUID partition=UUID.randomUUID();batch=UUID.randomUUID();version=UUID.randomUUID();versions.put(key,version);
             String module=dataset.equals("expense")?"expense":dataset.equals("revenue_cost")?"revenue":"investment";
             jdbc.update("INSERT INTO fts_import_batch(id,owner_id,template_id,template_version,dataset,module,filename,source_path,source_sha256,source_size,status,company_ids,idempotency_key) VALUES (?,?,?,1,?,?,'synthetic.xlsx','synthetic','hash',1,'APPLIED',?::jsonb,?)",batch,owner,dataset+"-v1",dataset,module,mapper.writeValueAsString(List.of(company)),batch.toString());
-            jdbc.update("INSERT INTO fts_data_partition(id,dataset,company_id,partition_key,key_hash,ledger,period,as_of_date) VALUES (?,?,?,'{}',?,'L',?,?)",partition,dataset,company,partition.toString(),snapshot?null:date,snapshot?java.sql.Date.valueOf(date):null);
+            jdbc.update("INSERT INTO fts_data_partition(id,dataset,company_id,partition_key,key_hash,ledger,period,as_of_date) VALUES (?,?,?,'{}',?,?,?,?)",partition,dataset,company,partition.toString(),ledger,snapshot?null:date,snapshot?java.sql.Date.valueOf(date):null);
             jdbc.update("INSERT INTO fts_partition_version(id,partition_id,batch_id) VALUES (?,?,?)",version,partition,batch);
             jdbc.update("UPDATE fts_data_partition SET active_version_id=?,revision=1 WHERE id=?",version,partition);
         } else batch=jdbc.queryForObject("SELECT batch_id FROM fts_partition_version WHERE id=?",UUID.class,version);
         int row=jdbc.queryForObject("SELECT COUNT(*)+2 FROM fts_data_row WHERE batch_id=?",Integer.class,batch);
-        Map<String,Object> values=new LinkedHashMap<>(extra);values.put("companyId",company);values.put("reportingCompanyId",company);values.put(snapshot?"asOfDate":"period",date);values.put("ledger","L");values.put("currency",currency);values.put("amountCurrency",currency);values.put("unit","元");values.put("amount",amount);
+        Map<String,Object> values=new LinkedHashMap<>(extra);values.put("companyId",company);values.put("reportingCompanyId",company);values.put(snapshot?"asOfDate":"period",date);values.put("ledger",ledger);values.put("currency",currency);values.put("amountCurrency",currency);values.put("unit","元");values.put("amount",amount);
         if(snapshot) values.put("carryingValue",amount);
         if(!values.containsKey("projectId") && extra.get("projectName")!=null) values.put("projectId",syntheticProjectCodes.computeIfAbsent(extra.get("projectName").toString(),name->String.valueOf(10000+syntheticProjectCodes.size())));
         String json=mapper.writeValueAsString(values);UUID id=UUID.randomUUID();
-        jdbc.update("INSERT INTO fts_data_row(id,dataset,company_id,ledger,period,as_of_date,currency,account_code,category,project_name,department_name,amount,unit,values_json,source_values_json,batch_id,sheet_name,row_number,partition_version_id,counterparty_name,account_name,project_id) VALUES (?,?,?,'L',?,?,?,?,?,?,?,?,'元',?::jsonb,?::jsonb,?,'数据',?,?,?,?,?)",id,dataset,company,snapshot?null:date,snapshot?java.sql.Date.valueOf(date):null,currency,extra.get("accountCode"),extra.get("category"),extra.get("projectName"),extra.get("departmentName"),amount==null?null:new BigDecimal(amount),json,json,batch,row,version,extra.get("counterpartyName"),extra.get("accountName"),values.get("projectId"));return id;
+        jdbc.update("INSERT INTO fts_data_row(id,dataset,company_id,ledger,period,as_of_date,currency,account_code,category,project_name,department_name,amount,unit,values_json,source_values_json,batch_id,sheet_name,row_number,partition_version_id,counterparty_name,account_name,project_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'元',?::jsonb,?::jsonb,?,'数据',?,?,?,?,?)",id,dataset,company,ledger,snapshot?null:date,snapshot?java.sql.Date.valueOf(date):null,currency,extra.get("accountCode"),extra.get("category"),extra.get("projectName"),extra.get("departmentName"),amount==null?null:new BigDecimal(amount),json,json,batch,row,version,extra.get("counterpartyName"),extra.get("accountName"),values.get("projectId"));return id;
+    }
+    @Test void investmentWorkspaceUsesCompanyScopedCodesAndDisclosedAmounts() throws Exception {
+        jdbc.update("INSERT INTO fts_user_company VALUES (?,'B')",owner);
+        fact("investment_position","A","2025-12-31","CNY","30",Map.of("investeeId","X","impairmentLoss","-3"));
+        fact("investment_position","B","2025-12-31","CNY","70",Map.of("investeeId","X","impairmentLoss","-2"));
+        fact("investment_position","B","2025-12-31","CNY",null,Map.of("investeeId","Y"));
+        String path="/analytics/investment/workspace";
+        var board=http.ok("POST",path,Map.of()).at("/groups/0");
+        assertThat(board.path("projects")).hasSize(3);
+        assertThat(board.path("missing").asInt()).isEqualTo(1);
+        assertThat(board.at("/projects/0/company").asText()).isEqualTo("B");
+        assertThat(new BigDecimal(board.at("/projects/0/cumulative").asText())).isEqualByComparingTo("70");
+        assertThat(board.at("/projects/2/cumulative").isNull()).isTrue();
+        assertThat(board.at("/losses/0/company").asText()).isEqualTo("A");
+        fact("fund_position","A","2025-12-31","CNY","60",Map.of("fundId","F","investmentCost","50"));
+        fact("fund_position","B","2025-12-31","CNY","10",Map.of("fundId","F"));
+        var fund=http.ok("POST",path,Map.of("dataset","fund_position")).at("/groups/0");
+        assertThat(fund.path("missingCost").asInt()).isEqualTo(1);
+        assertThat(fund.path("cost").asText()).isEqualTo("50");
+        assertThat(fund.path("projects")).hasSize(2);
+    }
+    @Test void investmentWorkspaceUsesAuthorizedLatestSnapshotsAndCumulativeShares() throws Exception {
+        fact("investment_position","A","2025-01-31","CNY","999",Map.of("investeeId","old"));
+        fact("investment_position","B","2025-12-31","CNY","999",Map.of("investeeId","hidden"));
+        fact("investment_position","A","2025-12-31","CNY","20",Map.of("investeeId","X","accountName","科目甲","category","股权","annualProfitImpact","-2","impairmentLoss","-5"));
+        fact("investment_position","A","2025-12-31","CNY","50",Map.of("investeeId","X","accountName","科目乙","category","股权","annualProfitImpact","3","impairmentLoss","-1"));
+        fact("investment_position","A","2025-12-31","CNY","30",Map.of("investeeId","Y","accountName","科目乙","category","基金","annualProfitImpact","0"));
+        var path="/analytics/investment/workspace";
+        var root=http.ok("POST",path,Map.of());
+        var board=root.at("/groups/0");
+        assertThat(root.at("/query/versionIds")).hasSize(1);
+        assertThat(board.at("/total").asText()).isEqualTo("100");
+        assertThat(board.at("/accounts")).hasSize(2);
+        assertThat(board.at("/assets")).hasSize(3);
+        assertThat(board.at("/projects/0/id").asText()).isEqualTo("X");
+        assertThat(new BigDecimal(board.at("/projects/0/cumulative").asText())).isEqualByComparingTo("70");
+        assertThat(new BigDecimal(board.at("/projects/1/cumulative").asText())).isEqualByComparingTo("100");
+        assertThat(board.at("/profit").asText()).isEqualTo("1");
+        assertThat(board.at("/losses/0/value").asText()).isEqualTo("-6");
+        assertThat(board.at("/losses")).hasSize(1);
+        assertThat(http.ok("POST",path,Map.of("asOfDate","2025-06-30")).at("/groups/0/total").asText()).isEqualTo("999");
+        assertThat(http.send("POST",path,Map.of("scope",Map.of("companyIds",List.of("B")))).statusCode()).isEqualTo(403);
+    }
+    @Test void investmentWorkspaceSeparatesUnitsAndRanksOnlyReportedImpairments() throws Exception {
+        for(int i=0;i<=12;i++)fact("investment_position","A","2025-12-31","CNY","0",Map.of("investeeId","X"+i,"impairmentLoss",String.valueOf(-i)));
+        fact("investment_position","A","2025-12-31","USD","1",Map.of("investeeId","U"));
+        var result=http.ok("POST","/analytics/investment/workspace",Map.of());
+        assertThat(result.path("groups")).hasSize(2);
+        var board=result.at("/groups/0");
+        assertThat(board.path("losses")).hasSize(10);
+        assertThat(board.at("/losses/0/value").asText()).isEqualTo("-12");
+        assertThat(board.at("/losses/9/value").asText()).isEqualTo("-3");
+        assertThat(board.at("/projects/0/cumulative").isNull()).isTrue();
+        assertThat(board.path("profit").isNull()).isTrue();
+        assertThat(result.at("/groups/1/losses")).isEmpty();
     }
     void revenue() throws Exception {
         fact("revenue_cost","A","2025-12","CNY","100.00",Map.of("category","收入","projectName","项目甲"));
         fact("revenue_cost","A","2025-12","CNY","50.00",Map.of("category","收入","projectName","项目乙"));
         fact("revenue_cost","A","2025-12","CNY","90.00",Map.of("category","成本","projectName","项目甲"));
+    }
+    @Test void expenseHeatmapUsesSignedSharesInDescendingOrder() throws Exception {
+        fact("expense","A","2025-02","CNY","30",Map.of("accountLevel1","销售费用"));
+        fact("expense","A","2025-02","CNY","80",Map.of("accountLevel1","管理费用"));
+        fact("expense","A","2025-02","CNY","-10",Map.of("accountLevel1","财务费用"));
+        var cards=http.ok("POST","/analytics/expense/workspace",Map.of("view","overview")).path("metrics");
+        assertThat(cards.at("/1/key").asText()).isEqualTo("管理费用");
+        assertThat(cards.at("/1/sourceQuery/periodFrom").asText()).isEqualTo("2025-02");
+        assertThat(cards.at("/1/sourceQuery/versionIds")).hasSize(1);
+        assertThat(new BigDecimal(cards.at("/1/share").asText())).isEqualByComparingTo("80");
+        assertThat(new BigDecimal(cards.at("/3/share").asText())).isEqualByComparingTo("-10");
+        assertThat(cards.at("/4/share").isNull()).isTrue();
+        fact("expense","A","2025-03","CNY","0",Map.of("accountLevel1","销售费用"));
+        var zero=http.ok("POST","/analytics/expense/workspace",Map.of("view","overview"));
+        assertThat(zero.at("/metrics/1/share").isNull()).isTrue();
+    }
+    @Test void expenseTrendKeepsCompleteMonthsAcrossGaps() throws Exception {
+        for(String month:List.of("2025-02","2025-04")) {
+            fact("expense","A",month,"CNY","20",Map.of("accountLevel1","销售费用"));
+            fact("revenue_cost","A",month,"CNY","100",Map.of("category","收入"));
+        }
+        var result=http.ok("POST","/analytics/expense/workspace",Map.of("view","overview"));
+        assertThat(result.path("rateSeries")).hasSize(2);
+        for(var row:result.path("rateSeries"))assertThat(new BigDecimal(row.path("value").asText())).isEqualByComparingTo("20");
+        var manual=http.ok("POST","/analytics/expense/workspace",Map.of("view","overview","scope",Map.of("periodFrom","2025-02","periodTo","2025-04")));
+        assertThat(new BigDecimal(manual.at("/rate/value").asText())).isEqualByComparingTo("20");
+        assertThat(manual.path("rateCoverageNotice").asText()).contains("覆盖");
+        assertThat(manual.path("rateSeries")).isEqualTo(result.path("rateSeries"));
+    }
+    @Test void expenseOverviewDefaultsToLatestMonthAndCalendarYear() throws Exception {
+        for(String month:List.of("2025-01","2025-02")) {
+            fact("expense","A",month,"CNY",month.endsWith("01")?"10":"20",Map.of("accountLevel1","销售费用"));
+            fact("revenue_cost","A",month,"CNY","100",Map.of("category","收入"));
+        }
+        fact("expense","B","2026-02","CNY","80",Map.of("accountLevel1","销售费用"));
+        fact("expense","A","2026-01","CNY","10",Map.of("accountLevel1","主营业务成本"));
+        var result=http.ok("POST","/analytics/expense/workspace",Map.of("view","overview"));
+        assertThat(result.at("/metrics/0/value").asText()).isEqualTo("20");
+        assertThat(result.at("/metricScope/periodFrom").asText()).isEqualTo("2025-02");
+        assertThat(result.at("/denominatorQuery/periodFrom").asText()).isEqualTo("2025-02");
+        assertThat(new BigDecimal(result.at("/rate/value").asText())).isEqualByComparingTo("20");
+        assertThat(result.at("/scope/periodFrom").asText()).isEqualTo("2025-01");
+        assertThat(result.at("/scope/periodTo").asText()).isEqualTo("2025-12");
+        assertThat(result.at("/sections/0/monthly")).hasSize(2);
+        assertThat(result.path("rateSeries")).hasSize(2);
+        var manual=http.ok("POST","/analytics/expense/workspace",Map.of("view","overview","scope",Map.of("periodFrom","2025-01","periodTo","2025-02")));
+        assertThat(manual.at("/metrics/0/value").asText()).isEqualTo("30");
+        assertThat(manual.path("metricScope")).isEqualTo(manual.path("scope"));
+    }
+    @Test void expenseWorkspaceSeparatesCostsPreservesHierarchyAndComparisons() throws Exception {
+        fact("expense","A","2025-12","CNY","30",Map.of("accountLevel1","销售费用","accountCode","66010101","accountName","66010101\\销售费用\\职工薪酬\\工资"));
+        fact("expense","A","2025-12","CNY","20",Map.of("accountLevel1","管理费用","accountCode","66020201","accountName","66020201\\管理费用\\办公费\\办公用品"));
+        fact("expense","A","2025-12","CNY","900",Map.of("accountLevel1","主营业务成本","costBehavior","固定成本","accountCode","64010101","accountName","64010101\\主营业务成本\\职工薪酬\\工资"));
+        fact("expense","A","2025-11","CNY","10",Map.of("accountLevel1","销售费用","accountCode","66010101","accountName","66010101\\销售费用\\职工薪酬\\工资"));
+        fact("expense","A","2024-12","CNY","15",Map.of("accountLevel1","销售费用","accountCode","66010101","accountName","66010101\\销售费用\\职工薪酬\\工资"));
+        fact("expense","B","2025-12","CNY","9999",Map.of("accountLevel1","销售费用"));
+        fact("revenue_cost","A","2025-12","CNY","200",Map.of("category","收入"));
+        fact("revenue_cost","A","2025-12","CNY","300",Map.of("category","收入","ledger","Other"));
+        var response=http.send("POST","/analytics/expense/workspace",Map.of("scope",Map.of("periodFrom","2025-12","periodTo","2025-12"),"view","overview"));
+        assertThat(response.statusCode()).isEqualTo(200);var result=http.json(response);
+        assertThat(result.path("metrics").get(0).path("value").asText()).isEqualTo("50");
+        assertThat(new BigDecimal(result.path("rate").path("value").asText())).isEqualByComparingTo("25");
+        assertThat(result.at("/denominatorQuery/versionIds")).hasSize(1);
+        var income=http.ok("POST","/datasets/revenue_cost/query",result.path("denominatorQuery"));
+        assertThat(new BigDecimal(income.at("/totals/metricContribution").asText())).isEqualByComparingTo("200");
+        assertThat(new BigDecimal(result.path("metrics").get(1).path("comparisons").path("previous-year").path("change").asText())).isEqualByComparingTo("15");
+        assertThat(result.path("sections").get(0).path("query").path("versionIds")).hasSize(1);
+        var composition=http.json(http.send("POST","/analytics/expense/workspace",Map.of("scope",Map.of("periodFrom","2025-12","periodTo","2025-12"),"view","composition")));
+        assertThat(composition.path("sections").get(0).path("monthly").get(0).path("dimension").asText()).isEqualTo("职工薪酬");
+        var special=http.json(http.send("POST","/analytics/expense/workspace",Map.of("scope",Map.of("periodFrom","2025-12","periodTo","2025-12"),"view","special","specialty","职工薪酬","dimension","expenseAccountLevel3")));
+        assertThat(new BigDecimal(special.path("sections").get(0).path("totals").get(0).path("value").asText())).isEqualByComparingTo("930");
+        assertThat(special.path("sections").get(0).path("rows").get(0).path("dimension").asText()).isEqualTo("工资");
+    }
+    @Test void expenseWorkspaceKeepsUnknownBehaviorNegativeSharesAndPermissions() throws Exception {
+        fact("expense","A","2025-12","CNY","-5",Map.of("accountLevel1","财务费用","accountCode","660402","accountName","660402\\财务费用\\利息收入"));
+        fact("expense","A","2025-12","CNY","20",Map.of("accountLevel1","财务费用","accountCode","660404","accountName","660404\\财务费用\\银行手续费"));
+        var result=http.json(http.send("POST","/analytics/expense/workspace",Map.of("view","composition")));
+        assertThat(result.path("scope").path("periodFrom").asText()).isEqualTo("2025-01");
+        assertThat(result.path("sections").get(3).path("monthly").findValuesAsText("shareStatus")).contains("SIGNED");
+        var behavior=http.json(http.send("POST","/analytics/expense/workspace",Map.of("view","behavior")));
+        assertThat(behavior.path("sections").get(0).path("rows").get(0).path("dimension").isNull()).isTrue();
+        assertThat(behavior.path("rate").path("status").asText()).isEqualTo("PENDING");
+        assertThat(behavior.has("denominatorQuery")).isFalse();
+        assertThat(http.send("POST","/analytics/expense/workspace",Map.of("scope",Map.of("companyIds",List.of("B")),"view","overview")).statusCode()).isEqualTo(403);
+        jdbc.update("DELETE FROM fts_user_module WHERE user_id=? AND module='expense'",owner);
+        assertThat(http.send("POST","/analytics/expense/workspace",Map.of("view","overview")).statusCode()).isEqualTo(403);
+    }
+    @Test void expenseCoverageReflectsDepartmentAfterFiltering() throws Exception {
+        jdbc.update("INSERT INTO fts_user_company VALUES (?,'B')",owner);
+        for(String company:List.of("A","B"))for(String month:List.of("2025-11","2025-12"))
+            fact("expense",company,month,"CNY","10",Map.of("accountLevel1","销售费用","departmentName",company.equals("A")==month.endsWith("11")?"甲部":"乙部"));
+        var scope=Map.of("periodFrom","2025-12","periodTo","2025-12","filters",List.of(Map.of("field","departmentName","operator","contains","value","甲部")));
+        var result=http.ok("POST","/analytics/expense/workspace",Map.of("view","overview","scope",scope));
+        assertThat(result.at("/metrics/0/comparisons/previous-period/reason").asText()).contains("覆盖");
+        assertThat(result.at("/sections/0/rows/0/comparisons/previous-period/reason").asText()).contains("覆盖");
+    }
+    @Test void expenseMonthComparisonKeepsDifferentCoverageAndZeroBase() throws Exception {
+        jdbc.update("INSERT INTO fts_user_company VALUES (?,'B')",owner);
+        fact("expense","A","2025-11","CNY","10",Map.of("accountLevel1","销售费用"));
+        fact("expense","A","2025-11","CNY","0",Map.of("accountLevel1","管理费用"));
+        fact("expense","A","2025-12","CNY","20",Map.of("accountLevel1","管理费用"));
+        fact("expense","B","2025-12","CNY","30",Map.of("accountLevel1","销售费用"));
+        var result=http.ok("POST","/analytics/expense/workspace",Map.of("view","overview","scope",Map.of("periodFrom","2025-12","periodTo","2025-12")));
+        var total=result.at("/metrics/0/comparisons/previous-period");
+        assertThat(total.path("status").asText()).isEqualTo("READY");
+        assertThat(total.path("change").asText()).isEqualTo("40");
+        assertThat(new BigDecimal(total.path("changeRate").asText())).isEqualByComparingTo("400");
+        assertThat(total.path("reason").asText()).contains("覆盖");
+        assertThat(result.at("/metrics/2/comparisons/previous-period/change").asText()).isEqualTo("20");
+        assertThat(result.at("/metrics/2/comparisons/previous-period/changeRate").isNull()).isTrue();
+        assertThat(result.at("/metrics/0/comparisons/previous-year/status").asText()).isEqualTo("NO_DATA");
+        assertThat(result.at("/sections/0/rows/0/comparisons/previous-period/status").asText()).isEqualTo("READY");
+    }
+    @Test void expenseRatioIncludesExpenseOnlyCompaniesAndTracesIncomeOnlyCompanies() throws Exception {
+        jdbc.update("INSERT INTO fts_user_company VALUES (?,'B')",owner);
+        fact("expense","A","2025-12","CNY","20",Map.of("accountLevel1","管理费用"));
+        fact("expense","B","2025-12","CNY","30",Map.of("accountLevel1","销售费用"));
+        fact("revenue_cost","A","2025-12","CNY","200",Map.of("category","收入"));
+        fact("revenue_cost","A","2025-11","CNY","300",Map.of("category","收入"));
+        var current=http.ok("POST","/analytics/expense/workspace",Map.of("view","overview"));
+        assertThat(new BigDecimal(current.at("/rate/value").asText())).isEqualByComparingTo("25");
+        assertThat(current.path("rateCoverageNotice").asText()).contains("覆盖");
+        assertThat(current.at("/rateSeries/1/value").asText()).isEqualTo("25.0000");
+        var year=http.ok("POST","/analytics/expense/workspace",Map.of("view","overview","scope",Map.of("periodFrom","2025-11","periodTo","2025-12")));
+        assertThat(new BigDecimal(year.at("/rate/value").asText())).isEqualByComparingTo("10");
+        var source=http.ok("POST","/datasets/revenue_cost/query",year.path("denominatorQuery"));
+        assertThat(new BigDecimal(source.at("/totals/metricContribution").asText())).isEqualByComparingTo("500");
+        var only=http.ok("POST","/analytics/expense/workspace",Map.of("view","overview","scope",Map.of("companyIds",List.of("B"))));
+        assertThat(only.at("/rate/value").isNull()).isTrue();
+        assertThat(only.has("denominatorQuery")).isFalse();
+        fact("revenue_cost","A","2025-12","CNY","-200",Map.of("category","收入"));
+        var zero=http.ok("POST","/analytics/expense/workspace",Map.of("view","overview"));
+        assertThat(zero.at("/rate/value").isNull()).isTrue();
+        assertThat(zero.at("/rate/status").asText()).isEqualTo("UNDEFINED");
+        assertThat(zero.has("denominatorQuery")).isFalse();
+    }
+    @Test void expenseRatioUsesOnlyExpenseLedgersAndWarnsOnDifferentMonthlyCoverage() throws Exception {
+        fact("expense","A","2025-12","CNY","100",Map.of("accountLevel1","管理费用"));
+        fact("revenue_cost","A","2025-12","CNY","1000",Map.of("category","收入"));
+        var other=fact("revenue_cost","A","2025-12","CNY","9000",Map.of("category","收入","ledger","OTHER"));
+        var result=http.ok("POST","/analytics/expense/workspace",Map.of("scope",Map.of("periodFrom","2025-12","periodTo","2025-12"),"view","overview"));
+        assertThat(new BigDecimal(result.path("rate").path("value").asText())).isEqualByComparingTo("10");
+        fact("expense","A","2025-11","CNY","20",Map.of("accountLevel1","管理费用"));
+        var missing=http.ok("POST","/analytics/expense/workspace",Map.of("scope",Map.of("periodFrom","2025-11","periodTo","2025-12"),"view","overview"));
+        assertThat(new BigDecimal(missing.at("/rate/value").asText())).isEqualByComparingTo("12");
+        assertThat(missing.path("rateCoverageNotice").asText()).contains("覆盖");
+    }
+    @Test void expenseChartReportsPartialHistoryEvenWhenLatestMonthIsComplete() throws Exception {
+        for(String month:List.of("2025-11","2025-12"))fact("expense","A",month,"CNY","20",Map.of("accountLevel1","管理费用"));
+        fact("revenue_cost","A","2025-12","CNY","100",Map.of("category","收入"));
+        var response=http.ok("POST","/analytics/expense/workspace",Map.of("view","overview"));
+        assertThat(response.has("rateCoverageNotice")).isFalse();
+        assertThat(response.path("trendCoverageNotice").asText()).contains("覆盖");
+        assertThat(response.at("/rateSeries/0/value").isNull()).isTrue();
+        assertThat(response.at("/rateSeries/1/value").asText()).isEqualTo("20.0000");
+    }
+    @Test void expenseOnlyFiltersCannotHideMissingIncomeMonths() throws Exception {
+        fact("expense","A","2025-11","CNY","100",Map.of("accountLevel1","管理费用","departmentName","X"));
+        fact("expense","A","2025-12","CNY","100",Map.of("accountLevel1","管理费用","departmentName","Y"));
+        fact("revenue_cost","A","2025-11","CNY","1000",Map.of("category","收入"));
+        fact("revenue_cost","A","2025-12","CNY","50",Map.of("category","成本"));
+        var scope=Map.of("periodFrom","2025-11","periodTo","2025-12","filters",List.of(Map.of("field","departmentName","operator","eq","value","X")));
+        var missing=http.ok("POST","/analytics/expense/workspace",Map.of("scope",scope,"view","overview"));
+        assertThat(new BigDecimal(missing.at("/rate/value").asText())).isEqualByComparingTo("10");
+        assertThat(missing.path("rateCoverageNotice").asText()).contains("覆盖");
+        fact("revenue_cost","A","2025-12","CNY","1000",Map.of("category","收入"));
+        var complete=http.ok("POST","/analytics/expense/workspace",Map.of("scope",scope,"view","overview"));
+        assertThat(complete.path("rate").path("status").asText()).isEqualTo("READY");
+        assertThat(new BigDecimal(complete.path("rate").path("value").asText())).isEqualByComparingTo("5");
+    }
+    @Test void expenseRatioWarnsWhenAMonthContainsOnlyCosts() throws Exception {
+        for(String period:List.of("2025-11","2025-12"))fact("expense","A",period,"CNY","100",Map.of("accountLevel1","管理费用"));
+        fact("revenue_cost","A","2025-11","CNY","1000",Map.of("category","收入"));
+        fact("revenue_cost","A","2025-12","CNY","50",Map.of("category","成本"));
+        var missing=http.ok("POST","/analytics/expense/workspace",Map.of("scope",Map.of("periodFrom","2025-11","periodTo","2025-12"),"view","overview"));
+        assertThat(new BigDecimal(missing.at("/rate/value").asText())).isEqualByComparingTo("20");
+        assertThat(missing.path("rateCoverageNotice").asText()).contains("覆盖");
+        assertThat(missing.at("/rateSeries/1/value").isNull()).isTrue();
+        fact("revenue_cost","A","2025-12","CNY","0",Map.of("category","收入"));
+        var zero=http.ok("POST","/analytics/expense/workspace",Map.of("scope",Map.of("periodFrom","2025-11","periodTo","2025-12"),"view","overview"));
+        assertThat(new BigDecimal(zero.path("rate").path("value").asText())).isEqualByComparingTo("20");
+    }
+    @Test void expensePriorOnlyGroupsRemainVisibleWithoutInventingChanges() throws Exception {
+        fact("expense","A","2024-12","CNY","100",Map.of("accountLevel1","管理费用","departmentName","D"));
+        var result=http.ok("POST","/analytics/expense/workspace",Map.of("scope",Map.of("periodFrom","2025-12","periodTo","2025-12"),"view","special","specialty","全部专项","dimension","departmentName"));
+        var row=result.path("sections").get(0).path("rows").get(0);
+        assertThat(row).isNotNull();assertThat(row.path("value").isNull()).isTrue();
+        assertThat(row.path("comparisons").path("previous-year").path("value").asText()).isEqualTo("100");
+        assertThat(row.path("comparisons").path("previous-year").path("change").isNull()).isTrue();
     }
     @Test void cancelledSortingUsesStableProjectCodesForEveryMetricAndKeepsAuthorizedScope() throws Exception {
         for(var project:List.of(new String[]{"30000","A","100","90"},new String[]{"10000","Z","50","60"},new String[]{"20000","M","200","20"})) {
@@ -98,6 +342,24 @@ class AnalyticsHttpIntegrationTest {
         assertThat(codes).hasSize(200);assertThat(codes.getFirst()).isEqualTo("10000");assertThat(codes.getLast()).isEqualTo("10199");
         money(result,"revenue","21115");
         assertThat(result.path("readiness").path("groupsTruncated").asBoolean()).isTrue();
+    }
+    @Test void projectChildCountsMatchVisibleMetricAndExactRegionalKeysBeforeExpansion() throws Exception {
+        for(String code:List.of("2001801","2001801","2001802"))
+            fact("revenue_cost","A","2025-12","CNY","10",Map.of("category","收入","projectId",code,"mappedRegion","境内"));
+        fact("revenue_cost","A","2025-12","CNY","5",Map.of("category","成本","projectId","2001801","mappedRegion","境外"));
+        fact("revenue_cost","A","2025-12","USD","5",Map.of("category","收入","projectId","2001804"));
+        fact("revenue_cost","B","2025-12","CNY","5",Map.of("category","收入","projectId","2001805"));
+        fact("revenue_cost","A","2025-11","CNY","5",Map.of("category","收入","projectId","2001806"));
+        var result=query("revenue",Map.of("dimension","projectName","comparison","previous-period"));
+        var counts=Map.of("revenue",2,"cost",1,"grossProfit",3,"grossMargin",3);
+        assertThat(result.path("table")).hasSize(7);
+        for(var row:result.path("table")) {
+            int expected=row.path("currency").asText().equals("USD")?1:counts.get(row.path("metric").asText());
+            assertThat(row.path("projectChildCount").asInt()).isEqualTo(expected);
+        }
+        var filtered=query("revenue",Map.of("dimension","projectName","metricIds",List.of("revenue"),
+                "filters",List.of(Map.of("field","projectCode","operator","eq","value","2001801"))));
+        assertThat(filtered.at("/table/0/projectChildCount").asInt()).isEqualTo(1);
     }
     @Test void projectCodesMergeAliasesAndExpandRegionsWithWeightedMarginsAndBothComparisons() throws Exception {
         for(String period:List.of("2025-12","2025-11","2024-12")) {
@@ -214,6 +476,28 @@ class AnalyticsHttpIntegrationTest {
         assertThat(result.path("readiness").path("groupsTruncated").asBoolean()).isFalse();
         var empty=query("revenue",Map.of("dimension","projectName","dimensionSort","change","dimensionSortMetric","grossMargin","versionIds",List.of(),"comparison","previous-year"));
         assertThat(empty.path("table")).isEmpty();
+    }
+    @Test void expenseOnlyCompanyDoesNotBlockRevenueButUnconfiguredRevenueStillDoes() throws Exception {
+        revenue();
+        jdbc.update("INSERT INTO fts_user_company VALUES (?,'B')",owner);
+        fact("expense","B","2025-12","CNY","500",Map.of("accountLevel1","销售费用"));
+        var request=Map.of("periodMode","latest-year","dimension","period");
+        var result=http.ok("POST","/analytics/revenue/query",request);
+        money(result,"revenue","150");money(result,"cost","90");
+        money(result,"grossProfit","60");money(result,"grossMargin","40");
+        assertThat(result.path("series").findValuesAsText("metric"))
+                .containsExactlyInAnyOrder("revenue","cost","grossProfit","grossMargin");
+        var details=http.ok("POST","/datasets/revenue_cost/query",Map.of(
+                "versionIds",result.path("metricSourceVersions").findValuesAsText("versionId"),
+                "revenueSource",Map.of("metric","grossProfit",
+                        "ruleVersionIds",result.path("metricRuleVersions").findValuesAsText("versionId"))));
+        assertThat(new BigDecimal(details.at("/totals/metricContribution").asText())).isEqualByComparingTo("60");
+        var expense=query("expense",Map.of("metricIds",List.of("expenseRatio"),"dimension","period"));
+        assertThat(metric(expense,"expenseRatio").path("status").asText()).isEqualTo("PENDING");
+        fact("revenue_cost","B","2025-12","CNY","10",Map.of("category","收入"));
+        var pending=http.ok("POST","/analytics/revenue/query",request);
+        for(String key:List.of("revenue","cost","grossProfit","grossMargin"))
+            assertThat(metric(pending,key).path("status").asText()).isEqualTo("PENDING");
     }
     @Test void defaultRevenueCardsUseLatestAuthorizedMonthAndChartsUseItsYear() throws Exception {
         for(var period:List.of("2024-12","2025-01","2025-11","2025-12")) {
@@ -349,7 +633,7 @@ class AnalyticsHttpIntegrationTest {
             assertThat(pinned.path("cardComparisonSources").path(mode).path("sourceVersions").size()).isZero();
         }
     }
-    @Test void monthlyCardsCompareClosingMonthWhileTotalsAndAnnualComparisonKeepSelectedRange() throws Exception {
+    @Test void multiMonthCardsAndChartsUseAnnualComparisonOnly() throws Exception {
         for(var period:List.of("2025-10","2025-11","2025-12","2024-11","2024-12")) {
             String income=switch(period) {case "2025-10"->"90";case "2025-11"->"100";case "2025-12"->"150";case "2024-11"->"20";default->"30";};
             fact("revenue_cost","A",period,"CNY",income,Map.of("category","收入","projectName","甲"));
@@ -359,37 +643,97 @@ class AnalyticsHttpIntegrationTest {
             var result=query("revenue",Map.of("periodFrom","2025-11","comparison",mode,"dimension","period"));
             money(result,"revenue","250");
             var comparisons=metric(result,"revenue").path("comparisons");
-            var monthly=comparisons.path("previous-period");
-            assertThat(new BigDecimal(monthly.path("changeRate").asText())).isEqualByComparingTo("50");
-            assertThat(new BigDecimal(monthly.path("currentValue").asText())).isEqualByComparingTo("150");
-            assertThat(monthly.path("currentPeriodFrom").asText()).isEqualTo("2025-12");
-            assertThat(monthly.path("currentPeriodTo").asText()).isEqualTo("2025-12");
-            assertThat(monthly.path("periodFrom").asText()).isEqualTo("2025-11");
-            assertThat(monthly.path("periodTo").asText()).isEqualTo("2025-11");
+            assertThat(comparisons.has("previous-period")).isFalse();
+            assertThat(result.at("/cardComparisonSources/previous-period").isMissingNode()).isTrue();
             assertThat(new BigDecimal(comparisons.path("previous-year").path("changeRate").asText())).isEqualByComparingTo("400");
-            assertThat(new BigDecimal(metric(result,"grossMargin").path("comparisons").path("previous-period").path("change").asText())).isEqualByComparingTo("10");
-            var source=result.path("cardComparisonSources").path("previous-period");
-            assertThat(source.path("sourceVersions").get(0).path("versionId").asText()).isEqualTo(versions.get("revenue_costA2025-11").toString());
-            assertThat(source.path("currentSourceVersions").get(0).path("versionId").asText()).isEqualTo(versions.get("revenue_costA2025-12").toString());
-            if(mode.equals("previous-period")) {
-                var series=result.path("series");
-                var november=java.util.stream.StreamSupport.stream(series.spliterator(),false).filter(r->r.path("metric").asText().equals("revenue") && r.path("dimension").asText().equals("2025-11")).findFirst().orElseThrow();
-                assertThat(november.path("comparison").path("dimension").asText()).isEqualTo("2025-10");
-                assertThat(new BigDecimal(november.path("comparison").path("value").asText())).isEqualByComparingTo("90");
-                assertThat(result.path("comparisonScope").path("periodFrom").asText()).isEqualTo("2025-10");
-                assertThat(result.path("comparisonScope").path("periodTo").asText()).isEqualTo("2025-11");
+            if(!mode.equals("none")) {
+                assertThat(result.at("/comparisonScope/periodFrom").asText()).isEqualTo("2024-11");
+                assertThat(result.at("/comparisonScope/periodTo").asText()).isEqualTo("2024-12");
+                assertThat(result.at("/series/0/comparison/dimension").asText()).isEqualTo("2024-11");
             }
         }
     }
-    @Test void monthlyCardDoesNotUseEarlierMonthWhenClosingMonthIsMissing() throws Exception {
-        fact("revenue_cost","A","2025-11","CNY","100",Map.of("category","收入"));
-        fact("revenue_cost","A","2025-10","CNY","50",Map.of("category","收入"));
-        var result=query("revenue",Map.of("periodFrom","2025-11","metricIds",List.of("revenue")));
-        var monthly=metric(result,"revenue").path("comparisons").path("previous-period");
-        assertThat(monthly.path("status").asText()).isEqualTo("PENDING");
-        assertThat(monthly.path("currentValue").isNull()).isTrue();
-        assertThat(monthly.path("changeRate").isNull()).isTrue();
-        assertThat(monthly.path("currentPeriodFrom").asText()).isEqualTo("2025-12");
+    @Test void incompleteBaselineCannotDriveCardsRowsOrRegionalChanges() throws Exception {
+        for(var period:List.of("2025-11","2025-12","2024-12")) {
+            fact("revenue_cost","A",period,"CNY","100",Map.of("category","收入","projectId","2001801","projectName","甲"));
+            fact("revenue_cost","A",period,"CNY","30",Map.of("category","成本","projectId","2001801","projectName","甲"));
+        }
+        var result=query("revenue",Map.of("periodFrom","2025-11","comparison","previous-year","dimension","projectName","expandedProjects",List.of("20018")));
+        money(result,"grossProfit","140");
+        for(var card:result.path("metrics")) {
+            var prior=card.at("/comparisons/previous-year");
+            assertThat(prior.path("status").asText()).isEqualTo("PENDING");
+            assertThat(prior.path("reason").asText()).contains("2024-11","基期");
+            assertThat(prior.path("value").isNull()).isTrue();
+        }
+        for(String field:List.of("table","series","projectChildren")) {
+            assertThat(result.path(field).size()).isPositive();
+            for(var row:result.path(field)) {
+                assertThat(row.at("/comparison/status").asText()).isEqualTo("PENDING");
+                assertThat(row.at("/comparison/value").isNull()).isTrue();
+                assertThat(row.at("/comparison/change").isNull()).isTrue();
+            }
+        }
+    }
+    @Test void filteredCurrencyCannotUseAnIncompleteBaseline() throws Exception {
+        for(String period:List.of("2025-11","2025-12","2024-12"))
+            fact("revenue_cost","A",period,"CNY","50",Map.of("category","收入"));
+        fact("revenue_cost","A","2024-11","USD","20",Map.of("category","收入"));
+        var result=query("revenue",Map.of("periodFrom","2025-11","currency","CNY","dimension","none",
+                "comparison","previous-year","metricIds",List.of("revenue")));
+        assertThat(result.at("/metrics/0/comparisons/previous-year/status").asText()).isEqualTo("PENDING");
+        assertThat(result.path("comparisonNotice").asText()).contains("2024-11");
+        assertThat(result.at("/table/0/comparison/value").isNull()).isTrue();
+    }
+    @Test void expenseDepartmentHierarchyRollsUpAndDrillsExactly() throws Exception {
+        for(String name:List.of("甲-研发-一组","甲-研发-二组","乙-研发-一组","甲","甲-研发部"))
+            fact("expense","A","2025-12","CNY","10",Map.of("departmentName",name,"accountCode","66","accountName","66\\销售费用\\职工薪酬\\工资","accountLevel1","销售费用"));
+        var request=new HashMap<String,Object>(Map.of("view","special","specialty","职工薪酬","dimension","departmentLevel2"));
+        var result=http.ok("POST","/analytics/expense/workspace",request);
+        var section=result.at("/sections/0");
+        assertThat(section.path("rows")).hasSize(4);
+        assertThat(section.path("monthly")).hasSize(4);
+        for(var row:section.path("rows"))if(row.path("dimension").asText().equals("甲-研发"))
+            assertThat(new BigDecimal(row.path("value").asText())).isEqualByComparingTo("20");
+        var q=(com.fasterxml.jackson.databind.node.ObjectNode)section.path("query");
+        q.withArray("filters").addObject().put("field","departmentLevel2").put("operator","eq").put("value","甲-研发");
+        assertThat(http.ok("POST","/datasets/expense/query",q).path("total").asInt()).isEqualTo(2);
+        request.put("dimension","departmentLevel1");
+        assertThat(http.ok("POST","/analytics/expense/workspace",request).at("/sections/0/rows")).hasSize(2);
+        request.put("dimension","departmentLevel5");
+        assertThat(http.ok("POST","/analytics/expense/workspace",request).at("/sections/0/rows")).hasSize(5);
+        request.put("dimension","departmentLevel6");
+        assertThat(http.send("POST","/analytics/expense/workspace",request).statusCode()).isEqualTo(400);
+    }
+    @Test void monthlyComparisonUsesActualCompanySetsWithWarning() throws Exception {
+        jdbc.update("INSERT INTO fts_user_company VALUES (?,'B')",owner);
+        for(String key:List.of("revenue-classification","cost-source"))
+            jdbc.update("INSERT INTO fts_rule_version(id,company_id,rule_key,version,status,configuration,reason,created_by) SELECT ?,'B',rule_key,version,status,configuration,reason,created_by FROM fts_rule_version WHERE company_id='A' AND rule_key=?",UUID.randomUUID(),key);
+        var project=Map.<String,Object>of("category","收入","projectId","1234501","projectName","项目一","mappedRegion","地区一");
+        fact("revenue_cost","A","2025-11","CNY","40",project);
+        fact("revenue_cost","A","2025-12","CNY","50",project);
+        fact("revenue_cost","B","2025-12","CNY","30",project);
+        var result=query("revenue",Map.of("comparison","previous-period","metricIds",List.of("revenue"),"dimension","none","companyIds",List.of("A","B")));
+        var mom=result.at("/metrics/0/comparisons/previous-period");
+        assertThat(mom.path("status").asText()).isEqualTo("READY");
+        assertThat(new BigDecimal(mom.path("change").asText())).isEqualByComparingTo("40");
+        assertThat(new BigDecimal(mom.path("changeRate").asText())).isEqualByComparingTo("100");
+        assertThat(result.path("companyCoverageNotice").asText()).contains("公司覆盖","B");
+        assertThat(result.has("comparisonNotice")).isFalse();
+        assertThat(result.at("/table/0/comparison/value").asText()).isEqualTo("40");
+        fact("revenue_cost","B","2025-11","CNY","10",Map.of("category","收入","projectId","9999901","projectName","项目二"));
+        var expanded=query("revenue",Map.of("comparison","previous-period","metricIds",List.of("revenue"),"dimension","projectName","expandedProjects",List.of("12345")));
+        assertThat(expanded.path("companyCoverageNotice").asText()).contains("展开项目","12345","仅本期 B");
+    }
+    @Test void baselineCannotBorrowAnotherLedgersMonth() throws Exception {
+        for(String ledger:List.of("L","other"))
+            fact("revenue_cost","A","2025-12","CNY","50",Map.of("category","收入","ledger",ledger));
+        fact("revenue_cost","A","2025-11","CNY","20",Map.of("category","收入"));
+        var result=query("revenue",Map.of("comparison","previous-period","dimension","period","metricIds",List.of("revenue")));
+        assertThat(result.at("/metrics/0/comparisons/previous-period/status").asText()).isEqualTo("PENDING");
+        assertThat(result.at("/metrics/0/comparisons/previous-period/reason").asText())
+                .contains("2025-11","1/2","A","other").doesNotContain("缺少 2025-11");
+        assertThat(result.at("/table/0/comparison/value").isNull()).isTrue();
     }
     @Test void periodGroupLimitKeepsSeriesAndTableAlignedWhenAmountOrderIsAscending() throws Exception {
         for(int i=0;i<205;i++) fact("revenue_cost","A",java.time.YearMonth.of(2000,1).plusMonths(i).toString(),"CNY",String.valueOf(i+1),Map.of("category","收入"));
@@ -654,6 +998,14 @@ class AnalyticsHttpIntegrationTest {
         fact("revenue_cost","A","2025-11","CNY","150",Map.of("category","收入"));
         var complete=query("revenue",Map.of("periodFrom","2025-11","dimension","period"));
         assertThat(new BigDecimal(complete.path("series").get(0).path("share").asText())).isEqualByComparingTo("50");
+    }
+    @Test void confirmedRulesCannotSubstituteForMissingCompanyIncome() throws Exception {
+        revenue();
+        jdbc.update("INSERT INTO fts_user_company VALUES (?,'B')",owner);
+        jdbc.update("INSERT INTO fts_rule_version(id,company_id,rule_key,version,status,configuration,reason,created_by) SELECT ?,'B',rule_key,version,status,configuration,reason,created_by FROM fts_rule_version WHERE company_id='A' AND rule_key='revenue-classification'",UUID.randomUUID());
+        fact("expense","B","2025-12","CNY","15",Map.of("departmentName","合成部门"));
+        var result=query("expense",Map.of("dimension","period"));
+        assertThat(metric(result,"expenseRatio").path("status").asText()).isEqualTo("PENDING");
     }
     @Test void expenseRateUsesConfirmedRevenueAndDoesNotDoubleCountCosts() throws Exception {
         revenue();fact("expense","A","2025-12","CNY","15",Map.of("departmentName","合成部门"));

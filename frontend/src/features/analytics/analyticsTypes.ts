@@ -36,7 +36,20 @@ export interface AnalyticsQuery extends DataQuery {
   periodMode?: 'latest-year' | 'selected';
   expandedProjects?: string[];
 }
+export interface ExpensePanelState {
+  compositionBars?: boolean;
+  composition?: boolean;
+  periodSummary?: boolean;
+  monthly?: boolean;
+  period?: [string, string];
+  comparison?: string;
+  behavior?: string;
+  showValues?: boolean;
+}
 export interface AnalyticsState {
+  expenseBehavior?: boolean;
+  expenseCategory?: string;
+  expensePanels?: Record<string, ExpensePanelState>;
   applied: AnalyticsQuery;
   mode: string;
   chartMode: string;
@@ -67,6 +80,7 @@ export interface AnalysisRecord {
   status: string;
   dimensionKey?: string;
   projectGroup?: string | null;
+  projectChildCount?: number;
   projectId?: string | null;
   dimensionFilters?: Filter[];
   share?: string | null;
@@ -135,6 +149,8 @@ export interface AnalyticsResult {
   metricRuleVersions?: AnalyticsResult['ruleVersions'];
   metricVersion?: string;
   comparisonSourceVersions?: AnalyticsResult['sourceVersions'];
+  comparisonNotice?: string;
+  companyCoverageNotice?: string;
   comparisonRuleVersions?: AnalyticsResult['ruleVersions'];
   comparisonScope?: { periodFrom?: string; periodTo?: string };
   cardComparisonSources?: Record<

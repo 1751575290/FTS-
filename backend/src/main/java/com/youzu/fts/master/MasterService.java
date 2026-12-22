@@ -71,7 +71,8 @@ public class MasterService {
     @Transactional public MasterRecord revise(String type,String id,MasterWrite input) { return write(type,id,input,true); }
     private MasterRecord write(String type,String id,MasterWrite input,boolean revise) {
         checkType(type);access.requireModule("master");access.requireRole("MAINTAINER");
-        if(id==null || !id.matches("[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}")) throw new ApiException(400,"INVALID_MASTER_ID","编码须为 1 至 80 位字母、数字或 . _ : -");
+        String codePattern=type.equals("counterparties")?"[A-Za-z0-9](?:[A-Za-z0-9_.: -]{0,78}[A-Za-z0-9_.:-])?":"[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}";
+        if(id==null || !id.matches(codePattern)) throw new ApiException(400,"INVALID_MASTER_ID","编码须为 1 至 80 位字母、数字或 . _ : -；客商编码允许保留内部空格");
         boolean company=type.equals("companies");
         String companyId=company?id:input.companyId();
         if(company) {

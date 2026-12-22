@@ -2,9 +2,9 @@ import { useEffect, useState, type ReactNode } from 'react';
 import './revenue.css';
 import { ReloadOutlined } from '@ant-design/icons';
 import { RevenueProjects } from './RevenueInsights';
-import { revenuePeriodLabel } from './revenuePeriodLabel';
+import { isSingleMonth, revenuePeriodLabel } from './revenuePeriodLabel';
 import { Alert, Button } from 'antd';
-import { useQuery } from '@tanstack/react-query';
+import { hashKey, useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import type { DataQuery, Dataset } from '../../api/types';
 import { ErrorState, PageHeader } from '../../components/States';
@@ -72,13 +72,13 @@ export function AnalyticsWorkspace({
       : available.find((field) => field.key === 'period')?.key || available[0]?.key || '';
     const activeMetric =
       state.activeMetric || (state.applied.metricIds.length === 1 ? state.applied.metricIds[0] : 'all');
-    const comparison = state.comparisonDisabled
-      ? 'none'
-      : ['revenue', 'cost', 'grossProfit', 'grossMargin'].includes(activeMetric)
-        ? state.applied.comparison === 'previous-period'
+    const savedComparison = state.applied.comparison;
+    const comparison =
+      state.comparisonDisabled || (activeMetric === 'all' && savedComparison === 'none')
+        ? 'none'
+        : savedComparison === 'previous-period' && isSingleMonth(state.applied)
           ? 'previous-period'
-          : 'previous-year'
-        : state.applied.comparison;
+          : 'previous-year';
     return {
       ...state,
       applied: {
@@ -193,9 +193,9 @@ export function AnalyticsWorkspace({
   const restoredDimension = dimensionsFor(draft.metricIds).find((field) => field.key === draft.dimension);
   if (restoredDimension && !dimensions.some((field) => field.key === draft.dimension))
     dimensions.push(restoredDimension);
-  const comparisonFor = (metric: string, _dimension: string) =>
+  const comparisonFor = (metric: string, scope: AnalyticsQuery) =>
     !comparisonDisabled && ['revenue', 'cost', 'grossProfit', 'grossMargin'].includes(metric)
-      ? applied.comparison === 'previous-period'
+      ? applied.comparison === 'previous-period' && isSingleMonth(scope)
         ? 'previous-period'
         : 'previous-year'
       : 'none';
@@ -213,7 +213,7 @@ export function AnalyticsWorkspace({
     const dimension = chooseDimension(applied.dimension);
     const patch = {
       dimension,
-      comparison: comparisonFor(metric, dimension),
+      comparison: comparisonFor(metric, filterApplied),
       dimensionSort:
         applied.dimensionSort === 'none'
           ? ('none' as const)
@@ -251,8 +251,15 @@ export function AnalyticsWorkspace({
   useEffect(() => {
     onStateChange?.({ applied, mode, chartMode, activeMetric, comparisonDisabled });
   }, [applied, mode, chartMode, activeMetric, comparisonDisabled, onStateChange]);
-  const result = useQuery({
-    queryKey: ['analytics', module, applied],
+  const { expandedProjects, ...scope } = applied;
+  const result = useQuery<AnalyticsResult>({
+    queryKey: ['analytics', module, scope, expandedProjects] as const,
+    // Keep the scroll container mounted only while toggling regions in the same project view.
+    placeholderData: (previous, query) => {
+      if (module !== 'revenue' || scope.dimension !== 'projectName' || !query) return;
+      const [, previousModule, previousScope] = query.queryKey;
+      if (previousModule === module && hashKey([previousScope]) === hashKey([scope])) return previous;
+    },
     queryFn: ({ signal }) =>
       api<AnalyticsResult>(`/analytics/${module}/query`, {
         method: 'POST',
@@ -406,6 +413,8 @@ export function AnalyticsWorkspace({
       comparison: String(configuration.comparison || 'none'),
       asOfDate: preferences.asOfDate || undefined,
     };
+    if (module === 'revenue' && restored.comparison === 'previous-period' && !isSingleMonth(restored))
+      restored.comparison = 'previous-year';
     setDraft(restored);
     setApplied(restored);
     setComparisonDisabled(restored.comparison === 'none');
@@ -538,7 +547,7 @@ export function AnalyticsWorkspace({
               ? {
                   ...filterDraft,
                   periodMode: 'selected' as const,
-                  comparison: comparisonFor(activeMetric, filterDraft.dimension),
+                  comparison: comparisonFor(activeMetric, filterDraft),
                   ...(filterDraft.dimension !== 'projectName' && { expandedProjects: undefined }),
                 }
               : { ...draft };

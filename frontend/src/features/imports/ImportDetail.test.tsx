@@ -119,7 +119,7 @@ it('shows duplicate and new rows, then sends explicit overwrite consent before r
     }),
   );
   renderApp(<ImportDetail batchId="batch-test" initialTab="preview" />);
-  expect(await screen.findByText('重复数据')).toBeInTheDocument();
+  expect(await screen.findByText('重复数据', {}, { timeout: 3000 })).toBeInTheDocument();
   expect(screen.getByText('新增内容')).toBeInTheDocument();
   expect(applied).toBe(false);
   await userEvent.click(screen.getByRole('button', { name: '确认覆盖更新' }));

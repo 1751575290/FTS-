@@ -55,6 +55,7 @@ public class AnalyticsService {
             latestMonth=reader.latestPeriod(access.currentUser().id(),primary,query.data());
             if(latestMonth!=null) query=query.withPeriods(YearMonth.parse(latestMonth).withMonth(1).toString(),latestMonth);
         }
+        if(module.equals("revenue") && comparison.equals("previous-period") && !singleMonth(query)) comparison="previous-year";
         String dimension=query.dimension()==null?switch(module) { case "revenue"->"projectName";case "expense"->"departmentName";default->primary.equals("investment_pnl")?"accountName":primary.equals("fund_position")?"fundName":"category"; }:query.dimension();
         if(!(module.equals("revenue") && Set.of("projectRegion","none").contains(dimension)) && Set.of("decimal","integer").contains(catalog.dataset(primary).field(dimension).path("type").asText())) throw new ApiException(400,"INVALID_DIMENSION","请选择非数值维度");
         LocalDate asOf=asOf(query);
@@ -72,33 +73,35 @@ public class AnalyticsService {
         var cardMetrics=latestMonth==null?metrics:calculate(module,cardContext,new LinkedHashSet<>(selected));
         AnalyticsContext previous=null;
         var cardSources=new LinkedHashMap<String,Object>();
+        String companyCoverageNotice=null;
         if(module.equals("revenue")) {
-            for(var mode:List.of("previous-year","previous-period")) {
-                var compared=compare(module,cardQuery,cardContext,cardMetrics,mode,new LinkedHashSet<>(selected),latestMonth==null && mode.equals(comparison));
-                var baseline=compared==null?null:compared.cardPrevious();
+            // An unbounded pinned query still reports why its comparisons are unavailable.
+            boolean unboundedPin=cardQuery.versionIds()!=null && cardQuery.periodFrom()==null && cardQuery.periodTo()==null;
+            var modes=singleMonth(cardQuery)||unboundedPin?List.of("previous-year","previous-period"):List.of("previous-year");
+            for(var mode:modes) {
+                var baseline=compare(module,cardQuery,cardContext,cardMetrics,mode,new LinkedHashSet<>(selected),latestMonth==null && mode.equals(comparison));
                 var provenance=new LinkedHashMap<String,Object>();
                 provenance.put("sourceVersions",baseline==null?List.of():List.copyOf(baseline.sourceVersions.values()));
                 provenance.put("ruleVersions",baseline==null?List.of():List.copyOf(baseline.ruleVersions.values()));
                 if(baseline!=null) {
+                    if(mode.equals("previous-period"))companyCoverageNotice=baseline.companyCoverageNotice;
                     provenance.put("scope",Map.of("periodFrom",baseline.query.periodFrom(),"periodTo",baseline.query.periodTo()));
-                    var cardCurrent=compared.cardCurrent();
-                    provenance.put("currentScope",Map.of("periodFrom",cardCurrent.query.periodFrom(),"periodTo",cardCurrent.query.periodTo()));
-                    provenance.put("currentSourceVersions",List.copyOf(cardCurrent.sourceVersions.values()));
-                    provenance.put("currentRuleVersions",List.copyOf(cardCurrent.ruleVersions.values()));
+                    provenance.put("currentScope",Map.of("periodFrom",cardContext.query.periodFrom(),"periodTo",cardContext.query.periodTo()));
+                    provenance.put("currentSourceVersions",List.copyOf(cardContext.sourceVersions.values()));
+                    provenance.put("currentRuleVersions",List.copyOf(cardContext.ruleVersions.values()));
                 }
                 cardSources.put(mode,provenance);
                 if(mode.equals(comparison)) {
-                    var chartCompared=latestMonth==null?compared:compare(module,query,context,metrics,mode,new LinkedHashSet<>(selected),true);
-                    previous=chartCompared==null?null:chartCompared.chartPrevious();
+                    previous=latestMonth==null?baseline:compare(module,query,context,metrics,mode,new LinkedHashSet<>(selected),true);
                 }
             }
         } else {
-            var compared=compare(module,query,context,metrics,comparison,new LinkedHashSet<>(selected),true);
-            previous=compared==null?null:compared.chartPrevious();
+            previous=compare(module,query,context,metrics,comparison,new LinkedHashSet<>(selected),true);
         }
         var result=new LinkedHashMap<String,Object>();var scope=new LinkedHashMap<String,Object>();
         scope.put("companyIds",context.companies);scope.put("periodFrom",query.periodFrom());scope.put("periodTo",query.periodTo());scope.put("asOfDate",asOf==null?null:asOf.toString());scope.put("releaseId",query.releaseId());scope.put("dimension",dimension);
         result.put("scope",scope);result.put("version",fingerprint(context));
+        if(companyCoverageNotice!=null)result.put("companyCoverageNotice",companyCoverageNotice);
         var reasons=metrics.stream().flatMap(m->m.reasons.stream()).distinct().toList();
         String readiness=metrics.stream().allMatch(m->m.status().equals("READY"))?"READY":metrics.stream().allMatch(m->m.status().equals("NO_DATA"))?"NO_DATA":"PENDING";
         result.put("readiness",Map.of("status",readiness,"reasons",reasons,"groupsTruncated",context.truncated,"missingCoverage",List.copyOf(context.missingCoverage.values())));
@@ -128,6 +131,14 @@ public class AnalyticsService {
             var ordered=RevenueOrdering.apply(table,query);table=ordered.rows();displayTruncated=ordered.truncated()||seriesTruncated;
             result.put("readiness",Map.of("status",readiness,"reasons",reasons,"groupsTruncated",context.truncated||displayTruncated,"missingCoverage",List.copyOf(context.missingCoverage.values())));
         }
+        if(module.equals("revenue") && dimension.equals("projectName") && !table.isEmpty()) {
+            var counts=reader.projectChildCounts(context.owner,query.data(),context.projectIncomeRules,context.projectCostRules);
+            for(var row:table) {
+                var key=new AggregateReader.ProjectKey((String)row.get("projectGroup"),(String)row.get("currency"),(String)row.get("sourceUnit"));
+                var count=counts.get(key);
+                row.put("projectChildCount",count==null?0:count.forMetric((String)row.get("metric")));
+            }
+        }
         result.put("breakdowns",table);result.put("table",table);
         if(module.equals("revenue") && Set.of("projectName","projectRegion").contains(dimension)) {
             var profit=metrics.stream().filter(metric->metric.key.equals("grossProfit")).findFirst();
@@ -136,6 +147,7 @@ public class AnalyticsService {
             result.put("lossProjects",complete?table.stream().filter(row->row.get("metric").equals("grossProfit") && row.get("value")!=null && new BigDecimal((String)row.get("value")).signum()<0).toList():List.of());
         }
         result.put("sourceVersions",List.copyOf(context.sourceVersions.values()));result.put("ruleVersions",List.copyOf(context.ruleVersions.values()));
+        if(module.equals("revenue") && previous!=null && previous.baselineIssue!=null)result.put("comparisonNotice",previous.baselineIssue);
         result.put("comparisonSourceVersions",previous==null?List.of():List.copyOf(previous.sourceVersions.values()));
         result.put("comparisonRuleVersions",previous==null?List.of():List.copyOf(previous.ruleVersions.values()));
         if(previous!=null) result.put("comparisonScope",Map.of("periodFrom",previous.query.periodFrom(),"periodTo",previous.query.periodTo()));
@@ -144,6 +156,10 @@ public class AnalyticsService {
             childFilters.add(new DataQuery.Filter("projectGroup","in",query.expandedProjects()));
             var childQuery=new AnalyticsQuery(query.companyIds(),query.periodFrom(),query.periodTo(),query.currency(),query.releaseId(),childFilters,query.sort(),query.page(),query.pageSize(),selected,"projectRegion",comparison,query.asOfDate(),query.versionIds(),query.dimensionOrder(),"selected",query.dimensionSort(),query.dimensionSortMetric(),null);
             var children=query(module,childQuery);
+            if(children.get("companyCoverageNotice") instanceof String notice && !notice.equals(companyCoverageNotice)) {
+                var prefix=companyCoverageNotice==null?"":companyCoverageNotice+"。";
+                result.put("companyCoverageNotice",prefix+"展开项目（"+String.join("、",query.expandedProjects())+"）"+notice);
+            }
             @SuppressWarnings("unchecked") var childRows=(List<Map<String,Object>>)children.get("table");
             // Child contribution shares keep the complete parent query denominator.
             for(var row:childRows) {
@@ -171,7 +187,11 @@ public class AnalyticsService {
             var accounts=Set.of("accountCode","accountName","accountLevel1");
             if(context.query.filters().stream().anyMatch(filter->accounts.contains(filter.field())))
                 denominator.reasons.add("费用科目筛选无法映射到营业收入，请移除科目筛选后查看费用率");
-            else if(access.currentUser().modules().contains("revenue")) denominator=revenue.calculate(context,false).getFirst();
+            else if(access.currentUser().modules().contains("revenue")) {
+                denominator=revenue.calculate(context,false).getFirst();
+                if(!ExpenseCoverage.hasIncomePartitions(context))
+                    denominator.reasons.add("部分费用公司、账簿或月份缺少对应收入数据，费用率暂不计算");
+            }
             else denominator.reasons.add("缺少收入模块权限，费用率分母不可读取");
             var rate=MetricResult.derive("expenseRatio","费用率","费用总额÷相同公司、期间、币种及可映射筛选范围的已确认营业收入×100%。",expense,denominator,true);
             if(accounts.contains(context.dimension)) {
@@ -186,8 +206,8 @@ public class AnalyticsService {
         visible.forEach(context::checkCoverage);
         return visible;
     }
-    private record ComparisonScopes(AnalyticsContext chartPrevious,AnalyticsContext cardCurrent,AnalyticsContext cardPrevious) {}
-    private ComparisonScopes compare(String module,AnalyticsQuery query,AnalyticsContext current,List<MetricResult> metrics,String mode,Set<String> selected,boolean chartComparison) {
+    private static boolean singleMonth(AnalyticsQuery query) { return query.periodFrom()!=null && query.periodFrom().equals(query.periodTo()); }
+    private AnalyticsContext compare(String module,AnalyticsQuery query,AnalyticsContext current,List<MetricResult> metrics,String mode,Set<String> selected,boolean chartComparison) {
         if(mode.equals("none")) return null;
         if(query.releaseId()!=null || query.versionIds()!=null || query.periodFrom()==null || query.periodTo()==null) {
             metrics.forEach(m->{
@@ -204,51 +224,40 @@ public class AnalyticsService {
         previous.projectCodes=current.projectCodes;
         previous.completeRanking=current.completeRanking;
         var prior=calculate(module,previous,selected);
-        // Card totals stay on the selected range; monthly changes compare only its closing month.
-        var cardCurrent=current;var cardPrevious=previous;
-        var cardMetrics=metrics;var cardPrior=prior;
-        if(module.equals("revenue") && mode.equals("previous-period") && !from.equals(to)) {
-            cardCurrent=monthContext(current,query,to);
-            cardPrevious=monthContext(current,query,to.minusMonths(1));
-            cardMetrics=calculate(module,cardCurrent,selected);
-            cardPrior=calculate(module,cardPrevious,selected);
+        if(module.equals("revenue")) {
+            if(mode.equals("previous-period") && singleMonth(query))
+                previous.companyCoverageNotice=RevenueBaseline.companyDifference(current,previous);
+            if(previous.companyCoverageNotice==null)previous.baselineIssue=RevenueBaseline.issue(current,previous);
         }
         for(var metric:metrics) {
             var old=prior.stream().filter(m->m.key.equals(metric.key)).findFirst().orElseThrow();
+            var comparison=comparisonValue(metric,old,previous);
             if(module.equals("revenue")) {
-                var cardMetric=cardMetrics.stream().filter(m->m.key.equals(metric.key)).findFirst().orElseThrow();
-                var cardOld=cardPrior.stream().filter(m->m.key.equals(metric.key)).findFirst().orElseThrow();
-                var cardValue=comparisonValue(cardMetric,cardOld,cardPrevious);
-                cardValue.put("currentValue",MetricResult.decimal(cardMetric.value()));
-                cardValue.put("currentPeriodFrom",cardCurrent.query.periodFrom());cardValue.put("currentPeriodTo",cardCurrent.query.periodTo());
-                cardValue.put("currentVersion",fingerprint(cardCurrent));
+                var cardValue=new LinkedHashMap<>(comparison);
+                cardValue.put("currentValue",MetricResult.decimal(metric.value()));
+                cardValue.put("currentPeriodFrom",current.query.periodFrom());cardValue.put("currentPeriodTo",current.query.periodTo());
+                cardValue.put("currentVersion",fingerprint(current));
                 metric.comparisons.put(mode,cardValue);
             }
-            if(chartComparison) metric.comparison=comparisonValue(metric,old,previous);
+            if(chartComparison) metric.comparison=comparison;
             if(module.equals("revenue") && chartComparison) {
-                metric.prior=old;metric.periodShift=shift;metric.periodDimension=current.dimension.equals("period");
+                metric.prior=previous.baselineIssue==null?old:null;
+                metric.periodShift=shift;metric.periodDimension=current.dimension.equals("period");
                 metric.comparisonTruncated=current.truncated || previous.truncated;
             }
         }
-        // Comparison provenance has a separate fingerprint and is returned separately from current data versions.
-        return new ComparisonScopes(previous,cardCurrent,cardPrevious);
-    }
-    private AnalyticsContext monthContext(AnalyticsContext current,AnalyticsQuery query,YearMonth month) {
-        var data=new DataQuery(current.companies,month.toString(),month.toString(),query.currency(),null,query.filters(),List.of(),1,50);
-        var context=new AnalyticsContext(current.owner,data,current.companies,current.dimension,month.atEndOfMonth(),reader,catalog,rules);
-        context.projectCodes=current.projectCodes;
-        return context;
+        return previous;
     }
     private Map<String,Object> comparisonValue(MetricResult metric,MetricResult old,AnalyticsContext previous) {
         var value=new LinkedHashMap<String,Object>();
-        boolean compatible=metric.value()!=null && old.value()!=null && metric.totals.keySet().equals(old.totals.keySet());
+        boolean compatible=previous.baselineIssue==null && metric.value()!=null && old.value()!=null && metric.totals.keySet().equals(old.totals.keySet());
         value.put("status",compatible?"READY":"PENDING");value.put("value",MetricResult.decimal(compatible?old.value():null));
         BigDecimal change=compatible?metric.value().subtract(old.value()):null;
         value.put("change",MetricResult.decimal(change));value.put("changeRate",MetricResult.decimal(compatible?FinancialMath.percent(change,old.value().abs()):null));
         value.put("periodFrom",previous.query.periodFrom());value.put("periodTo",previous.query.periodTo());value.put("version",fingerprint(previous));
         if(!compatible) {
             String period=previous.query.periodFrom().equals(previous.query.periodTo())?previous.query.periodFrom():previous.query.periodFrom()+"～"+previous.query.periodTo();
-            value.put("reason",previous.sourceVersions.isEmpty()?"缺少 "+period+" 基期数据":"本期或基期数据、单位或规则尚不可比");
+            value.put("reason",previous.baselineIssue!=null?previous.baselineIssue:previous.sourceVersions.isEmpty()?"缺少 "+period+" 基期数据":"本期或基期数据、单位或规则尚不可比");
         }
         return value;
     }

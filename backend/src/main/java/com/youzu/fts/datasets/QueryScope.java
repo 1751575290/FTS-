@@ -18,7 +18,11 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class QueryScope {
-    public record Selection(String dataset,List<String> companyIds,List<UUID> versionIds,String fingerprint,UUID releaseId,List<Map<String,Object>> partitions) {}
+    public record Selection(String dataset,List<String> companyIds,List<UUID> versionIds,String fingerprint,UUID releaseId,List<Map<String,Object>> partitions) {
+        public List<String> partitionCompanies() {
+            return partitions.stream().map(p->(String)p.get("companyId")).distinct().sorted().toList();
+        }
+    }
     private final JdbcTemplate jdbc;
     private final NamedParameterJdbcTemplate named;
     private final AccessPolicy access;
@@ -67,7 +71,7 @@ public class QueryScope {
             String periods="";
             if(query.periodFrom()!=null) { periods+=" AND (p.period IS NULL OR p.period>=:periodFrom)"; parameters.put("periodFrom",query.periodFrom()); }
             if(query.periodTo()!=null) { periods+=" AND (p.period IS NULL OR p.period<=:periodTo)"; parameters.put("periodTo",query.periodTo()); }
-            partitions=named.queryForList("SELECT p.id AS \"partitionId\",p.active_version_id AS \"versionId\",p.dataset,p.company_id AS \"companyId\",p.period,p.as_of_date::text AS \"asOfDate\" FROM fts_data_partition p WHERE p.dataset=:dataset AND p.company_id IN (:companies) AND p.active_version_id IS NOT NULL"+periods,parameters);
+            partitions=named.queryForList("SELECT p.id AS \"partitionId\",p.active_version_id AS \"versionId\",p.dataset,p.company_id AS \"companyId\",p.period,p.ledger,p.as_of_date::text AS \"asOfDate\" FROM fts_data_partition p WHERE p.dataset=:dataset AND p.company_id IN (:companies) AND p.active_version_id IS NOT NULL"+periods,parameters);
         }
         if(partitions.stream().map(p->p.get("partitionId")).distinct().count()!=partitions.size())
             throw new ApiException(400,"CONFLICTING_PARTITION_VERSIONS","同一数据分区只能选择一个版本，不能将修订前后版本相加");
@@ -82,7 +86,7 @@ public class QueryScope {
     }
     private List<Map<String,Object>> loadVersions(String dataset,List<String> companies,List<UUID> versions) {
         if(versions.isEmpty() || companies.isEmpty()) return List.of();
-        return named.queryForList("SELECT p.id AS \"partitionId\",v.id AS \"versionId\",p.dataset,p.company_id AS \"companyId\",p.period,p.as_of_date::text AS \"asOfDate\" FROM fts_partition_version v JOIN fts_data_partition p ON p.id=v.partition_id WHERE v.id IN (:versions) AND p.dataset=:dataset AND p.company_id IN (:companies)",Map.of("versions",versions,"dataset",dataset,"companies",companies));
+        return named.queryForList("SELECT p.id AS \"partitionId\",v.id AS \"versionId\",p.dataset,p.company_id AS \"companyId\",p.period,p.ledger,p.as_of_date::text AS \"asOfDate\" FROM fts_partition_version v JOIN fts_data_partition p ON p.id=v.partition_id WHERE v.id IN (:versions) AND p.dataset=:dataset AND p.company_id IN (:companies)",Map.of("versions",versions,"dataset",dataset,"companies",companies));
     }
     private static String fingerprint(List<UUID> versions) {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(versions.toString().getBytes(StandardCharsets.UTF_8))); }

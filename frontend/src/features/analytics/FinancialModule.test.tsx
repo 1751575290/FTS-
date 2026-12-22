@@ -203,6 +203,9 @@ function ImportEntryHarness({ module }: { module: string }) {
 }
 function useImportCatalog() {
   server.use(
+    http.post('*/api/analytics/investment/workspace', () =>
+      HttpResponse.json({ groups: [], dataset: 'investment_position', query: { versionIds: [] } }),
+    ),
     http.get('*/api/templates', () => HttpResponse.json(importTemplates)),
     http.get('*/api/templates/:id', ({ params }) =>
       HttpResponse.json(importTemplates.find((template) => template.id === params.id)),
@@ -307,6 +310,59 @@ it('exports the displayed analysis source scope in place, excluding unapplied fi
   });
   expect(screen.getByLabelText('当前导入路径')).not.toHaveTextContent('/exports');
 });
+it('switches investment boards, toggles percentages and drills into the exact project snapshot', async () => {
+  useImportCatalog();
+  const project = {
+    company: 'C001',
+    id: 'code1',
+    label: '合成项目',
+    value: '12',
+    cumulative: '100',
+    share: '100',
+  };
+  const point = { account: '合成科目', label: '股权', value: '12', share: '100' };
+  server.use(
+    http.post('*/api/analytics/investment/workspace', () =>
+      HttpResponse.json({
+        asOfDate: '2025-12-31',
+        dataset: 'investment_position',
+        query: { companyIds: [], versionIds: ['fixed'], filters: [], sort: [], page: 1, pageSize: 50 },
+        groups: [
+          {
+            currency: 'CNY',
+            unit: '元',
+            dates: ['2025-12-31'],
+            count: 1,
+            total: '12',
+            missing: 0,
+            projects: [project],
+            assets: [point],
+            accounts: [{ ...point, label: '合成科目' }],
+            profits: [],
+            losses: [],
+          },
+        ],
+      }),
+    ),
+  );
+  renderApp(<ImportEntryHarness module="investment" />);
+  expect(await screen.findByRole('img', { name: '投资资产构成' })).toBeVisible();
+  await userEvent.click(screen.getByText('百分比'));
+  await userEvent.click(screen.getByRole('button', { name: /项目集中度/ }));
+  expect(await screen.findByRole('img', { name: '项目集中度' })).toBeVisible();
+  expect(screen.getByText('合成项目')).toBeVisible();
+  await userEvent.click(screen.getByRole('button', { name: '查看来源' }));
+  const search = screen.getByLabelText('当前导入路径').textContent!.split('?')[1];
+  expect(JSON.parse(new URLSearchParams(search).get('query')!)).toMatchObject({
+    versionIds: ['fixed'],
+    filters: [
+      { field: 'unit', value: '元' },
+      { field: 'investeeId', value: 'code1' },
+      { field: 'companyId', value: 'C001' },
+    ],
+  });
+  expect(await screen.findByRole('combobox', { name: '数据集' })).toBeVisible();
+});
 it('uses the selected investment dataset and makes analysis imports choose an active template explicitly', async () => {
   useImportCatalog();
   renderApp(<ImportEntryHarness module="investment" />);
@@ -348,6 +404,25 @@ it.each([
 });
 it('opens active dataset details from import without reusing persisted release, version or filter scope', async () => {
   useImportCatalog();
+  server.use(
+    http.post('*/api/analytics/expense/workspace', () =>
+      HttpResponse.json({
+        scope: { companyIds: [], filters: [], sort: [], page: 1, pageSize: 50 },
+        metrics: [],
+        sections: [],
+        rateSeries: [],
+        notes: [],
+        rate: {
+          key: 'expenseRatio',
+          label: '费用率',
+          value: null,
+          unit: '%',
+          status: 'PENDING',
+          reasons: ['缺少可比收入'],
+        },
+      }),
+    ),
+  );
   const oldFilters = {
     companyIds: ['C001'],
     periodFrom: '2025-01',
@@ -410,7 +485,7 @@ it('opens active dataset details from import without reusing persisted release, 
     );
   }
   renderApp(<ActiveReturnHarness />);
-  await waitForAnalysisReady();
+  await screen.findByLabelText('费用指标卡');
   await userEvent.click(screen.getByRole('button', { name: '查看已生效明细' }));
   expect(await screen.findByText('当前生效逐条明细')).toBeInTheDocument();
   expect(screen.queryByText(/已发布快照|已固定源数据版本/)).not.toBeInTheDocument();
@@ -649,32 +724,35 @@ it('opens expense ratio denominator as classified revenue and returns to the exp
         },
       ]),
     ),
-    http.post('*/api/analytics/expense/query', () =>
+    http.post('*/api/analytics/expense/workspace', () =>
       HttpResponse.json({
         scope: { companyIds: ['C001'], periodFrom: '2026-12', periodTo: '2026-12' },
-        version: 'test',
-        readiness: { status: 'READY', reasons: [], groupsTruncated: false },
-        metrics: [
-          {
-            key: 'expenseRatio',
-            label: '费用率',
-            value: '10',
-            unit: '%',
-            currency: 'CNY',
-            groups: [],
-            status: 'READY',
-            reasons: [],
-            sourceDatasets: ['expense', 'revenue_cost'],
-            comparison: { status: 'NOT_REQUESTED' },
-          },
-        ],
-        table: [],
-        breakdowns: [],
-        series: [],
-        sourceVersions: [{ dataset: 'revenue_cost', companyId: 'C001', partitionId: 'p', versionId: 'v' }],
-        ruleVersions: [
-          { companyId: 'C001', ruleKey: 'revenue-classification', versionId: 'rule', version: 1 },
-        ],
+        metrics: [],
+        sections: [],
+        rateSeries: [],
+        rate: {
+          key: 'expenseRatio',
+          label: '费用率',
+          value: '10',
+          unit: '%',
+          currency: 'CNY',
+          groups: [],
+          status: 'READY',
+          reasons: [],
+          sourceDatasets: ['expense', 'revenue_cost'],
+          comparison: { status: 'NOT_REQUESTED' },
+        },
+        denominatorQuery: {
+          companyIds: ['C001'],
+          periodFrom: '2026-12',
+          periodTo: '2026-12',
+          filters: [],
+          sort: [],
+          page: 1,
+          pageSize: 50,
+          versionIds: ['v'],
+          revenueSource: { metric: 'revenue', ruleVersionIds: ['rule'] },
+        },
       }),
     ),
     http.post('*/api/datasets/revenue_cost/query', async ({ request }) => {

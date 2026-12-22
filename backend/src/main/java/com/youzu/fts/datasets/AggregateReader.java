@@ -71,8 +71,8 @@ public class AggregateReader {
                 var classification=classifications.get(i);
                 if(!scope.companyIds().contains(classification.company()) || !companies.add(classification.company()) || classification.values().isEmpty() || Math.abs(classification.sign())!=1)
                     throw new IllegalArgumentException("Invalid internal company classification");
-                String predicate="(d.company_id=:ruleCompany"+i+" AND "+QuerySql.expression(definition,classification.field())+" IN (:ruleValues"+i+"))";
-                params.put("ruleCompany"+i,classification.company());params.put("ruleValues"+i,classification.values());params.put("ruleSign"+i,classification.sign());
+                String predicate=classificationPredicate(definition,classification,params,Integer.toString(i));
+                params.put("ruleSign"+i,classification.sign());
                 selectors.add(predicate);cases.add("WHEN "+predicate+" THEN :ruleSign"+i);
             }
             sql=new QuerySql.Compiled(sql.where()+" AND ("+(selectors.isEmpty()?"FALSE":String.join(" OR ",selectors))+")",sql.order(),params);
@@ -93,6 +93,59 @@ public class AggregateReader {
             throw new ApiException(422,"ANALYSIS_GROUP_LIMIT","分析分组过多，请缩小公司或期间范围后排序");
         return new Result(scope,totals,limit(dimensions,groupLimit),limit(trend,groupLimit),dimensions.size()>groupLimit || trend.size()>groupLimit);
     }
+    private static String classificationPredicate(DatasetCatalog.Definition definition,CompanyClassification rule,
+                                                  Map<String,Object> params,String suffix) {
+        params.put("ruleCompany"+suffix,rule.company());
+        params.put("ruleValues"+suffix,rule.values());
+        return "(d.company_id=:ruleCompany"+suffix+" AND "+QuerySql.expression(definition,rule.field())+" IN (:ruleValues"+suffix+"))";
+    }
+    public record RevenueUnit(String company,String ledger,String currency,String unit) {}
+    public Map<RevenueUnit,Set<String>> revenueMonths(UUID owner,DataQuery query) {
+        var scope=scopes.resolveAs(owner,"revenue_cost",query,null);
+        var sql=QuerySql.compile(catalog.dataset("revenue_cost"),query,scope.companyIds(),scope.versionIds());
+        var months=new HashMap<RevenueUnit,Set<String>>();
+        jdbc.query("SELECT DISTINCT d.company_id,d.ledger,d.currency,d.unit,d.period FROM fts_data_row d WHERE "+sql.where(),
+                sql.parameters(),rs->{
+                    var unit=new RevenueUnit(rs.getString("company_id"),rs.getString("ledger"),rs.getString("currency"),rs.getString("unit"));
+                    months.computeIfAbsent(unit,k->new HashSet<>()).add(rs.getString("period"));
+                });
+        return months;
+    }
+    public record ProjectKey(String group,String currency,String unit) {}
+    public record ChildCounts(int revenue,int cost,int combined) {
+        public int forMetric(String metric) {
+            return switch(metric) { case "revenue" -> revenue; case "cost" -> cost; default -> combined; };
+        }
+    }
+    public Map<ProjectKey,ChildCounts> projectChildCounts(UUID owner,DataQuery query,
+            List<CompanyClassification> revenues,List<CompanyClassification> costs) {
+        var definition=catalog.dataset("revenue_cost");
+        var scope=scopes.resolveAs(owner,"revenue_cost",query,null);
+        var sql=QuerySql.compile(definition,query,scope.companyIds(),scope.versionIds());
+        var params=new LinkedHashMap<>(sql.parameters());
+        var income=new StringJoiner(" OR ").setEmptyValue("FALSE");
+        var cost=new StringJoiner(" OR ").setEmptyValue("FALSE");
+        for(int i=0;i<revenues.size();i++)income.add(classificationPredicate(definition,revenues.get(i),params,"R"+i));
+        for(int i=0;i<costs.size();i++)cost.add(classificationPredicate(definition,costs.get(i),params,"C"+i));
+        var counts=new HashMap<ProjectKey,ChildCounts>();
+        // Group by the same tuple as expansion, including a missing region. A pair in both
+        // classifications contributes only once to profit and margin.
+        String statement="""
+            WITH children AS (
+                SELECT %s AS parent,d.currency,d.unit,%s AS child,
+                       bool_or(%s) AS income,bool_or(%s) AS cost
+                FROM fts_data_row d WHERE %s GROUP BY 1,2,3,4
+            )
+            SELECT parent,currency,unit,count(*) FILTER (WHERE income) AS revenue_count,
+                   count(*) FILTER (WHERE cost) AS cost_count,count(*) AS combined_count
+            FROM children WHERE parent IS NOT NULL AND (income OR cost) GROUP BY parent,currency,unit
+            """.formatted(dimension(definition,"projectGroup"),dimension(definition,"projectRegion"),income,cost,sql.where());
+        jdbc.query(statement,params,rs->{
+            var key=new ProjectKey(rs.getString("parent"),rs.getString("currency"),rs.getString("unit"));
+            counts.put(key,new ChildCounts(rs.getInt("revenue_count"),rs.getInt("cost_count"),rs.getInt("combined_count")));
+        });
+        return counts;
+    }
     public long unclassified(UUID owner,String dataset,DataQuery query,String field,List<String> known) {
         var definition=catalog.dataset(dataset);var scope=scopes.resolveAs(owner,dataset,query,null);
         var sql=QuerySql.compile(definition,query,scope.companyIds(),scope.versionIds());
@@ -108,6 +161,7 @@ public class AggregateReader {
         return jdbc.query("SELECT currency,unit,MAX(value) AS value,SUM(n) AS n,SUM(missing) AS missing FROM (SELECT d.currency,d.unit,SUM("+amount+") AS value,COUNT(*) AS n,COUNT(*)-COUNT("+amount+")+COUNT(*) FILTER (WHERE "+amount+"<0 OR "+dimensionSql+" IS NULL) AS missing FROM fts_data_row d WHERE "+sql.where()+" GROUP BY d.currency,d.unit,"+dimensionSql+") complete_groups GROUP BY currency,unit",sql.parameters(),(rs,n)->group(rs,false));
     }
     private String dimension(DatasetCatalog.Definition definition,String key) {
+        if(QuerySql.expenseLevel(definition,key))return QuerySql.expression(definition,key);
         if(definition.id().equals("revenue_cost") && key.equals("projectGroup"))return QuerySql.expression(definition,"projectGroup");
         if(definition.id().equals("revenue_cost") && key.equals("projectRegion"))
             return "jsonb_build_array("+QuerySql.expression(definition,"projectCode")+","+QuerySql.expression(definition,"mappedRegion")+")::text";
@@ -123,6 +177,30 @@ public class AggregateReader {
             String code=rs.getString("code");if(code!=null)labels.put(code,rs.getString("name"));
         });
         return labels;
+    }
+    public record MonthlyGroup(String period,Group group) {}
+    public record ExpenseBucket(String dimension,String currency,String unit) {}
+    public record ExpenseSource(String company,String ledger) {}
+    public Map<ExpenseBucket,Set<ExpenseSource>> expenseSources(UUID owner,DataQuery query,String field) {
+        var definition=catalog.dataset("expense");
+        var scope=scopes.resolveAs(owner,"expense",query,null);
+        var sql=QuerySql.compile(definition,query,scope.companyIds(),scope.versionIds());
+        String dim=field==null?"NULL::text":dimension(definition,field);
+        var sources=new HashMap<ExpenseBucket,Set<ExpenseSource>>();
+        jdbc.query("SELECT DISTINCT "+dim+" AS dimension,d.currency,d.unit,d.company_id,d.ledger FROM fts_data_row d WHERE "+sql.where(),
+            sql.parameters(),rs->{
+                var bucket=new ExpenseBucket(rs.getString("dimension"),rs.getString("currency"),rs.getString("unit"));
+                sources.computeIfAbsent(bucket,k->new HashSet<>()).add(new ExpenseSource(rs.getString("company_id"),rs.getString("ledger")));
+            });
+        return sources;
+    }
+    public List<MonthlyGroup> expenseMonthly(UUID owner,DataQuery query,String dimension) {
+        var definition=catalog.dataset("expense");var scope=scopes.resolveAs(owner,"expense",query,null);
+        var sql=QuerySql.compile(definition,query,scope.companyIds(),scope.versionIds());
+        String dim=dimension(definition,dimension);
+        var result=jdbc.query("SELECT d.period,"+dim+" AS dimension,d.currency,d.unit,SUM(d.amount) AS value,COUNT(*) AS n,COUNT(*)-COUNT(d.amount) AS missing FROM fts_data_row d WHERE "+sql.where()+" GROUP BY d.period,"+dim+",d.currency,d.unit ORDER BY d.period,dimension,d.currency,d.unit LIMIT 10001",sql.parameters(),(rs,n)->new MonthlyGroup(rs.getString("period"),group(rs,true)));
+        if(result.size()>10000)throw new ApiException(422,"ANALYSIS_GROUP_LIMIT","月度分组过多，请缩小期间或公司范围");
+        return result;
     }
     private record GroupRow(String kind,Group group) {}
     private List<GroupRow> combinedGroups(QuerySql.Compiled sql,String amount,String dimension,String trend,boolean dimensionAscending,int groupLimit) {

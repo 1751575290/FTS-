@@ -214,3 +214,91 @@
 - 本地 8081 服务已确认进程归属后打包并后台重启，真实库 55433 的 V006 迁移成功。只读核对既有收入版本的发布元数据和固定历史明细总数一致；未在真实库执行恢复／删除。Playwright 验证系统设置导航选中、历史抽屉、当前版本禁止恢复、模块切换、显示已删除与重置、1280px 筛选条无水平溢出。初次浏览器脚本使用英文 Close 定位失败，按真实中文关闭按钮修正后通过。稳定状态表格前景 rgb(38,38,38)、透明度 1；私有页面截图均在忽略目录。
 
 日志：`.runtime/data-version-{api-red,api-green,edge-red,last-reference-red,import-regression,backend-final,ui-regression,ui-final,import-ui,types-final,build,package}.log`；迁移／接口及浏览器只读证据 `.runtime/data-version-live-check.json`、`.runtime/output/playwright/data-versions-browser.log`。
+
+## 费用专项与真实数据接入（2026-12-21）
+
+- 新增费用总览、四类费用构成、专项分析、固定与变动四个页面，复用 Ant Design 筛选、表格、月份范围、统一导入导出窗口及 Ant Design Charts。总览为四类费用月度堆积柱和费用率折线；专项支持科目、部门、客商、项目等维度及可清除金额排序。原表负值、混合性态与未分类保留；含负值或零合计不伪装为 100% 正向构成。展示金额按十进制字符串保留两位小数，原值和导出不变。
+- 服务端以 BigDecimal 计算金额、月度占比、同比与截止月环比。费用率严格使用同公司、同实际账簿、同月份、同币种单位的营业收入；部门、客商、科目等专属筛选只改变分子。固定费用历史版本缺少可比收入版本时不猜测分母。不完整基期保留已记录金额、基期独有组及来源下钻，但不计算不可靠变动。
+- 原表适配保留全部 29 列及公式缓存，仅明确的末尾完整 SUM 合计作为证据而非事实。按用户授权拆为 54,575 行生效批与 25 行 INVALID 待处理批，N 编码保持原值；修订批均指向原始整份文件。生效明细含 42,519 行四类期间费用，生成费用管理版本。独立 Decimal 对账四类费用及逐月金额一致，既有收入版本未改变。原文件、真实金额、凭据和截图仅存忽略目录。
+- 新 API、原格式导入、账簿隔离、缺月收入、内部空格客商编码、基期独有组、部门筛选隐藏缺收入月份等行为先红后绿。最终 `mvn -q '-Dtest=AnalyticsHttpIntegrationTest,ImportHttpIntegrationTest' test` 在隔离 PostgreSQL 55432 上 61 + 67 = 128 项通过，0 失败；真实库 55433 未执行集成测试。独立只读审查的所有重要发现已闭合。
+- `node node_modules/vitest/vitest.mjs run src/features/expense src/features/analytics/FinancialModule.test.tsx src/features/analytics/RevenueWorkspace.test.tsx --maxWorkers=1` 最终 23 项通过。首轮既有费用入口测试仍等待旧“分析结果”区域且缺新 API 夹具，按实际费用页面更新响应与就绪定位后通过，保留导入回跳清除旧范围断言。TypeScript、Vite 生产构建通过，保留既有图表分包体积提示。
+- 已将最新服务打包并后台启动于 8081。真实费用查询对账通过；实际筛选后导出 941 行，下载 Excel 行数与筛选明细完全一致，超过页面分页而未截断。25 行待处理批的失败 Excel 含全部 25 行及失败原因。默认全部公司费用率 PENDING，因部分费用公司缺匹配收入；人数、人均费用、可控成本及异常／跨期规则仍待补充，未用演示金额替代。
+
+- Playwright 真实页面验证总览、四类构成图、专项按部门聚合、排序及取消、单月查询、固定来源版本下钻、返回保留范围、重置、性态分析，1280px 页面无水平溢出。合成响应只用于独立检查完整费用率折线和堆积柱分色，结束后已移除，最终停留真实费用总览。首次脚本对缓存命中误等网络请求、排序清除定位及路由渲染时机的等待已修正；最终所有交互断言通过。
+
+日志：`.runtime/expense-{filter-coverage-red,backend-final,ui-final,build-final,package-final}.log`；对账 `.runtime/expense-verification.json`、`.runtime/expense-transfer-verification.json`；浏览器脚本 `.runtime/output/playwright/expense-{chart-check,real-check}.js`。本轮未上传 GitHub。
+
+## 2026-12-21 主干同步与费用接入后的收入分析回归
+
+- 远端默认 fetch 只跟踪开发分支，显式抓取 codex/fts-platform 后确认落后 2，使用 git merge --ff-only --autostash 快进到 0f997ec。接口文档合并时保留主干补充约定和费用接口，未合并路径为零。保留自动暂存备份。
+- 在 55432/fts_test 合成数据复现仅有费用的授权公司导致收入指标无值。分类与明细对账改用授权收入分区包含的公司，必需月份检查仍覆盖选定公司。有收入分区但缺规则仍待确认。首轮测试将单月四指标误计为 12 条，修正为核对四项指标名。独立复核发现旧费用率接口分母覆盖风险，未配置及已配置分类但缺收入分区两种场景均先红后绿。新费用率下钻固定对应账簿的分区与规则，排除其他账簿。
+- mvn -q -Dtest=AnalyticsHttpIntegrationTest test 最终 69 项通过，ImportHttpIntegrationTest 合并后 77 项通过。隔离打包 mvn -o -q -DskipTests package 成功。没有在实际库执行测试套件。
+- 费用图表下钻返回状态先红后绿。主干分母下钻旧接口夹具在新页失败，改用新接口固定查询并验证返回原分析。前端 vitest run src/features/expense src/features/analytics/FinancialModule.test.tsx src/features/analytics/RevenueWorkspace.test.tsx --maxWorkers=1 通过 25 项，npm run build 通过，保留既有分包大小警告。
+- 重启本地后端后 .runtime/check-revenue-scope.ps1 验证全部公司与仅收入分区公司四项卡片值一致，待确认原因清零，四项明细查询成功，三项金额核对一致。原浏览器会话重启后回到登录页，改用独立登录会话执行 node .runtime/verify-revenue-scope.cjs，四张卡片有值、图表可见、原分类提示消失。git diff --check HEAD 通过。未推送。
+
+## 2026-12-21 游戏项目展开与收起保留滚动位置
+
+- 查询展开地区时原图表被卸载。修复前 Chrome 实测页面和图表滚动位置从 200、1385 同时归零，RevenueHierarchy 四项指标的容器连续性测试均失败。仅同一收入项目查询切换展开项时保留原结果，其他筛选与版本切换不沿用。独立审查无阻断发现。
+- frontend 下 node node_modules/vitest/vitest.mjs run src/features/analytics/RevenueHierarchy.test.tsx src/features/analytics/AnalyticsWorkspace.test.tsx src/features/analytics/AnalysisChart.test.tsx --maxWorkers=1 通过 39 项。首次构建因占位数据类型推断失败，明确 AnalyticsResult 后 npm run build 通过，保留既有分包体积提示。
+- 本地 Chrome 运行 node .runtime/project-scroll.cjs 和 node .runtime/project-scroll-month.cjs，毛利图展开与收起前后页面均为 200，图表分别保持 1385 和 2671，上月同期模式按钮纵坐标不变。浏览器验证仅记录位置和状态。
+
+## 2026-12-21 分地区项目数量及费用总览悬浮框
+
+- 合并项目按本期授权、筛选、版本、指标、币种及单位统计实际下钻键（项目编码、映射地区），同一地区的不同项目编码可各自下钻，因此分别计数。同键多笔只计一次，毛利及毛利率用收入与成本的并集。图表与表格仅在多条时提供带数量的展开和收起按钮。独立复核后补测并修复历史单条和不可见项目占用展开限额的问题。
+- 隔离 PostgreSQL 55432/fts_test 的项目计数断言先红后绿。mvn -q -Dtest=AnalyticsHttpIntegrationTest test 70 项通过。前端 RevenueHierarchy、AnalyticsWorkspace、AnalysisChart 三个测试文件通过 40 项。npm run build 通过。node .runtime/cc-check.cjs 实测单条隐藏、多条计数、展开行数、表格一致性及滚动保持。后端已离线打包并重启，未修改实际财务数据。
+- 费用总览原悬浮框使用 stackY 变换后的 y 值，导致累计数与重复名称。改用原始分段金额、类别和共用配色，费用率用原始十进制值格式化。测试及 Chrome 单月对账先红后绿。node node_modules/vitest/vitest.mjs run src/features/expense --maxWorkers=1 通过 5 项。npm run build 通过，保留已有分包体积提示。node .runtime/expense-hover.cjs 实测四项与指标卡一致，四种颜色正确。node .runtime/expense-hover-rate.cjs 在隔离浏览器中以合成多月响应验证带折线、显示数字时四项和费用率同时出现。独立复核无阻断项。未推送。
+
+## 2026-12-21 收入指标卡期间
+
+- 期间使用卡片 metricScope，缺少时回退到 scope。按最新反馈将指标名与统计期间分开，指标名靠左，期间以小号灰字靠右。保留原按钮操作及读屏期间说明。
+- frontend 下 node node_modules/vitest/vitest.mjs run src/features/analytics/RevenueDefaultPeriod.test.tsx --maxWorkers=1 初始日期不可见的用例先红后绿。调整布局后 3 项通过，覆盖最新月份、全年和重置。npm run build 通过，保留既有分包提示。node .runtime/metric-layout.cjs 在 1667px 与 1280px 核对四个标题及日期同一行分列、日期右对齐。未推送。
+
+## 2026-12-21 收入分析同期比较与费用率核对
+
+- 收入、成本、毛利、毛利率单月可比较上月和上年，多月仅保留同比，可主动取消比较。恢复旧的多月环比状态时使用上年同期。默认最新月卡片和年度图表按各自期间处理。按授权筛选后的公司、账簿、币种和单位核对基期月份，缺失时展示提示并阻止基期金额、变动及基期下钻，保留本期及版本追溯。未修改费用率规则。
+- 多月、基期缺月、账簿及独立审查发现的筛选币种覆盖用例先红后绿。修复无起止期间的固定版本应保留待确认状态及恢复已保存同比两处回归。隔离 55432/fts_test 执行 mvn -q -Dtest=AnalyticsHttpIntegrationTest test 72 项通过。前端 vitest run RevenueDefaultPeriod、RevenueCardAnalysis、RevenueHierarchy、RevenueMetricCards、AnalyticsWorkspace --maxWorkers=2 共 52 项通过。npm run build 通过，既有分包提示保留。
+- 本地后端打包重启后 node .runtime/compare-real.cjs 验证单月切换、全年隐藏环比、基期缺失提示、刷新恢复和等价表格无基期下钻。首次自动化仅用 Tab 未提交完整月份，改用起止月份分别回车后通过。实际可比性依赖现有记录，无法从缺行推断零业务。
+- .runtime/check-expense-ratio.ps1 只读核对年度费用和收入公司范围、逐公司费用率状态，再对满足条件的公司统一查询，使用十进制独立复算与服务端一致。全部公司数据不足，未用子集替代。未推送。
+
+### 费用总览和单月基期覆盖
+- 隔离 PostgreSQL 55432/fts_test 运行 mvn -q -Dtest=AnalyticsHttpIntegrationTest test，75 项通过。先复现总览取错期间、跨缺月费用率消失、占比排序缺失和基期部分覆盖提示不准确。断言改用 BigDecimal 比较等值小数。独立审查后补齐默认和手选期间断点测试。
+- frontend 运行 node node_modules/vitest/vitest.mjs run src/features/expense src/features/analytics/FinancialModule.test.tsx src/features/analytics/RevenueMetricCards.test.tsx --maxWorkers=2，22 项通过。保留费用率收入来源可访问名称，修正可空币种类型。npm run build 通过，仍有大分块提示。
+- 本机服务空闲后备份重启。node .runtime/expense-default.cjs 以 Chrome 检查默认月与年度、单公司显式全年与单月。修正图表标记点导致的空白，三个场景画布均有内容，四格热力底色、卡高 132px、金额对齐且无溢出。收入四卡显示基期覆盖和缺失范围。只读核对负净额，导入数据无凭证摘要。
+- 可比性按公司、账簿、币种和单位的收入成本表记录判断，不确认单个科目没有记录时是否确属零发生。无逐科目完整性证明。未推送。
+
+### 部门路径汇总与收入单月环比
+- 隔离 PostgreSQL 55432/fts_test 先复现层级维度 400 和跨公司环比 PENDING。独立审查发现展开项目子查询提示未传递，补充失败用例后修复。mvn -q -Dtest=AnalyticsHttpIntegrationTest test 共 77 项通过。
+- node node_modules/vitest/vitest.mjs run src/features/expense src/features/analytics/FinancialModule.test.tsx src/features/analytics/RevenueMetricCards.test.tsx --maxWorkers=2 先复现层级选择与公司差异提示缺失，修复后 23 项通过。npm run build 通过，有大分块提示。
+- 本机空闲时备份并重启后端。node .runtime/levels.cjs 验证四卡恢复环比并显示差异提示，职工薪酬完整路径、一级至五级汇总的总额一致。层级依赖源名称短横线，内部连字符可能造成额外分层。未推送。
+
+### 费用分析入口合并及单项占比
+- 先验证旧页四入口、单项趋势与月度行下钻缺失。独立审查后补月度表和专项主题恢复，修正测试中同名选项的定位。frontend 下 node node_modules/vitest/vitest.mjs run src/features/expense src/features/analytics/FinancialModule.test.tsx src/features/analytics/RevenueMetricCards.test.tsx --maxWorkers=2 共 24 项通过。npm run build 成功，保留大分块提示。
+- node .runtime/merged-exp.cjs 实测两个分析入口、四项单独月度图、占比、期间汇总、二级科目构成、返回总览、专项月度构成及成本性态单面板。视觉检查修正重复右轴，折线和标记共用百分比刻度。未改后端或新增财务数据。人数、可控成本及异常规则仍依赖补充。未推送。
+
+### 费用图例与卡片取消选中
+- Chrome 本地检查 node .runtime/legend-exp.cjs 复现底部文字触及画布边界。调整绘图区底部留白后，宽屏、1200 像素窗口的总览、单项、二级科目换行图例及专项横向图例完整显示。
+- node node_modules/vitest/vitest.mjs run src/features/expense/ExpenseWorkspace.test.tsx --maxWorkers=1 先复现二次点击仍选中，修正后 7 项通过。node .runtime/toggle-exp.cjs 验证四类卡片重复点击、跨卡选择、二级构成取消返回。npm run build 通过，保留大分块提示。
+- 复核服务端费用率为四项期间费用合计除以同期营业收入，单项占比折线仍为费用构成。未改计算逻辑，未推送。
+
+### 统一费用筛选、月度构成与比较口径
+- 在隔离 PostgreSQL 测试库先复现覆盖差异阻止费用率、月环比以及部门过滤后覆盖提示缺失。mvn -q -Dtest=AnalyticsHttpIntegrationTest test 最终 81 项通过。mvn -o -q -DskipTests package 离线打包成功。
+- 构成入口、筛选后保留构成及矩阵交互先失败后修复。node node_modules/vitest/vitest.mjs run src/features/expense src/features/analytics/FinancialModule.test.tsx src/features/analytics/RevenueMetricCards.test.tsx --maxWorkers=2 共 27 项通过。npm run build 通过，仍有大分块警告。
+- Chrome 本地验证统一筛选栏、四类构成、占比切换、专项及固定与变动。只读复核最新月与全年费用率、收入来源及五项月环比差额。独立复核发现的筛选后公司覆盖差异和未应用条件提示已补齐。未执行全仓测试，未推送。
+
+### 费用主题级联菜单
+- 单测先复现缺少级联菜单和切换专项后沿用旧局部期间。修复后 node node_modules/vitest/vitest.mjs run src/features/expense src/features/analytics/FinancialModule.test.tsx src/features/analytics/RevenueMetricCards.test.tsx --maxWorkers=2 共 29 项通过。npm run build 成功，保留大分块警告。
+- node .runtime/cascade-ui.cjs 在 1660 × 940 验证管理费用构成、薪酬部门、游戏项目摊销、外包供应商、固定费用及返回总览，菜单未越界，未发现页面运行错误。独立评审提出的局部月份问题已修复。仅修改前端与说明，未重跑后端或全仓测试。
+
+### 投资、费用构成、税务与专题简版
+
+- 隔离 PostgreSQL 55432/fts_test 执行 mvn -q -Dtest=AnalyticsHttpIntegrationTest test，通过 84 项。投资接口先复现缺少工作台与分组问题，独立复核后按公司和项目编码隔离同码项目，限定明细公司，并标出成本缺失。投资持仓金额按已确认的人民币元口径准备，未核准的账簿、项目编码、基金主体、截止日与单位未自动映射或导入。
+- mvn -q "-Dtest=ImportHttpIntegrationTest#tax*" test 通过 4 项。新增测试先复现授权范围内汇总缺失，再验证跨页精确求和、月份和口径隔离及权限收窄。税务仍使用固定模板，横表须先人工转置。上游接口、正式税额、优惠和跨期风险统计规则待确认。
+- 前端 Vitest 投资、费用及相关回归 6 文件 40 项通过。新增专题与税务用例先复现缺少入口及汇总，随后修正重复表头与分段按钮的测试定位。vitest run src/features/prototypes src/features/master --maxWorkers=2 通过 6 文件 49 项。npm run build 成功，有产物体积提示。未运行全仓测试。
+- node .runtime/expense-summary-ui.cjs 验证费用构成二级汇总、三级科目与柱图切换。node .runtime/subject-check.cjs 验证合并瀑布、主体排名、商誉、研发双轴图、税务汇总响应和投资四图。首次选择到零高度网格线，改为检查有填充的图形后通过。投资查询返回 200，图形切换用合成响应。已备份并重启本地 8081 服务。独立复核后核对减值明细与总览同期计提，七个科目均为 3+i 加 1 等于 4+i。
+- 合并、单体和减值仅为可交互的独立样例。规则清单不生成分录，未自动归并原表客商或财务组织。未发布到远程环境。
+
+### 专题图表、投资与税务本地验证
+
+- 专题默认图表变更前新增用例出现四处失败。实现后补齐导航测试的税务查询与 CSRF 模拟。前端 vitest run src/features/prototypes src/app/WorkspaceNavigation.test.tsx src/app/BusinessNavigation.test.tsx --maxWorkers=2 通过 48 项。调整长图滚动与提示后复跑专题和业务导航通过 46 项。npm run build 成功，保留大分包警告。
+- 本机通过标准模板与导入接口加载持仓、余额、损益、基金快照、对外项目与轮次。单位“万”首次校验被拒，按允许值“万元”重新提交后生效。轮次使用明细查询，快照接口对轮次返回 400，符合数据集限制。对外项目按提取日列示，未确认币种或单位的金额保留文本。未将私人转换脚本、映射或源文件纳入版本管理。
+- 本机税务统计、月报和所得税监测转为观察值与事项。境内实缴、返还及境外实缴与月报汇总核对一致。通过 node .runtime/live-subject.cjs 检查三个专题、税务实数和投资四张图。独立复核未发现阻断问题，旧带参数链接未指定模式时仍可能进入演示。代码发布不迁移私人数据库。

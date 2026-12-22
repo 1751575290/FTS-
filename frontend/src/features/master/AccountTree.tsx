@@ -56,6 +56,9 @@ export function AccountTree({
                 icon={expanded.includes(record.id) ? <DownOutlined /> : <RightOutlined />}
                 disabled={path.includes(record.id)}
               />
+              <Tag color={path.length >= 4 ? 'warning' : undefined}>
+                第 {path.length + 1} 级{path.length >= 4 ? ' · 请核对层级' : ''}
+              </Tag>
               <span className="inline-code">{record.id}</span>
               <span>{record.name}</span>
               <Tag>v{record.version}</Tag>

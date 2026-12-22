@@ -119,6 +119,8 @@ Module agents must synchronize exact table columns before accessing another modu
 
 `POST /api/tax/{dataset}/query` accepts the existing `DataQuery` for `tax_observation` or `tax_case` only. All company/module authorization and active/released/pinned version validation are inherited from `QueryScope`. Response extends the dataset query response with `chartRows: DataRow[]`, `chartTruncated: boolean`, `versionIds: UUID[]`, and `dataMode: "SOURCE_VALUES"`. The service resolves versions once for the table and chart. Up to 200 matching records are returned in full for the chart regardless of table pagination; above 200, `chartRows=[]` and `chartTruncated=true`. Export through the existing `/api/exports` with the same filters and returned version IDs. Normal row-lineage endpoints remain available.
 
+POST `/api/tax/tax_observation/query` additionally returns `summary` over the entire pinned selection, grouped by period, report, metric, category, currency, unit, sourcePeriod and basis. Each group includes companies (distinct count), missing (null count), status and decimal-string value. Duplicate company rows, missing values, percentages and incompatible units yield null. Above 500 groups, summaryTruncated is true and summary is empty. These sums are for reconciliation only.
+
 `tax_observation-v1`: companyId, period, report, metric, category, nullable decimal-string value, currency, unit, sourcePeriod, sourceFile, sourceSheet, sourceCell, basis. Report/metric combinations are fixed; the service does not calculate tax metrics or aggregate unlike observations. Unit may explicitly be `未确认`; such observations cannot be used for comparative plots or proportions. Value never projects into the generic `amount` total.
 
 `tax_case-v1`: companyId, period, caseId, category, description, nullable owner, status, nullable occurredOn/dueOn/milestone, and the same source provenance fields. A duplicate company/period/caseId in one batch blocks activation. Dates/statuses are source facts, not inferred deadlines or risk conclusions. Chart counts from tax_observation are not implicitly recomputed from tax_case across unconfirmed reporting periods.
@@ -126,11 +128,11 @@ Module agents must synchronize exact table columns before accessing another modu
 Both fixed templates replace only included company/report-month partitions and preserve all prior versions. Existing blocking validation, preview, return, revision, apply and source evidence endpoints apply. There is no tax demo API: client demo fixtures are synthetic, separately labeled, and never serve as fallback for real query errors or empty source records.
 # 收入分析指标卡双比较（2026-12）
 
-`POST /analytics/revenue/query` 的每项 `metrics` 追加 `comparisons`，键为 `previous-year`、`previous-period`，值沿用 `comparison` 的十进制字符串、状态、基期范围和版本字段。两种基期与本期在同一个 REPEATABLE READ 事务内读取。`comparison`、图表行和 `comparisonSourceVersions` 继续对应请求指定的比较模式；`none` 不生成图表比较。
+收入指标 comparisons 始终提供 previous-year，仅当卡片统计范围为单月时提供 previous-period。比较在同一次只读事务中读取，none 关闭图表比较。
 
 顶层 `cardComparisonSources[mode]` 返回基期 `sourceVersions`、`ruleVersions`、`scope`，以及比较本期的 `currentSourceVersions`、`currentRuleVersions`、`currentScope`，供追溯。固定发布／源版本不扩大到活动基期，比较标为 PENDING；缺少完整期间或可比数据也为 PENDING。零基期的 changeRate 为 null，毛利率 change 为百分点。
 
-收入模块：卡片总额仍是所选期间合计；同比将所选期间平移 12 个月，与上年同期比较。卡片月环比单独计算筛选截止月对上月，不以累计总额代替截止月金额；`comparisons[mode]` 增加 `currentValue`（十进制字符串或 null）、`currentPeriodFrom`、`currentPeriodTo`、`currentVersion`。截止月缺数保持 PENDING，不自动回退至最近有数月份。月度图形和表格的环比将每个月对应到上月，`comparisonScope` 为完整查询范围前移一个月，其来源版本与卡片月环比的单月来源分别返回。费用、投资原有等长期间比较不变。
+收入、成本、毛利、毛利率按实际统计范围比较。单月支持上月同期和上年同期，多月只支持上年同期。旧多月 previous-period 请求统一切换为 previous-year。单月环比两期都有数据而公司集合不同时，按各月实际覆盖合计计算，顶层 companyCoverageNotice 提示差异。基期为零保留变动额，增长率为 null。基期整月无记录、共同公司账簿或币种单位不一致、同比期间覆盖缺失时仍阻止比较，保留来源追溯。费用和投资的比较规则不变。
 # Revenue dimension ordering
 
 Revenue additionally accepts `dimensionSort: none | value | change | changeRate | dimension` and `dimensionSortMetric: revenue | cost | grossProfit | grossMargin`, together with `dimensionOrder: asc | desc`. Explicit `none` cancels user ranking: all metrics use stable dimension identity (project code for project groupings), currency and source unit order, independently of metric values or `dimensionOrder`. The workspace omits `dimensionOrder` when cancelled and retains `none` across cards, filters and restored state. Comparative sorts use the requested comparison (the workspace uses prior year). Sorting uses exact server decimals after complete grouping, derivation and comparison; unavailable values stay last. All displayed metrics follow the selected metric's group order. Monthly sequences stay chronological. The server bounds intermediate aggregate groups; if that bound is exceeded it rejects the ranked query and asks for narrower filters. Display truncation happens after ranking and does not invalidate a complete row comparison. No source facts are sent to the browser for sorting.
@@ -143,7 +145,9 @@ Revenue `projectName` now means project-code grouping: the first five characters
 
 For revenue analysis, virtual `projectCode` trims IDs and treats blanks as null for grouping and drilldown filtering; source cells and the ordinary `projectId` field remain unchanged. This grouping policy is enabled only in the revenue workspace. Expense ratio's existing project-name and project-ID joins are preserved.
 
-Revenue queries optionally accept `expandedProjects` (maximum 20 distinct nonblank project prefixes of at most five characters) for `projectName` only. The response adds `projectChildren` and `projectChildrenTruncated`, calculated on the server inside the same read transaction and original company/period/version/comparison scope; children never alter parent totals. Missing or incomplete child data does not substitute zero for a parent. Both parent and child margins are calculated from summed profit/revenue, never averaged. `previous-period` retains the existing monthly shift semantics; the UI exposes it as 上月同期 alongside 上年同期.
+For revenue `projectName` rows, `projectChildCount` is the number of distinct current project-code and mapped-region pairs for that metric, currency and source unit, before expansion or display limits. Profit and margin use the union of income and cost pairs. A missing parent code has zero expandable children. Only counts above one enable the region toggle.
+
+Revenue queries optionally accept `expandedProjects` (maximum 20 distinct nonblank project prefixes of at most five characters) for `projectName` only. The response adds `projectChildren` and `projectChildrenTruncated`, calculated on the server inside the same read transaction and original company/period/version/comparison scope; children never alter parent totals. Missing or incomplete child data does not substitute zero for a parent. Both parent and child margins are calculated from summed profit/revenue, never averaged. `previous-period` is available only for single months.
 
 ### Original revenue workbook compatibility
 
@@ -165,7 +169,7 @@ For this approved format, `YYYYMM` periods normalize to `YYYY-MM`; the confirmed
 
 ### 收入仪表盘默认期间（2026-12-18）
 
-收入分析可传 `periodMode: "latest-year"`。仅在未提供起止期间且非发布／固定版本时，从授权活动版本内、符合当前筛选的实际数据取得最新月份。`metrics` 使用该月金额、上年同月同比及上月环比；`series/table/breakdowns` 使用该年1月至最新数据月。显式期间或 `periodMode: "selected"` 按所选范围汇总卡片、同范围分月绘图；累计同比为上年同范围，月环比仍为截止月对上月。省略 periodMode 保持原接口语义。
+收入分析可传 `periodMode: "latest-year"`。仅在未提供起止期间且非发布／固定版本时，从授权活动版本内、符合当前筛选的实际数据取得最新月份。`metrics` 使用该月金额、上年同月同比及上月环比；`series/table/breakdowns` 使用该年1月至最新数据月。显式期间或 `periodMode: "selected"` 按所选范围汇总卡片、同范围分月绘图；累计同比为上年同范围，多月不提供月环比。省略 periodMode 保持原接口语义。
 
 收入响应增加 `metricScope`、`metricSourceVersions`、`metricRuleVersions`、`metricVersion`，用于卡片标题和卡片来源追溯；原 `scope/sourceVersions/ruleVersions/version` 对应主图与导出范围。两组数据及其比较在同一只读事务中读取。固定版本（含空列表）不扩大范围；无实际数据不猜测最新月份；缺基期明确返回缺失期间，不生成同比数值。
 
@@ -174,3 +178,26 @@ For this approved format, `YYYYMM` periods normalize to `YYYY-MM`; the confirmed
 - [分析维度、月份完整性和项目收入贡献](analytics-p1.md)
 - [税务来源、月度发布和规则校验](tax-rules-p1.md)
 - [导入和批次审计](import-p1.md)
+
+# Expense workspace query
+
+`trendCoverageNotice` reports the monthly chart's own coverage when its range differs from the card.
+
+Expense workspace rates use the ratio of the two authorized period totals. Partial company or month coverage is non-blocking and reported as `rateCoverageNotice`. Missing or zero revenue has no rate. Monthly points use each month's own totals. Expense-only filters affect only the numerator. Shared currency, unit, ledger, access and version checks still apply. The denominator query pins the included classified income sources.
+
+Expense dimensions and dataset filters accept `departmentLevel1` through `departmentLevel5`. Each is the full prefix of the source department name through the requested hyphen-separated segment, retaining shorter paths and nulls. `departmentName` remains the unmodified full path.
+
+Expense cards include a version-pinned `sourceQuery`. In overview the total stays first, followed by the four categories in descending signed `share` (decimal percent of positive period expenses). Missing or incompatible amounts and nonpositive totals produce null shares, ordered last.
+
+For unpinned overview requests without dates, `metricScope` is the latest authorized matching period with one of the four expense categories. It controls all cards, comparisons, `rate` and `denominatorQuery`. Chart and detail `scope` spans January through December of that year. `rateSeries` covers elapsed data months only. Missing observations remain absent. Explicit periods, releases, pinned versions and other views use the same scope for both.
+
+When the expense ratio is ready, `denominatorQuery` is a revenue_cost DataQuery for the classified revenue drilldown. It pins the matching company, ledger and period versions and classification rules, excluding expense-only filters. Omit it when the denominator is unavailable. Revenue analysis and reconciliation require classification for companies represented in the selected revenue partitions. Mandatory monthly coverage remains evaluated across the requested company scope.
+
+Counterparty master identifiers additionally permit internal ASCII spaces (no leading/trailing spaces, control characters or separators). Exact source codes are retained; no whitespace stripping or inferred mapping is performed.
+
+`POST /api/analytics/expense/workspace` accepts `{scope: DataQuery, view: overview|composition|special|behavior, dimension?, specialty?, order?: none|asc|desc}`. Requires expense module and authorized companies. Omitted periods resolve to the latest available expense year. Read-only repeatable-read transaction returns resolved `scope`, `metrics`, `rate`, `sections`, and source version lineage. Each section contains `query` (fixed source versions for full-detail exports), `dimension`, decimal-string `rows`, `monthly`, `totals`, previous-year/month comparisons, and `truncated`. Source scopes, including exact specialty and category filters, are identical for charts, drilldown and exports. Virtual expense dimensions `expenseAccountLevel2/3` are deterministic path segments and are also accepted by dataset filters/exports. No arbitrary SQL or fuzzy classification.
+
+For expense workspace cards and single-month section comparisons, previous-period differences in company or ledger coverage are advisory. READY comparisons can carry a coverage warning in reason. Missing observations prevent comparison. A zero base retains change and returns null changeRate.
+
+### Investment dashboard
+POST /api/analytics/investment/workspace accepts {scope?:DataQuery, asOfDate?:ISO date, dataset?:investment_position|fund_position|fund_project}. Snapshot endpoint only. Omitted cutoff uses the latest authorized snapshot date. Output query pins the exact dataset versions, groups separate currencies and units. Each group provides reported total, profit, missing counts, accounts, per-account assets, descending projects with cumulative percentages, and up to ten nonzero current impairment impacts by absolute magnitude. Decimal values are strings. Missing values remain null, sums with omissions are reported subtotals. Project identifiers are scoped to company. Project rows include company for exact drilldown. Fund missingCost counts unreported costs. Concentration uses disclosed carrying values only and missing rows have no share. Nonpositive totals or negative positions disable concentration percentages. Profit shares are signed contributions relative to the sum of absolute account impacts. No cross-year profit aggregation. The existing investment/query endpoint remains responsible for monthly profit and comparisons.

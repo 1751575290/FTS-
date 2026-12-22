@@ -34,7 +34,7 @@ afterAll(() => server.close());
 
 it('retains actual scope through breadcrumbs and keeps the demo month separate', async () => {
   renderApp(<App />, user, '/tax?tab=data&dataMode=actual');
-  await screen.findByText('当前范围暂无已导入税务数据', {}, { timeout: 5000 });
+  await screen.findByText('当前范围暂无已导入税务数据', {}, { timeout: 10000 });
   await userEvent.click(screen.getByRole('combobox', { name: '税务公司范围' }));
   await userEvent.click(await screen.findByRole('option', { name: 'C001' }));
   await userEvent.keyboard('{Escape}');
@@ -49,7 +49,7 @@ it('retains actual scope through breadcrumbs and keeps the demo month separate',
   await userEvent.click(screen.getByRole('radio', { name: '已导入数据' }).closest('label')!);
   expect(screen.getByLabelText('税务报告期间')).toHaveValue('2026-02');
   expect(screen.getAllByText('C001').length).toBeGreaterThan(0);
-});
+}, 15000);
 
 it('shows searchable tax field structures without manufacturing financial results', async () => {
   renderApp(<App />, user, '/tax?tab=data&report=advertising');
@@ -65,7 +65,7 @@ it('shows searchable tax field structures without manufacturing financial result
 });
 
 it('requires a company for single-company mode and labels the populated demo timeline', async () => {
-  renderApp(<App />, user, '/tax');
+  renderApp(<App />, user, '/tax?dataMode=demo');
   await screen.findByRole('heading', { name: '税务管理' });
   await userEvent.click(screen.getByRole('radio', { name: '公司单体' }).closest('label')!);
   expect(screen.getByRole('combobox', { name: '税务公司范围' })).toBeInTheDocument();

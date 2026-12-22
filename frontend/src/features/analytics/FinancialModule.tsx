@@ -7,11 +7,14 @@ import type { DataQuery, Dataset } from '../../api/types';
 import { ErrorState, LoadingState, PageHeader } from '../../components/States';
 import { DatasetModule } from '../datasets/DatasetModule';
 import { AnalyticsWorkspace } from './AnalyticsWorkspace';
+import { InvestmentWorkspace } from '../investment/InvestmentWorkspace';
+import { ExpenseWorkspace } from '../expense/ExpenseWorkspace';
 import type { AnalyticsState } from './analyticsTypes';
 import { useUser } from '../auth/session';
 import { ModuleImportActions } from '../imports/ModuleImportActions';
 import { useWorkspacePageState } from '../../app/WorkspacePageState';
 export function FinancialModule({ module }: { module: string }) {
+  const Dashboard = module === 'investment' ? InvestmentWorkspace : AnalyticsWorkspace;
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -166,8 +169,28 @@ export function FinancialModule({ module }: { module: string }) {
           navigation={navigation}
           initialQuery={incoming || releaseQuery || activeQuery}
         />
+      ) : module === 'expense' ? (
+        <ExpenseWorkspace
+          key={`${release || 'draft'}:${params.get('companyId') || ''}:${params.get('period') || ''}`}
+          navigation={navigation}
+          initialQuery={releaseQuery}
+          initialState={initialState}
+          onStateChange={rememberAnalysis}
+          onExitSnapshot={() => setParams({ tab: 'analysis' }, { state: null })}
+          onDrilldown={(query, snapshot, dataset = 'expense') => {
+            const next = new URLSearchParams(params);
+            next.set('tab', 'data');
+            next.set('dataset', dataset);
+            next.set('query', JSON.stringify(query));
+            if (dataset === 'revenue_cost') {
+              navigate('/revenue?' + next, { state: { analysis: { module, userId: user.id, snapshot } } });
+              return;
+            }
+            navigateWithAnalysis(next, snapshot);
+          }}
+        />
       ) : (
-        <AnalyticsWorkspace
+        <Dashboard
           key={`${module}:${release || 'draft'}:${params.get('companyId') || ''}:${params.get('period') || ''}`}
           module={module}
           navigation={navigation}

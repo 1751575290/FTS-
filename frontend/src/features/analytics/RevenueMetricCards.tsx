@@ -1,4 +1,4 @@
-import { Button, Tag, Tooltip, Popover, theme } from 'antd';
+import { Alert, Button, Tag, Tooltip, Popover, theme } from 'antd';
 import {
   ArrowDownOutlined,
   ArrowUpOutlined,
@@ -10,7 +10,7 @@ import { useId } from 'react';
 import type { Dataset } from '../../api/types';
 import { formatDecimal, formatPercentage } from '../../components/format';
 import { metricNames, statusLabels, type AnalyticsResult, type MetricComparison } from './analyticsTypes';
-import { revenuePeriodLabel } from './revenuePeriodLabel';
+import { isSingleMonth, revenuePeriodLabel } from './revenuePeriodLabel';
 
 function signedDecimal(value: string | null | undefined, percentage = false) {
   if (value == null) return '—';
@@ -26,7 +26,8 @@ function ComparisonChange({
   unit: string | null;
 }) {
   const { token } = theme.useToken();
-  if (!comparison || comparison.status !== 'READY') return comparison?.reason || '缺少可比数据';
+  if (!comparison || comparison.status !== 'READY')
+    return comparison?.reason?.split('，缺失范围：')[0] || '缺少可比数据';
   if (comparison.change == null) return '缺少可比数据';
   const direction = !/[1-9]/.test(comparison.change) ? 0 : comparison.change.startsWith('-') ? -1 : 1;
   return (
@@ -62,7 +63,8 @@ function ComparisonChange({
 }
 function comparisonDescription(mode: string, comparison: MetricComparison | undefined, unit: string | null) {
   const label = mode === 'previous-year' ? '同比：上年同期' : '月环比：截止月对上月';
-  if (!comparison?.periodFrom) return `${label}；${comparison?.reason || '缺少可比数据'}`;
+  if (!comparison?.periodFrom || comparison.status !== 'READY')
+    return `${label}；${comparison?.reason || '缺少可比数据'}`;
   const format = unit === '%' ? formatPercentage : formatDecimal;
   return `${label}；本期 ${comparison.currentPeriodFrom || '未指定'} ～ ${comparison.currentPeriodTo || '未指定'}，${format(comparison.currentValue)}；基期 ${comparison.periodFrom} ～ ${comparison.periodTo}，${format(comparison.value)} ${unit || ''}`;
 }
@@ -83,8 +85,19 @@ export function RevenueMetricCards({
   onSource: (dataset: string, metric: string) => void;
 }) {
   const descriptionId = useId();
+  const scope = data?.metricScope ?? data?.scope;
+  const period = revenuePeriodLabel(scope);
+  const comparisons = isSingleMonth(scope)
+    ? [
+        ['previous-year', '同比'],
+        ['previous-period', '环比'],
+      ]
+    : [['previous-year', '同比']];
   return (
     <section aria-label="分析指标" aria-busy={busy} className="revenue-metric-section">
+      {data?.companyCoverageNotice && (
+        <Alert type="info" showIcon title={data.companyCoverageNotice} style={{ marginBottom: 8 }} />
+      )}
       <div className="revenue-metric-grid">
         {data?.metrics.map((metric) => (
           <div
@@ -108,8 +121,8 @@ export function RevenueMetricCards({
                 {metric.status !== 'READY' && (
                   <Tag color="gold">{statusLabels[metric.status] || metric.status}</Tag>
                 )}
+                {period && <span className="revenue-card-period">{period}</span>}
               </span>
-              <span className="visually-hidden">{revenuePeriodLabel(data?.metricScope || data?.scope)}</span>
               <span className="metric-value compact numeric">
                 <span title={metric.value ?? undefined}>
                   {metric.unit === '%' ? formatPercentage(metric.value) : formatDecimal(metric.value)}
@@ -129,12 +142,7 @@ export function RevenueMetricCards({
                     {group.unit === '%' ? formatPercentage(group.value) : formatDecimal(group.value)}
                   </span>
                 ))}
-              {(
-                [
-                  ['previous-year', '同比'],
-                  ['previous-period', '环比'],
-                ] as const
-              ).map(([mode, label]) => {
+              {comparisons.map(([mode, label]) => {
                 const comparison = metric.comparisons?.[mode];
                 return (
                   <span
@@ -153,8 +161,9 @@ export function RevenueMetricCards({
               })}
             </Button>
             <span hidden id={`${descriptionId}-${metric.key}`}>
-              {['previous-year', 'previous-period']
-                .map((mode) => comparisonDescription(mode, metric.comparisons?.[mode], metric.unit))
+              {period && `${period}。`}
+              {comparisons
+                .map(([mode]) => comparisonDescription(mode, metric.comparisons?.[mode], metric.unit))
                 .join('。')}
             </span>
             <div className="revenue-card-footer">

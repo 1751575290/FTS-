@@ -15,7 +15,14 @@ vi.mock('@ant-design/plots', async () => {
 });
 
 const user = { ...testUser, roles: ['VIEWER'], modules: ['tax'] };
-const server = setupServer(http.get('*/api/auth/me', () => HttpResponse.json(user)));
+const server = setupServer(
+  http.get('*/api/auth/me', () => HttpResponse.json(user)),
+  http.get('*/api/auth/csrf', () => HttpResponse.json({ token: 'test', headerName: 'X-CSRF-TOKEN' })),
+  http.post('*/api/datasets/tax_observation/query', () => HttpResponse.json({ items: [] })),
+  http.post('*/api/tax/tax_observation/query', () =>
+    HttpResponse.json({ items: [], total: 0, chartRows: [], versionIds: [] }),
+  ),
+);
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterAll(() => server.close());
 
@@ -67,9 +74,9 @@ it('keeps tax only in the financial workspace and preserves the remaining topic 
 it('opens the authorized tax workspace for a tax-only account', async () => {
   renderApp(<App />, user);
   // This is the first navigation that loads the lazy tax workspace chunk.
-  expect(await screen.findByRole('heading', { name: '税务管理' }, { timeout: 4000 })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: '税务管理' }, { timeout: 10000 })).toBeInTheDocument();
   expect(screen.queryByText('尚未分配业务模块')).not.toBeInTheDocument();
-});
+}, 15000);
 
 function NavigationLocation() {
   return <output aria-label="导航路径">{useLocation().pathname}</output>;

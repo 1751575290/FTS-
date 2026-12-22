@@ -65,6 +65,38 @@ class ImportHttpIntegrationTest {
         assertThat(request("POST","/auth/login",Map.of("username","importer","password","Synthetic-import-2026!")).statusCode()).isEqualTo(200);
         csrf=json(request("GET","/auth/csrf",null)).path("token").asText();
     }
+    @Test void originalExpenseImportsAllSourceFieldsWithoutDoubleCountingTotal() throws Exception {
+        var batch=finished(originalExpense(),"expense-v1");
+        assertThat(batch.path("status").asText()).as(batch.toString()).isEqualTo("READY");
+        assertThat(batch.path("totalRows").asInt()).isEqualTo(2);
+        assertThat(apply(batch).statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT SUM(amount) FROM fts_data_row WHERE dataset='expense'",java.math.BigDecimal.class)).isEqualByComparingTo("25");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM fts_data_row WHERE period='2025-12' AND ledger='基准账簿' AND currency='CNY' AND unit='元'",Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT source_values_json->>'period' FROM fts_data_row LIMIT 1",String.class)).isEqualTo("2025.12");
+    }
+    @Test void originalExpenseDoesNotIgnoreMalformedTotalsOrExtraColumns() throws Exception {
+        assertIssue(finished(mutate(originalExpense(),book->book.getSheetAt(0).getRow(3).getCell(26).setCellFormula("SUM(AA2:AA2)")),"expense-v1"),"REQUIRED_FIELD");
+        assertIssue(finished(mutate(originalExpense(),book->book.getSheetAt(0).getRow(1).createCell(29).setCellValue("extra")),"expense-v1"),"UNMAPPED_COLUMN");
+    }
+    @Test void expenseCounterpartyCodesWithInternalSpacesRemainExact() throws Exception {
+        var created=request("POST","/master/counterparties",Map.of("id","0012 3456","companyId","A","name","合成带空格编码","data",Map.of("active",true),"reason","保留原表编码"));
+        assertThat(created.statusCode()).isEqualTo(201);
+        var source=mutate(originalExpense(),book->book.getSheetAt(0).getRow(1).createCell(17).setCellValue("0012 3456"));
+        var batch=finished(source,"expense-v1");assertThat(batch.path("status").asText()).isEqualTo("READY");
+        assertThat(apply(batch).statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT counterparty_id FROM fts_data_row WHERE counterparty_id IS NOT NULL",String.class)).isEqualTo("0012 3456");
+    }
+    private byte[] originalExpense() throws Exception {
+        try(var book=new XSSFWorkbook();var out=new ByteArrayOutputStream()) {
+            var sheet=book.createSheet("Sheet1");var header=sheet.createRow(0);int c=0;
+            for(var value:catalog.template("expense-v1").manifest().path("sourceLayouts").get(0).path("headerSignature"))header.createCell(c++).setCellValue(value.asText());
+            for(int i=1;i<=2;i++){
+                var row=sheet.createRow(i);row.createCell(0).setCellValue("2025.12");row.createCell(1).setCellValue("A");row.createCell(3).setCellValue("660201");row.createCell(4).setCellValue("660201\\管理费用\\职工薪酬");
+                row.createCell(21).setCellValue("管理费用");row.createCell(24).setCellValue("CNY");row.createCell(25).setCellValue(1);row.createCell(26).setCellValue(i==1?30:-5);row.createCell(27).setCellValue(i==1?30:-5);
+            }
+            var total=sheet.createRow(3);total.createCell(26).setCellFormula("SUM(AA2:AA3)");total.createCell(27).setCellFormula("SUM(AB2:AB3)");book.getCreationHelper().createFormulaEvaluator().evaluateAll();book.write(out);return out.toByteArray();
+        }
+    }
     @Test void dataVersionsPublishMonotonicNumbersAndPinHistoricalRows() throws Exception {
         var first=ready(List.of(expense("A","660201","10.10")));
         assertThat(apply(first).statusCode()).isEqualTo(200);
@@ -493,6 +525,23 @@ class ImportHttpIntegrationTest {
             assertThat(failed.getRow(1).getCell(failed.getRow(0).getLastCellNum()-1).getStringCellValue()).contains("UNKNOWN_ACCOUNT");
             assertThat(failed.getRow(1).getCell(1).getStringCellValue()).isEqualTo("3");
         }
+    }
+    @Test void taxRollupKeepsPeriodBasisAndAuthorization() throws Exception {
+        jdbc.update("INSERT INTO fts_user_module VALUES (?,'tax')",owner);
+        var separate=new java.util.HashMap<>(taxObservation("B","2025-12","4.00"));
+        separate.put("basis","其他口径");
+        var batch=awaitFinished(json(upload(workbook("tax_observation-v1",List.of(
+            taxObservation("A","2025-12","0.10"),taxObservation("B","2025-12","0.20"),
+            taxObservation("B","2025-11","8.00"),separate)),"tax_observation-v1",UUID.randomUUID().toString(),Map.of())).path("id").asText());
+        assertThat(apply(batch).statusCode()).isEqualTo(200);
+        var path="/tax/tax_observation/query";
+        var result=json(request("POST",path,Map.of("periodFrom","2025-12","pageSize",1)));
+        assertThat(result.path("summary").size()).isEqualTo(2);
+        assertThat(result.path("summary").toString()).contains("\"value\":\"0.30\"","\"companies\":2","4.00").doesNotContain("8.00");
+        jdbc.update("DELETE FROM fts_user_company WHERE user_id=? AND company_id='B'",owner);
+        var restricted=json(request("POST",path,Map.of()));
+        assertThat(restricted.path("summary").size()).isEqualTo(1);
+        assertThat(restricted.path("summary").get(0).path("value").asText()).isEqualTo("0.10");
     }
     @Test void taxObservationsKeepExactSourceValuesAndReplaceOnlyIncludedCompanyMonths() throws Exception {
         jdbc.update("INSERT INTO fts_user_module VALUES (?,'tax')",owner);
