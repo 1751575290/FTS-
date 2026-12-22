@@ -1,7 +1,7 @@
 stages: [verify, package]
 notify_internal:
   stage: verify
-  tags: [java-21]
+  tags: [hk-docker]
   environment:
     name: fts-notifications-main
     action: access
