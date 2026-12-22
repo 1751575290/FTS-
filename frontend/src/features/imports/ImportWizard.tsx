@@ -206,7 +206,7 @@ export function ImportWizard({
             )}
             <div className="upload-zone">
               <FileExcelOutlined aria-hidden />
-              <div style={{ marginTop: 12, fontSize: 13 }}>选择 Excel 源文件</div>
+              <div style={{ marginTop: 12 }}>选择 Excel 源文件</div>
               <div className="small muted" style={{ marginTop: 8 }}>
                 {selectedTemplate?.id === 'revenue_cost-v1'
                   ? '标准模板保留机器标识页；原始工作簿保留主表完整字段与顺序'

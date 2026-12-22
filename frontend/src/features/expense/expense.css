@@ -11,7 +11,7 @@
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--font-body);
   color: #60656d;
 }
 .expense-filter-bar .company-select {
@@ -26,6 +26,9 @@
 
 .expense-filter-bar label > .ant-select:not(.company-select) {
   width: 136px;
+}
+.expense-filter-bar label > .ant-select.expense-topic {
+  width: 224px;
 }
 .expense-filter-actions {
   display: flex;
@@ -52,8 +55,8 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 10px 14px 8px;
-  min-height: 132px;
+  padding: 12px 10px 9px;
+  min-height: 148px;
   container-type: inline-size;
   min-width: 0;
   border-right: 1px solid #e6e7ea;
@@ -89,7 +92,7 @@
   border-right: 0;
 }
 .expense-metric strong {
-  font-size: clamp(16px, 10.5cqi, 22px);
+  font-size: clamp(18px, 10cqi, 22px);
   font-variant-numeric: tabular-nums;
   line-height: 1.4;
   overflow-wrap: anywhere;
@@ -101,8 +104,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  font-size: 11px;
-  line-height: 18px;
+  font-size: var(--font-caption);
+  line-height: 20px;
   color: #545c69;
   flex-wrap: wrap;
 }
@@ -110,8 +113,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 14px;
+  font-weight: 600;
   color: #1c2637;
 }
 .expense-card-title i {
@@ -136,8 +139,8 @@
 }
 .expense-rate-note {
   color: #555e6b;
-  font-size: 11px;
-  line-height: 16px;
+  font-size: var(--font-caption);
+  line-height: 20px;
 }
 .expense-card-footer {
   margin-top: auto;
@@ -161,14 +164,20 @@
 .expense-change {
   display: flex;
   justify-content: space-between;
-  gap: 6px;
+  gap: 0 4px;
   flex-wrap: wrap;
-  font-size: 11px;
+  font-size: var(--font-caption);
   line-height: 1.5;
   color: #555e6b;
 }
 .expense-change > span:first-child {
   flex-shrink: 0;
+}
+@container (max-width: 204px) {
+  .expense-change + .expense-change > span:last-child {
+    flex-basis: 100%;
+    text-align: right;
+  }
 }
 .expense-panel {
   background: white;
@@ -184,7 +193,8 @@
   flex-wrap: wrap;
 }
 .expense-panel h3 {
-  font-size: 15px;
+  font-size: 16px;
+  font-weight: 600;
   margin: 0;
 }
 .expense-panel-controls {
@@ -206,9 +216,28 @@
   overflow: auto;
   max-height: 640px;
 }
-@media (max-width: 1200px) {
+@media (max-width: 1535px) {
+  .expense-filter-bar {
+    column-gap: 8px;
+  }
   .expense-metrics {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .expense-metric {
+    padding: 9px 14px 7px;
+    min-height: 142px;
+  }
+  .expense-filter-bar .company-select {
+    width: 176px;
+  }
+  .expense-filter-bar .ant-picker-range {
+    width: 218px;
+  }
+  .expense-filter-bar .ant-input-affix-wrapper {
+    width: 128px;
+  }
+  .expense-filter-bar label > .ant-select.expense-topic {
+    width: 174px;
   }
   .expense-metric:nth-child(3) {
     border-right: 0;
@@ -250,13 +279,13 @@
 .expense-matrix table {
   width: 100%;
   border-spacing: 2px;
-  font-size: 12px;
+  font-size: var(--font-body);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .expense-matrix th {
   background: #f6f7f9;
-  font-weight: 500;
+  font-weight: 600;
   padding: 7px;
   position: sticky;
   left: 0;
@@ -300,9 +329,6 @@
 }
 .expense-unapplied {
   align-self: center;
-  font-size: 12px;
+  font-size: var(--font-caption);
   color: #a04b06;
-}
-.expense-filter-bar label > .ant-select.expense-topic {
-  width: 224px;
 }

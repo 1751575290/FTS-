@@ -1,3 +1,4 @@
+import { plotTheme } from '../../styles/chartTheme';
 import { useLayoutEffect, useRef } from 'react';
 import { Alert, Button, theme } from 'antd';
 import { Line, Pie } from '@ant-design/plots';
@@ -82,6 +83,7 @@ export function CostStructureCharts({
               ) : (
                 <div role="img" aria-label={`${selected.year}年成本结构构成图 · ${unitLabel}`}>
                   <Pie
+                    theme={plotTheme}
                     data={rows.map((row) => ({ row, category: category(row), amount: Number(row.value) }))}
                     angleField="amount"
                     colorField="category"
@@ -140,6 +142,7 @@ export function CostStructureCharts({
             <div className="small muted">{unitLabel}</div>
             <div role="img" aria-label={`成本结构年度趋势 · ${unitLabel}`}>
               <Line
+                theme={plotTheme}
                 data={points}
                 xField="year"
                 yField="amount"

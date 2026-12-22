@@ -22,6 +22,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, clearCsrf } from '../api/client';
 import { ErrorState, LoadingState } from '../components/States';
 import { hasModule, useUser } from '../features/auth/session';
+import { topbarHeight } from '../styles/workspaceTheme';
 import { firstSettingsPath, matchSettingsPage, settingsPages } from './settingsNavigation';
 import { WorkspacePageState, useWorkspacePageState } from './WorkspacePageState';
 import { taxReports, taxSections } from '../features/prototypes/taxReports';
@@ -216,7 +217,7 @@ function WorkspaceShell() {
         </div>
       </aside>
       <div className="workspace">
-        <header className="topbar" aria-label="工作台顶部">
+        <header className="topbar" style={{ height: topbarHeight }} aria-label="工作台顶部">
           <nav aria-label="当前位置">
             <Breadcrumb
               className="topbar-location"

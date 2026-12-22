@@ -60,7 +60,7 @@ export function CompositionBars({
         }}
         option={{
           grid: { top: 28, bottom: months.length > 14 ? 100 : 64, left: 85, right: 24 },
-          legend: { type: 'scroll', bottom: 6, itemWidth: 12, itemHeight: 9, textStyle: { fontSize: 12 } },
+          legend: { type: 'scroll', bottom: 6, itemWidth: 12, itemHeight: 9 },
           tooltip: {
             trigger: 'item',
             confine: true,

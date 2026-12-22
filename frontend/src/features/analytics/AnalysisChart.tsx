@@ -1,3 +1,4 @@
+import { chartFontSize, plotTheme } from '../../styles/chartTheme';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button, theme } from 'antd';
 import { ProjectToggle, type ProjectExpansion } from './ProjectToggle';
@@ -161,7 +162,7 @@ function ChartGroup({
         text: formatChartValue,
         position: horizontal ? (datum: ChartDatum) => (datum.amount < 0 ? 'left' : 'right') : 'top',
         style: {
-          fontSize: 12,
+          fontSize: chartFontSize,
           fill: token.colorText,
           ...(horizontal && {
             textAlign: (datum: ChartDatum) => (datum.amount < 0 ? 'end' : 'start'),
@@ -289,6 +290,7 @@ function ChartGroup({
             {visible &&
               (trend ? (
                 <Line
+                  theme={plotTheme}
                   {...config}
                   style={{ stroke: token.colorPrimary, lineWidth: 2 }}
                   point={{
@@ -299,6 +301,7 @@ function ChartGroup({
                 />
               ) : horizontal ? (
                 <Bar
+                  theme={plotTheme}
                   {...config}
                   style={{
                     fill: (datum: ChartDatum) =>
@@ -313,6 +316,7 @@ function ChartGroup({
                 />
               ) : (
                 <Column
+                  theme={plotTheme}
                   {...config}
                   style={{
                     fill: (datum: ChartDatum) =>
