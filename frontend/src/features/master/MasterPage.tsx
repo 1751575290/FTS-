@@ -1,3 +1,4 @@
+import { AccountGuide } from '../AccountGuide';
 import { useState } from 'react';
 import { Collapse, Button, Drawer, Input, Menu, Select, Table, Tabs, Tag } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
@@ -277,9 +278,12 @@ export function MasterPage({ type = 'companies' }: { type?: string }) {
                 items={[
                   { key: 'list', label: '科目列表' },
                   { key: 'tree', label: '层级树' },
+                  { key: 'guide', label: '常用科目对照' },
                 ]}
               />
-              {tab === 'list' ? (
+              {tab === 'guide' ? (
+                <AccountGuide />
+              ) : tab === 'list' ? (
                 table
               ) : (
                 <div className="surface-body">

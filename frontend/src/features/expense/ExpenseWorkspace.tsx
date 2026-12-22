@@ -1,3 +1,4 @@
+import { PayrollTable } from './PayrollTable';
 import { ExpenseTopicPicker } from './ExpenseTopicPicker';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Button, DatePicker, Input, Select, Spin, Tooltip } from 'antd';
@@ -131,7 +132,10 @@ export function ExpenseWorkspace({
     setDraft(empty);
     setScope(empty);
     setOrder('none');
-    if (byDepartment) setDimension('departmentName');
+    setView('overview');
+    setAnalysisView('special');
+    setSpecialty('职工薪酬');
+    setDimension('expenseAccountLevel3');
   };
   const data = result.data;
   const section =
@@ -143,7 +147,10 @@ export function ExpenseWorkspace({
   const selectComposition = (key: string) => {
     setView('overview');
     setCategory(key);
-    setPanels((prev) => ({ ...prev, [key]: { ...prev[key], composition: true, periodSummary: false } }));
+    setPanels((prev) => ({
+      ...prev,
+      [key]: { ...prev[key], composition: true, compositionBars: true, periodSummary: false },
+    }));
   };
   return (
     <div className="expense-workspace">
@@ -349,7 +356,12 @@ export function ExpenseWorkspace({
                     if (key)
                       setPanels((prev) => ({
                         ...prev,
-                        [key]: { ...prev[key], composition: false, periodSummary: false },
+                        [key]: {
+                          ...prev[key],
+                          composition: true,
+                          compositionBars: true,
+                          periodSummary: false,
+                        },
                       }));
                   }
             }
@@ -364,8 +376,11 @@ export function ExpenseWorkspace({
               title="未填写成本性态的费用归入未分类。可控成本、异常增长、集中支付和跨期费用尚缺判定规则。"
             />
           )}
-          {view === 'special' && specialty === '职工薪酬' && (
-            <p className="small muted">当前展示费用金额；每月人数、人均费用待接入人员数据。</p>
+          {view === 'special' && specialty === '职工薪酬' && dimension === 'companyName' && (
+            <PayrollTable
+              rows={data.payroll ?? []}
+              restricted={!!data.scope.filters.length || !!data.scope.versionIds}
+            />
           )}
           {section && (
             <ExpensePanel

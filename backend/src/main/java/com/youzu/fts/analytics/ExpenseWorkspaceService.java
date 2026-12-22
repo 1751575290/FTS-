@@ -13,8 +13,9 @@ import org.springframework.transaction.annotation.*;
 public class ExpenseWorkspaceService {
     static final List<String> CATEGORIES=List.of("销售费用","研发费用","管理费用","财务费用");
     private static final Set<String> DIMENSIONS=Set.of("expenseAccountLevel2","expenseAccountLevel3","accountName","departmentName","counterpartyName","projectName","budgetItemName","specialName","costBehavior","accountLevel1","companyName");
+    private final PayrollReader payroll;
     private final AccessPolicy access;private final AggregateReader reader;private final DatasetCatalog catalog;private final AnalyticsRules rules;private final RevenueAnalytics revenue;
-    public ExpenseWorkspaceService(AccessPolicy access,AggregateReader reader,DatasetCatalog catalog,AnalyticsRules rules,RevenueAnalytics revenue) {this.access=access;this.reader=reader;this.catalog=catalog;this.rules=rules;this.revenue=revenue;}
+    public ExpenseWorkspaceService(AccessPolicy access,AggregateReader reader,DatasetCatalog catalog,AnalyticsRules rules,RevenueAnalytics revenue,PayrollReader payroll) {this.payroll=payroll;this.access=access;this.reader=reader;this.catalog=catalog;this.rules=rules;this.revenue=revenue;}
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Map<String,Object> query(ExpenseQuery request) {
         access.requireModule("expense");
@@ -59,7 +60,9 @@ public class ExpenseWorkspaceService {
         if(ratio.denominatorQuery()!=null)result.put("denominatorQuery",ratio.denominatorQuery());
         if(ratio.notice()!=null)result.put("rateCoverageNotice",ratio.notice());
         if(trend!=ratio && trend.notice()!=null)result.put("trendCoverageNotice",trend.notice());
-        result.put("notes",List.of("期间费用只包含销售、研发、管理、财务费用；专项和成本性态使用全科目范围。","人数、可控成本及异常/跨期规则待补充；缺失字段不填零。"));return result;
+        if(request.view().equals("special") && "职工薪酬".equals(request.specialty()) && request.dimension().equals("companyName"))
+            result.put("payroll",payroll.read(owner,specialty(query,"职工薪酬"),query.filters().isEmpty()));
+        result.put("notes",List.of("期间费用只包含销售、研发、管理、财务费用；专项和成本性态使用全科目范围。","可控成本及异常/跨期规则待补充；缺失字段不填零。"));return result;
     }
     private AggregateReader.Result read(DataQuery q,String dimension) {return reader.readClassified(access.currentUser().id(),"expense",q,"amount",dimension,null,false,10000);}
     private static void rankShares(List<Map<String,Object>> metrics) {
@@ -182,7 +185,7 @@ public class ExpenseWorkspaceService {
             }
         }
         var result=new LinkedHashMap<String,Object>();result.put("id",id);result.put("title",title);result.put("dimension",dimension);result.put("query",ExpenseSections.fixed(q,current));
-        result.put("rows",rows);result.put("totals",current.totals().stream().map(ExpenseSections::row).toList());result.put("monthly",ExpenseSections.monthly(reader.expenseMonthly(access.currentUser().id(),ExpenseSections.fixed(q,current),dimension)));
+        result.put("rows",rows);result.put("totals",current.totals().stream().map(ExpenseSections::row).toList());result.put("monthly",ExpenseSections.monthly(reader.expenseMonthly(access.currentUser().id(),ExpenseSections.fixed(q,current),dimension),order));
         result.put("sourceVersions",current.scope().partitions());result.put("truncated",current.truncated());
         var comparisons=new LinkedHashMap<String,DataQuery>();if(year!=null)comparisons.put("previous-year",ExpenseSections.fixed(yq,year));if(month!=null)comparisons.put("previous-period",ExpenseSections.fixed(mq,month));result.put("comparisonQueries",comparisons);return result;
     }

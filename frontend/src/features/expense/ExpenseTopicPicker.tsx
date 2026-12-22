@@ -9,12 +9,13 @@ const detail = '按月明细构成';
 const department = '按月部门分布';
 const supplier = '按月供应商分布';
 const dimensions: Record<string, string> = {
+  人效专项: 'companyName',
   [detail]: 'expenseAccountLevel3',
   [department]: 'departmentName',
   [supplier]: 'counterpartyName',
 };
 const breakdowns: Record<string, string[]> = {
-  职工薪酬: [detail, department],
+  职工薪酬: [detail, department, '人效专项'],
   外包服务费: [detail, supplier],
   中介服务费: [supplier, department],
   业务招待费: [department],
@@ -59,7 +60,6 @@ const options = [
         const choices = breakdowns[name];
         if (!choices || choices.length === 1) return option(name);
         const children = choices.map((choice) => option(choice));
-        if (name === '职工薪酬') children.push(pending('每月人数（待接入）'));
         return option(name, children);
       }),
   ]),

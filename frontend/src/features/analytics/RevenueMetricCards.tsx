@@ -1,3 +1,4 @@
+import { metricHint } from '../AccountGuide';
 import { Alert, Button, Tag, Tooltip, Popover, theme } from 'antd';
 import {
   ArrowDownOutlined,
@@ -167,7 +168,10 @@ export function RevenueMetricCards({
                 .join('。')}
             </span>
             <div className="revenue-card-footer">
-              <Tooltip title={metric.definition} trigger={['hover', 'focus']}>
+              <Tooltip
+                title={[metric.definition, metricHint(metric.key)].filter(Boolean).join(' ')}
+                trigger={['hover', 'focus']}
+              >
                 <span className="small muted" tabIndex={0}>
                   <QuestionCircleOutlined /> 指标口径
                 </span>
