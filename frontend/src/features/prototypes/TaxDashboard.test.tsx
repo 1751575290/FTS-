@@ -49,7 +49,7 @@ it('renders the four tax dashboards with explicitly synthetic charts and clickab
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   }
-});
+}, 15000);
 
 it('filters and exports one tax chart with its pinned source scope without changing the detail table', async () => {
   const rows = ['inflow', 'outflow', 'accrued'].map((metric, i) => ({

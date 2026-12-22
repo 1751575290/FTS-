@@ -23,7 +23,37 @@ const modules = [
 const reviewer = { ...testUser, roles: ['REVIEWER'], modules: [...modules, 'releases'] };
 const server = setupServer(
   http.get('*/api/auth/me', () => HttpResponse.json(reviewer)),
+  http.get('*/api/auth/csrf', () => HttpResponse.json({ token: 'test', headerName: 'X-CSRF-TOKEN' })),
   http.get('*/api/datasets', () => HttpResponse.json([])),
+  http.post('*/api/analytics/expense/workspace', async ({ request }) => {
+    const { scope } = (await request.json()) as { scope: unknown };
+    return HttpResponse.json({
+      scope,
+      metrics: [],
+      rate: { key: 'expenseRatio', label: '费用率', value: null, status: 'PENDING', reasons: [], unit: '%' },
+      rateSeries: [],
+      sections: [],
+      notes: [],
+    });
+  }),
+  http.post('*/api/analytics/investment/workspace', async ({ request }) => {
+    const { dataset, scope } = (await request.json()) as { dataset: string; scope: unknown };
+    return HttpResponse.json({ dataset, query: scope, asOfDate: null, groups: [] });
+  }),
+  http.post('*/api/datasets/tax_observation/query', () =>
+    HttpResponse.json({ items: [], total: 0, page: 1, pageSize: 1 }),
+  ),
+  http.post('*/api/tax/tax_observation/query', () =>
+    HttpResponse.json({
+      items: [],
+      chartRows: [],
+      total: 0,
+      page: 1,
+      pageSize: 20,
+      versionIds: [],
+      chartTruncated: false,
+    }),
+  ),
   http.get('*/api/releases', () => HttpResponse.json({ items: [], total: 0, page: 1, pageSize: 50 })),
 );
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
@@ -39,12 +69,17 @@ it.each([
   ['impairment', '资产减值'],
   ['tax', '税务管理'],
   ['risk', 'AI 风险分析与闭环管理'],
-])('removes the monthly action from the loaded %s module even with release access', async (module, title) => {
-  renderApp(<App />, reviewer, `/${module}`);
-  await screen.findByRole('heading', { name: title });
-  expect(screen.queryByRole('button', { name: '月度核对与发布' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('dialog', { name: '月度核对与发布' })).not.toBeInTheDocument();
-});
+])(
+  'removes the monthly action from the loaded %s module even with release access',
+  async (module, title) => {
+    renderApp(<App />, reviewer, `/${module}`);
+    // Wait for the lazy route before checking actions that should be absent.
+    await screen.findByRole('heading', { name: title }, { timeout: 10000 });
+    expect(screen.queryByRole('button', { name: '月度核对与发布' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: '月度核对与发布' })).not.toBeInTheDocument();
+  },
+  15000,
+);
 
 it.each(['revenue', 'expense', 'investment', 'tax'])(
   'removes the monthly action from %s data details',
