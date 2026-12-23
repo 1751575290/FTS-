@@ -1,5 +1,6 @@
 import os
 import json
+import subprocess
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -8,6 +9,124 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import feishu
+
+
+@patch("os.environ", {"FTS_FEISHU_TARGET":'{"app_id":"test","chat_id":"oc_a","name":"主群"}',
+                         "FTS_FEISHU_APP_SECRET":"fixture",
+                         "FTS_FEISHU_UPDATES_TARGET":'{"chat_id":"oc_b","name":"更新群"}'})
+class UpdateRecipients(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name)
+        self.git("init", "-q")
+        self.before = self.commit("frontend/src/example.ts", "one")
+        self.after = self.commit("frontend/src/example.ts", "two")
+        self.push = {"before": self.before, "after": self.after, "repository":{"default_branch":"main"},
+                     "head_commit":{"message":"feat: 新功能"}}
+        self.github = {"GITHUB_ACTIONS":"true", "GITHUB_EVENT_NAME":"push", "GITHUB_RUN_ATTEMPT":"1",
+                       "GITHUB_REF":"refs/heads/main", "GITHUB_EVENT_PATH":str(self.repo / "event"),
+                       "GITHUB_SERVER_URL":"https://example.org", "GITHUB_REPOSITORY":"o/r",
+                       "GITHUB_SHA":self.after}
+        self.gitlab = {"GITLAB_CI":"true", "CI_PROJECT_URL":"https://example.org",
+                       "CI_PIPELINE_CREATED_AT":"2026-01-01T10:00:00Z", "CI_JOB_STARTED_AT":"2026-01-01T10:02:00Z",
+                       "CI_COMMIT_MESSAGE":"更新说明：新功能", "CI_COMMIT_BEFORE_SHA":self.before,
+                       "CI_COMMIT_SHA":self.after, "CI_COMMIT_REF_PROTECTED":"true",
+                       "CI_DEFAULT_BRANCH":"master", "CI_COMMIT_BRANCH":"master", "CI_PIPELINE_SOURCE":"push"}
+        self.messages = []
+        self.group = {"name":"更新群", "chat_status":"normal", "external":False}
+        mock = patch("feishu.request", self.request)
+        mock.start()
+        self.addCleanup(mock.stop)
+
+    def git(self, *args):
+        return subprocess.check_output(["git", "-C", str(self.repo), "-c", "user.name=Fixture",
+                                       "-c", "user.email=test@example.org", *args], text=True).strip()
+
+    def commit(self, path, text):
+        file = self.repo / path
+        file.parent.mkdir(exist_ok=True, parents=True)
+        file.write_text(text)
+        self.git("add", path)
+        self.git("commit", "-q", "--allow-empty", "-m", "fixture")
+        return self.git("rev-parse", "HEAD")
+
+    def request(self, path, payload, token=None):
+        if path.startswith("/open-apis/auth/"):
+            return {"tenant_access_token":"fixture"}
+        if path.startswith("/open-apis/im/v1/chats/"):
+            return {"data": self.group if path.endswith("oc_b") else {"name":"主群"}}
+        self.messages.append(payload)
+        return {"code":0}
+
+    def run_ci(self, env):
+        Path(self.github["GITHUB_EVENT_PATH"]).write_text(json.dumps(self.push))
+        cwd = Path.cwd()
+        try:
+            os.chdir(self.repo)
+            feishu.ci_update(env)
+        finally:
+            os.chdir(cwd)
+
+    def test_new_push_reaches_both_with_source_specific_idempotency_keys(self):
+        for env in (self.github, self.gitlab):
+            self.run_ci(env)
+        self.assertEqual([m["receive_id"] for m in self.messages], ["oc_a","oc_b","oc_a","oc_b"])
+        self.assertIn("新功能", self.messages[1]["content"])
+        self.assertNotEqual(self.messages[1]["uuid"], self.messages[3]["uuid"])
+
+    def test_manual_retry_unprotected_branch_and_stale_events_never_reach_updates_group(self):
+        for env in [dict(self.github, GITHUB_EVENT_NAME="workflow_dispatch"),
+                    dict(self.github, GITHUB_RUN_ATTEMPT="2"), dict(self.github, GITHUB_REF="refs/heads/dev"),
+                    dict(self.gitlab, CI_PIPELINE_SOURCE="web"), dict(self.gitlab, CI_COMMIT_REF_PROTECTED="false"),
+                    dict(self.gitlab, CI_COMMIT_BRANCH="dev"), dict(self.gitlab, CI_COMMIT_BEFORE_SHA="0"*40),
+                    dict(self.gitlab, CI_COMMIT_BEFORE_SHA=self.after),
+                    dict(self.gitlab, CI_COMMIT_BEFORE_SHA=self.after, CI_COMMIT_SHA=self.before)]:
+            self.run_ci(env)
+        feishu.main_update("GitHub", "https://example.org")
+        feishu.send("INTERNAL", "联调")
+        self.assertTrue(all(m["receive_id"] == "oc_a" for m in self.messages))
+
+    def test_late_gitlab_retry_is_silent_and_immediate_retry_reuses_key(self):
+        self.run_ci(self.gitlab)
+        self.run_ci(dict(self.gitlab, CI_JOB_STARTED_AT="2026-01-01T10:22:00Z"))
+        self.run_ci(dict(self.gitlab, CI_JOB_STARTED_AT="2026-01-01T11:32:00Z"))
+        self.run_ci(dict(self.gitlab, CI_JOB_STARTED_AT=""))
+        keys = [m["uuid"] for m in self.messages if m["receive_id"] == "oc_b"]
+        self.assertEqual(len(keys), 2)
+        self.assertEqual(keys[0], keys[1])
+
+    def test_empty_or_config_push_skips_extra_group_only(self):
+        for sha in (self.commit("frontend/src/example.ts","two"), self.commit("scripts/feishu.py","change"),
+                    self.commit("compose.yaml","change")):
+            self.push.update(before=self.after, after=sha)
+            self.run_ci(dict(self.github, GITHUB_SHA=sha))
+            self.run_ci(dict(self.gitlab, CI_COMMIT_BEFORE_SHA=self.after, CI_COMMIT_SHA=sha))
+        self.assertEqual([m["receive_id"] for m in self.messages], ["oc_a"]*6)
+
+    def test_explicit_silent_maintenance_skips_both_groups(self):
+        self.push["head_commit"]["message"] = "chore: configure routing [skip notice]"
+        self.run_ci(self.github)
+        self.run_ci(dict(self.gitlab, CI_COMMIT_TITLE="chore: configure routing [skip notice]"))
+        self.assertEqual(self.messages, [])
+
+    def test_configuration_alone_is_quiet_but_mixed_changes_count(self):
+        config = self.commit("backend/src/main/resources/application.yml", "example: true")
+        mixed = self.commit("backend/src/main/java/Example.java", "class Example {}")
+        for sha in (config, mixed):
+            self.run_ci(dict(self.gitlab, CI_COMMIT_BEFORE_SHA=self.after, CI_COMMIT_SHA=sha))
+        self.assertEqual([m["receive_id"] for m in self.messages], ["oc_a","oc_a","oc_b"])
+
+    def test_missing_history_does_not_block_primary(self):
+        with patch("feishu.subprocess.run", side_effect=subprocess.TimeoutExpired("git", 15)):
+            self.run_ci(self.github)
+        self.assertEqual([m["receive_id"] for m in self.messages], ["oc_a"])
+
+    def test_refuse_wrong_renamed_or_external_target(self):
+        for invalid in [{"external":True}, {"name":"另一群"}, {"chat_status":"dissolved"}]:
+            with patch.dict(self.group, invalid), self.assertRaises(RuntimeError):
+                self.run_ci(self.github)
+        self.assertEqual([m["receive_id"] for m in self.messages], ["oc_a"]*3)
 
 
 class FeishuRouting(unittest.TestCase):
@@ -59,8 +178,8 @@ class FeishuRouting(unittest.TestCase):
         self.assertIn("• 费用排序\n• 月度筛选", send.call_args.args[1])
         self.assertNotIn("内部信息", send.call_args.args[1])
 
-    @patch.dict(os.environ, {"FTS_FEISHU_TARGET":'{"app_id":"synthetic","name":"合成内群","chat_id":"oc_test"}',
-                             "FTS_FEISHU_APP_SECRET":"fixture"}, clear=True)
+    @patch("os.environ", {"FTS_FEISHU_TARGET":'{"app_id":"synthetic","name":"合成内群","chat_id":"oc_test"}',
+                          "FTS_FEISHU_APP_SECRET":"fixture"})
     @patch("feishu.request")
     def test_scoped_target(self, request):
         request.side_effect = [{"tenant_access_token":"fixture"}, {"data":{"name":"合成内群"}}, {"code":0}]
@@ -69,8 +188,8 @@ class FeishuRouting(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             feishu.send("EXTERNAL", "更新")
 
-    @patch.dict(os.environ, {"FTS_FEISHU_APP_ID":"synthetic", "FTS_FEISHU_APP_SECRET":"fixture",
-                             "FTS_FEISHU_INTERNAL_CHAT_ID":"oc_test", "FTS_FEISHU_INTERNAL_CHAT_NAME":"合成内群"},clear=True)
+    @patch("os.environ", {"FTS_FEISHU_APP_ID":"synthetic", "FTS_FEISHU_APP_SECRET":"fixture",
+                          "FTS_FEISHU_INTERNAL_CHAT_ID":"oc_test", "FTS_FEISHU_INTERNAL_CHAT_NAME":"合成内群"})
     @patch("feishu.request")
     def test_app_checks_group_before_send(self, request):
         request.side_effect = [{"tenant_access_token":"fixture"}, {"data":{"name":"别的群"}}]
@@ -111,7 +230,7 @@ class FeishuRouting(unittest.TestCase):
         self.assertEqual(confirmed, ["EXTERNAL"])
         self.assertEqual(send.call_count, 2)
 
-    @patch.dict(os.environ, {"FTS_FEISHU_INTERNAL_WEBHOOK":"https://example.com/not-a-hook"})
+    @patch("os.environ", {"FTS_FEISHU_INTERNAL_WEBHOOK":"https://example.com/not-a-hook"})
     def test_rejects_wrong_target(self):
         with self.assertRaises(RuntimeError):
             feishu.send("INTERNAL", "更新")

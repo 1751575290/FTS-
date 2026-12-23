@@ -374,3 +374,6 @@ GitHub 开发分支与主干同点，GitLab 开发分支落后 master 一个合�
 
 ### 版本通知摘要和群切换
 新增用例先复现缺少摘要、合并正文过滤、推送范围提取、版本基线与失败重试。独立复核后收紧标题和显式说明的选取范围，补上多提交读取及历史版本去重。Python unittest discover 分别运行 test_feishu.py、test_release_events.py、test_deploy_test.py，10、7、6 项通过。frontend 下 npm run build 成功，校验公开更新文件与构建产物哈希一致，仍有大包提示。三个来源已改用用户指定的新内部测试群。独立服务已记录现有版本基线，核验群名和群号后联调成功，未更换业务容器。
+
+### 附加内群仅接收实际更新
+使用临时 Git 仓库和模拟飞书接口复现缺少附加群、空提交误发和回滚漏报。独立复核后补测配置混合提交、Git 历史不可用和 GitLab 过期重试。python -m unittest discover -s scripts/tests -p 分别指定 test_feishu.py、test_release_events.py、test_deploy_test.py、test_watch_updates.py，18、9、6、3 项通过。已只读核对机器人在群、内部群状态和测试服版本基线。未发送真实联调消息。实际送达留待下一次符合条件的更新确认。

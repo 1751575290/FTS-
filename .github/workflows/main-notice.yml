@@ -12,11 +12,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Notify internal group
         env:
           FTS_FEISHU_APP_ID: ${{ secrets.FTS_FEISHU_APP_ID }}
           FTS_FEISHU_APP_SECRET: ${{ secrets.FTS_FEISHU_APP_SECRET }}
           FTS_FEISHU_INTERNAL_CHAT_ID: ${{ secrets.FTS_FEISHU_INTERNAL_CHAT_ID }}
           FTS_FEISHU_INTERNAL_CHAT_NAME: ${{ secrets.FTS_FEISHU_INTERNAL_CHAT_NAME }}
+          FTS_FEISHU_UPDATES_TARGET: ${{ secrets.FTS_FEISHU_UPDATES_TARGET }}
         run: |
           python3 scripts/feishu.py

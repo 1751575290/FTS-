@@ -1,5 +1,6 @@
 """FTS release messages using a group webhook or an authorized app bot."""
 import base64
+from datetime import datetime
 import hmac
 import http.client
 import json
@@ -9,6 +10,7 @@ import re
 import subprocess
 import sys
 import time
+import uuid
 
 
 def send(group, text):
@@ -27,7 +29,7 @@ def send(group, text):
     request(hook.removeprefix("https://open.feishu.cn"), payload)
 
 
-def send_app(prefix, text):
+def send_app(prefix, text, update_id=None):
     app_id = os.getenv("FTS_FEISHU_APP_ID")
     secret = os.getenv("FTS_FEISHU_APP_SECRET")
     chat_id = os.getenv(prefix + "CHAT_ID", "")
@@ -38,6 +40,14 @@ def send_app(prefix, text):
             app_id, chat_id, name = target["app_id"], target["chat_id"], target["name"]
         except (ValueError, KeyError, TypeError):
             raise RuntimeError("内群配置无效") from None
+    if update_id:
+        try:
+            extra = json.loads(os.environ["FTS_FEISHU_UPDATES_TARGET"])
+            if chat_id == extra["chat_id"]:
+                return
+            chat_id, name = extra["chat_id"], extra["name"]
+        except (ValueError, KeyError, TypeError):
+            raise RuntimeError("更新群配置无效") from None
     if not app_id or not secret or not name or not re.fullmatch(r"oc_[a-zA-Z0-9_-]+", chat_id):
         raise RuntimeError(f"缺少飞书应用配置或 {prefix}CHAT_ID / CHAT_NAME")
     auth = request("/open-apis/auth/v3/tenant_access_token/internal",
@@ -46,11 +56,16 @@ def send_app(prefix, text):
     if not token:
         raise RuntimeError("未获取到飞书应用令牌")
     info = request("/open-apis/im/v1/chats/" + chat_id, None, token)
-    if (info.get("data") or {}).get("name") != name:
+    chat = info.get("data") or {}
+    if chat.get("name") != name:
         raise RuntimeError("群名称和会话 ID 不匹配，停止发送")
-    request("/open-apis/im/v1/messages?receive_id_type=chat_id",
-            {"receive_id": chat_id, "msg_type": "text",
-             "content": json.dumps({"text": text}, ensure_ascii=False)}, token)
+    body = {"receive_id": chat_id, "msg_type": "text",
+            "content": json.dumps({"text": text}, ensure_ascii=False)}
+    if update_id:
+        if chat.get("external") is not False or chat.get("chat_status") != "normal":
+            raise RuntimeError("无法确认更新群是正常内部群，停止发送")
+        body["uuid"] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"fts/{chat_id}/{update_id}"))
+    request("/open-apis/im/v1/messages?receive_id_type=chat_id", body, token)
 
 
 def request(path, payload, token=None):
@@ -102,10 +117,13 @@ def brief(lines):
     return "\n".join("• " + item for item in items)
 
 
-def main_update(source, link, notes=()):
+def main_update(source, link, notes=(), update_id=None):
     summary = brief(notes)
     intro = f"{summary}\n" if summary else ""
-    send("INTERNAL", f"【游族财税】{source} 主干已更新\n{intro}查看本次提交\n{link}")
+    message = f"【游族财税】{source} 主干已更新\n{intro}查看本次提交\n{link}"
+    send("INTERNAL", message)
+    if update_id and os.getenv("FTS_FEISHU_UPDATES_TARGET"):
+        send_app("FTS_FEISHU_INTERNAL_", message, update_id)
 
 
 def gitlab_notes(env):
@@ -126,15 +144,67 @@ def gitlab_notes(env):
     return notes
 
 
+def changed(before, after):
+    """Only a forward push with application changes qualifies for the extra chat."""
+    if not all(re.fullmatch("[0-9a-f]{40}", sha) and sha != "0"*40 for sha in (before, after)):
+        return False
+    if before == after:
+        return False
+    try:
+        ancestry = subprocess.run(["git", "merge-base", "--is-ancestor", before, after], timeout=15)
+        if ancestry.returncode == 1:
+            return False
+        ancestry.check_returncode()
+        paths = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", before, after, "--"],
+                                        timeout=15).decode("utf-8", errors="replace")
+    except (OSError, subprocess.SubprocessError):
+        print("无法核实本次代码变化，跳过更新群。", file=sys.stderr)
+        return False
+    for path in paths.split("\0"):
+        if re.search(r"\.(test|spec)\.[^/]+$|/__tests__/", path):
+            continue
+        if path.startswith(("frontend/src/", "frontend/public/", "backend/src/main/java/",
+                            "backend/src/main/resources/db/migration/")) or path == "frontend/index.html":
+            return True
+    return False
+
+
+def recent_job(env):
+    # A retried GitLab job still has source=push. Stay inside the message UUID window.
+    try:
+        created, started = (datetime.fromisoformat(env[key].replace("Z", "+00:00"))
+                            for key in ("CI_PIPELINE_CREATED_AT", "CI_JOB_STARTED_AT"))
+        return 0 <= (started - created).total_seconds() < 45 * 60
+    except (KeyError, ValueError, TypeError):
+        return False
+
+
 def ci_update(env):
+    update_id = None
     if env.get("GITHUB_ACTIONS") == "true":
         event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+        if "[skip notice]" in (event.get("head_commit") or {}).get("message", "").split("\n")[0]:
+            return
+        if env.get("GITHUB_EVENT_NAME") == "push" and os.getenv("FTS_FEISHU_UPDATES_TARGET"):
+            branch = event.get("repository", {}).get("default_branch")
+            if (branch and env.get("GITHUB_REF") == "refs/heads/" + branch
+                    and env.get("GITHUB_RUN_ATTEMPT") == "1" and event.get("after") == env["GITHUB_SHA"]
+                    and not (event.get("forced") or event.get("created") or event.get("deleted"))
+                    and changed(event.get("before", ""), env["GITHUB_SHA"])):
+                update_id = "github/" + env["GITHUB_SHA"]
         commits = event.get("commits") or [event.get("head_commit") or {}]
         notes = [note for commit in reversed(commits) for note in commit_notes(commit.get("message", ""))]
-        main_update("GitHub", f"{env['GITHUB_SERVER_URL']}/{env['GITHUB_REPOSITORY']}/commit/{env['GITHUB_SHA']}", notes)
+        main_update("GitHub", f"{env['GITHUB_SERVER_URL']}/{env['GITHUB_REPOSITORY']}/commit/{env['GITHUB_SHA']}", notes, update_id)
     elif env.get("GITLAB_CI") == "true":
+        if "[skip notice]" in env.get("CI_COMMIT_TITLE", ""):
+            return
+        if (env.get("CI_PIPELINE_SOURCE") == "push" and os.getenv("FTS_FEISHU_UPDATES_TARGET")
+                and env.get("CI_DEFAULT_BRANCH") and env.get("CI_COMMIT_BRANCH") == env["CI_DEFAULT_BRANCH"]
+                and env.get("CI_COMMIT_REF_PROTECTED") == "true" and recent_job(env)
+                and changed(env.get("CI_COMMIT_BEFORE_SHA", ""), env["CI_COMMIT_SHA"])):
+            update_id = "gitlab/" + env["CI_COMMIT_SHA"]
         notes = gitlab_notes(env)
-        main_update("GitLab", f"{env['CI_PROJECT_URL']}/-/commit/{env['CI_COMMIT_SHA']}", notes)
+        main_update("GitLab", f"{env['CI_PROJECT_URL']}/-/commit/{env['CI_COMMIT_SHA']}", notes, update_id)
     else:
         sys.exit("主干消息仅由 CI 触发")
 
