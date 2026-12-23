@@ -86,12 +86,15 @@ def description(tag, rows, previous):
     return feishu.brief(row for row in rows if row not in old) or "本次未提供新的功能说明。"
 
 
-def send_internal(message):
+def send_internal(message, update_id=None):
     config = json.loads((Path(os.environ["CREDENTIALS_DIRECTORY"]) / "agent").read_text())
     os.environ["FTS_FEISHU_TARGET"] = json.dumps(config["target"])
     os.environ["FTS_FEISHU_APP_SECRET"] = config["secret"]
     try:
-        feishu.send("INTERNAL", message)
+        if update_id:
+            feishu.send_app("FTS_FEISHU_INTERNAL_", message, update_id)
+        else:
+            feishu.send("INTERNAL", message)
     finally:
         del os.environ["FTS_FEISHU_APP_SECRET"]
 
@@ -104,8 +107,13 @@ def notify(tag, initial=False):
         raise RuntimeError("读取说明期间测试服版本发生变化")
     if not initial:
         intro = description(tag, rows, previous)
-        send_internal(f"【游族财税】测试服已更新 · {tag}\n{intro}\n请保存工作后刷新页面。"
-                      f"\nhttp://{os.environ['FTS_TEST_ADDRESS']}:81/revenue")
+        message = (f"【游族财税】测试服已更新 · {tag}\n{intro}\n请保存工作后刷新页面。"
+                   f"\nhttp://{os.environ['FTS_TEST_ADDRESS']}:81/revenue")
+        # Keep independent receipts while the other recipient is being retried.
+        check(STATE.with_name("primary"), lambda: tag, lambda _: send_internal(message))
+        if (os.getenv("FTS_FEISHU_UPDATES_TARGET") and tag not in previous and STATE.exists()
+                and STATE.read_text() != tag):
+            check(STATE.with_name("updates"), lambda: tag, lambda _: send_internal(message, "test/" + tag))
     previous.setdefault(tag, rows)
     tmp = history.with_suffix(".tmp")
     tmp.write_text(json.dumps(previous, ensure_ascii=False), encoding="utf-8")
@@ -120,11 +128,24 @@ def baseline():
     return check(STATE, lambda: tag, notify, baseline=True)
 
 
+def sync_release():
+    tag = ready()
+    if not tag:
+        return False
+    primary = STATE.with_name("primary")
+    # A rollback can match the last fully delivered release while the primary
+    # chat has already received a newer one. Reconcile its receipt as well.
+    if STATE.exists() and STATE.read_text() == tag and primary.exists() and primary.read_text() != tag:
+        notify(tag)
+        return True
+    return check(STATE, lambda: tag, notify)
+
+
 def reconcile():
     for delay in (0, 3, 6, 10, 20, 30, 60, 90):
         time.sleep(delay)
         try:
-            if check(STATE, ready, notify):
+            if sync_release():
                 return
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, http.client.HTTPException) as exc:
             print("Release check:", type(exc).__name__, flush=True)

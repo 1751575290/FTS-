@@ -1,3 +1,5 @@
+import json
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -9,6 +11,56 @@ import release_events as events
 
 
 class ReleaseEvents(unittest.TestCase):
+    @patch.dict(os.environ, FTS_TEST_ADDRESS="test.example.org", FTS_FEISHU_UPDATES_TARGET="fixture")
+    def test_rollback_during_extra_group_failure_still_reaches_primary(self):
+        with TemporaryDirectory() as tmp, patch.object(events, "STATE", Path(tmp) / "last"), \
+                patch.object(events, "ready", return_value="v1") as ready, \
+                patch.object(events, "highlights", return_value=[]), \
+                patch.object(events, "send_internal", side_effect=[None, RuntimeError(), None]) as send, \
+                patch.object(events.time, "sleep"):
+            events.baseline()
+            ready.return_value = "v2"
+            ready.side_effect = ["v2","v2","v1","v1"]
+            events.reconcile()
+            self.assertEqual(send.call_count, 3)
+            self.assertIn("切回", send.call_args.args[0])
+
+    def test_update_only_group_skips_baseline_restart_and_rollback_and_retries_separately(self):
+        with TemporaryDirectory() as tmp, patch.object(events, "STATE", Path(tmp) / "last"), \
+                patch.object(events, "ready", return_value="v1") as ready, \
+                patch.object(events, "highlights", return_value=["新功能"]), \
+                patch.dict(os.environ, {"CREDENTIALS_DIRECTORY":tmp, "FTS_TEST_ADDRESS":"test.example.org",
+                           "FTS_FEISHU_UPDATES_TARGET":'{"chat_id":"oc_b","name":"更新群"}'}, clear=True), \
+                patch("feishu.request") as request:
+            config = {"target":{"app_id":"test", "chat_id":"oc_a", "name":"主群"}, "secret":"fixture"}
+            (Path(tmp) / "agent").write_text(json.dumps(config))
+            attempts = []
+
+            def transport(path, body, token=None):
+                if path.startswith("/open-apis/auth/"):
+                    return {"tenant_access_token":"fixture"}
+                if path.startswith("/open-apis/im/v1/chats/"):
+                    return {"data":{"name":"主群" if path.endswith("oc_a") else "更新群",
+                                    "external":False, "chat_status":"normal"}}
+                attempts.append(body)
+                if body["receive_id"] == "oc_b" and len(attempts) == 2:
+                    raise RuntimeError("临时故障")
+                return {"code":0}
+
+            request.side_effect = transport
+            events.baseline()
+            events.check(events.STATE, ready, events.notify)
+            self.assertEqual(attempts, [])
+            ready.return_value = "v2"
+            with self.assertRaises(RuntimeError):
+                events.check(events.STATE, ready, events.notify)
+            events.check(events.STATE, ready, events.notify)
+            events.check(events.STATE, ready, events.notify)
+            ready.return_value = "v1"
+            events.check(events.STATE, ready, events.notify)
+            self.assertEqual([m["receive_id"] for m in attempts], ["oc_a","oc_b","oc_b","oc_a"])
+            self.assertEqual(attempts[1]["uuid"], attempts[2]["uuid"])
+
     @patch.dict("os.environ", FTS_TEST_ADDRESS="test.example.org")
     def test_baseline_is_recorded_and_failed_notice_is_retriable(self):
         with TemporaryDirectory() as tmp, patch.object(events, "STATE", Path(tmp) / "last"), \
