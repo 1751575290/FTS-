@@ -426,3 +426,6 @@ GitHub 开发分支与主干同点，GitLab 开发分支落后 master 一个合�
 费用筛选范围说明改用 Ant Design `Button` 与图标，保留原有提示内容和可访问标签，避免原生按钮在主题、焦点态和尺寸上与查询区不一致。`pnpm exec vitest run src/features/expense/ExpenseWorkspace.test.tsx --maxWorkers=1 --testTimeout=5000` 通过 1 个文件 12 项，`pnpm format:check`、`pnpm typecheck`、`pnpm build` 通过，构建仍提示 antd-charts 分包较大。未发送飞书通知，未推送远程分支。
 
 抽出共享财务模块标题映射，收入、费用、投资在分析页、数据明细页和无效下钻错误页复用同一标题，消除错误状态显示泛化“财务分析”的不一致。`pnpm exec vitest run src/features/analytics/FinancialModule.test.tsx src/features/analytics/AnalyticsWorkspace.test.tsx src/features/datasets/DataBrowser.test.tsx --maxWorkers=1 --testTimeout=5000` 通过 3 个文件 48 项，`pnpm format:check`、`pnpm typecheck`、`pnpm build` 通过，构建仍提示 antd-charts 分包较大。未发送飞书通知，未推送远程分支。
+
+### 2026-12-24 UI 回归拆分验证
+全量 `pnpm test --run --maxWorkers=2` 在约 3 分钟内只有 Node ExperimentalWarning，没有测试汇总，已停止，未将其计为通过。改按模块拆分验证，导航、设置和基础组件 9 个文件 37 项通过；数据集与费用 8 个文件 50 项通过；导入、投资和主数据 10 个文件 55 项通过；认证、专题、发布、版本和个人视图 8 个文件 73 项通过。分析模块核心测试此前单独通过 48 项，分析全文件合并批次在 5 分钟内无汇总后停止。格式、类型和生产构建均通过，构建仍提示 antd-charts 分包较大。
