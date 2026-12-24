@@ -200,7 +200,7 @@ export function ImportDetail({
           showIcon
           title="导入成功"
           description={'本次已导入 ' + data.totalRows + ' 条数据，可在下方查看成功明细。'}
-          style={{ marginBottom: 16 }}
+          className="import-status-alert"
         />
       )}
       {data.status === 'READY' && (
@@ -223,7 +223,7 @@ export function ImportDetail({
                 ? '下方已标记重复数据和新增内容。确认后全量更新文件包含的公司和期间，其他范围保留。'
                 : data.failureMessage
           }
-          style={{ marginBottom: 16 }}
+          className="import-status-alert"
         />
       )}
       {data.status === 'INVALID' && (
@@ -232,7 +232,7 @@ export function ImportDetail({
           showIcon
           title="导入未成功，请修正错误后重新上传"
           description="错误行已标记为导入失败，其余行仅校验通过，尚未入库。请下载失败数据与原因，在完整数据文件中修正后上传。"
-          style={{ marginBottom: 16 }}
+          className="import-status-alert"
         />
       )}
       {data.status === 'FAILED' && (
@@ -241,7 +241,7 @@ export function ImportDetail({
           showIcon
           title="文件处理失败，未导入"
           description={data.failureMessage || '未能完成解析，没有可确认的条目结果。请检查文件格式后重试。'}
-          style={{ marginBottom: 16 }}
+          className="import-status-alert"
         />
       )}
       {downloadBlocked && (
@@ -253,7 +253,7 @@ export function ImportDetail({
           description={
             data.downloadBlockingReason || '服务端已限制此批次的文件下载，仍可查看已授权的事实行与问题列表。'
           }
-          style={{ marginBottom: 16 }}
+          className="import-status-alert"
         />
       )}
       <section className="surface">
@@ -300,19 +300,19 @@ export function ImportDetail({
           />
           {data.blockingReason && data.status !== 'APPLIED' && (
             <Alert
-              style={{ marginTop: 16 }}
+              className="import-blocking-alert"
               type={data.status === 'FAILED' ? 'error' : 'warning'}
               showIcon
               title={data.blockingReason}
             />
           )}
           {data.status === 'INVALID' && (
-            <p className="small muted" style={{ margin: '14px 0 0' }}>
+            <p className="small muted import-status-note">
               业务校验未通过，原有生效数据未改变。下载纠错报告，修正原文件后上传修订版本。
             </p>
           )}
           {data.status === 'FAILED' && (
-            <p className="small muted" style={{ margin: '14px 0 0' }}>
+            <p className="small muted import-status-note">
               系统处理失败。保留此批次编号以便排查，源文件与既有生效版本不会被覆盖。
             </p>
           )}
@@ -387,7 +387,7 @@ export function ImportDetail({
         />
       </section>
       <Tabs
-        style={{ marginTop: 22 }}
+        className="import-detail-tabs"
         activeKey={tab}
         onChange={setTab}
         items={[

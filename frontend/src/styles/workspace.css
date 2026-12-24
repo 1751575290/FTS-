@@ -719,6 +719,18 @@ h1 {
 .import-history-surface {
   margin-top: 18px;
 }
+.import-status-alert {
+  margin-bottom: 16px;
+}
+.import-blocking-alert {
+  margin-top: 16px;
+}
+.import-status-note {
+  margin: 14px 0 0;
+}
+.import-detail-tabs {
+  margin-top: 22px;
+}
 .import-batch-id {
   margin-top: 4px;
   overflow-wrap: anywhere;
