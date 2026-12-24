@@ -437,3 +437,8 @@ GitHub 开发分支与主干同点，GitLab 开发分支落后 master 一个合�
 补齐 Ant Design 当前 API：站内信抽屉改用 `size`，分析结果表的项目展开图标迁移到 `components.ExpandIcon`，纵向 `Space` 改用 `orientation`。`pnpm exec vitest run src/features/analytics/AnalysisMetrics.test.tsx src/features/analytics/AnalyticsDrilldown.test.tsx src/app/AppShell.test.tsx --maxWorkers=2 --reporter=dot` 通过 3 个文件 19 项，格式和类型检查通过，测试仅剩 Ant Design `List` 的下一大版本弃用提示。
 
 上述修复后的 `pnpm build` 再次通过，仍保留 antd-charts 分包大于 500 kB 的非阻断提示。
+
+### 2026-12-24 FTS 提需飞书表格
+先复现提需事件解析模块缺失，新增测试覆盖标签工单解析、默认字段、机器人和非文本事件过滤、未知消息时间保留、Bitable 字段映射、稳定 client token 去重、监听回调和会话白名单。`python -m unittest discover -s scripts/tests -p 'test_feishu_requirements.py' -v` 通过 11 项，两个新增脚本 `py_compile` 通过，`git diff --check` 通过。全套 Python 测试中与本变更无关的既有环境问题仍存在，临时 Git 仓库初始化被沙箱权限拒绝，迁移测试缺少 `openpyxl`。
+
+新增 `scripts/feishu_requirements.py`、`scripts/feishu_requirements_listener.py` 和 `docs/feishu-requirements.md`。监听器使用 PM Agent 长连接，按工单 ID 通过稳定 client token 幂等写入多维表格，并补充提需人、处理人、状态和处理结果字段。当前 PM Agent 尚未开通创建或编辑多维表格所需权限，因此没有创建远端表格，也没有发送或写入真实工单。开通 Bitable 编辑权限和 `im.message.receive_v1` 后，运行 `--setup-only` 初始化表格，再启动监听器即可。
