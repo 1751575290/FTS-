@@ -396,3 +396,5 @@ GitHub 开发分支与主干同点，GitLab 开发分支落后 master 一个合�
 数据明细页统一复用 `PageHeader`，让收入页与其他数据集保持相同的标题、版本说明和刷新操作布局，并删除重复的专用标题样式。`pnpm exec vitest run src/features/datasets/DataBrowser.test.tsx src/features/datasets/DatasetModule.test.tsx --maxWorkers=1` 通过 2 文件 17 项。`pnpm format:check`、`pnpm typecheck` 和 `git diff --check` 通过。
 
 会计科目对照搜索改用 Ant Design `Flex` 工具行，补充当前筛选结果数量并移除输入框内联布局样式。`pnpm exec vitest run src/features/investment/InvestmentChart.test.tsx --maxWorkers=1` 通过 3 项，`pnpm format:check` 和 `pnpm typecheck` 通过。
+
+新增内部更新群 `PMO产品组` 的通知目标已在 GitHub Actions Secret、GitLab 受保护 CI 变量和测试服通知服务配置中核对一致。测试服 `81/health` 返回 `UP`，未发送联调消息。附加群仍只在真实应用更新、健康版本首次出现且未命中历史记录时发送。
