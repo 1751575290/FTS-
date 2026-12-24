@@ -49,8 +49,8 @@ export function PrototypePage({ module }: { module: string }) {
       <>
         <PageHeader title={definition.title} extra={<Tag color="warning">演示数据 · 不参与正式报表</Tag>} />
         <SubjectPreview key={module} module={module} />
-        <details className="surface surface-body" style={{ marginTop: 14 }}>
-          <summary style={{ cursor: 'pointer' }}>业务流程与接入要求</summary>
+        <details className="surface surface-body prototype-requirements">
+          <summary className="prototype-requirements-summary">业务流程与接入要求</summary>
           <p>{definition.description}</p>
           <Space wrap>
             {stages.map((label, i) => (
@@ -109,7 +109,7 @@ export function PrototypePage({ module }: { module: string }) {
       />
       {
         <>
-          <section className="surface" style={{ marginTop: 20 }}>
+          <section className="surface prototype-filter-surface">
             <div className="filter-grid">
               <label className="filter-field">
                 公司范围
@@ -132,7 +132,7 @@ export function PrototypePage({ module }: { module: string }) {
           {['consolidation', 'entities', 'impairment'].includes(module) && (
             <SubjectPreview key={module} module={module} />
           )}
-          <section className="surface" style={{ marginTop: 18 }}>
+          <section className="surface prototype-flow-surface">
             <div className="surface-heading">
               <h2>业务流程预览</h2>
               <Tag>仅展示步骤</Tag>
@@ -189,7 +189,7 @@ export function PrototypePage({ module }: { module: string }) {
           </Modal>
           {module === 'risk' && (
             <Tabs
-              style={{ marginTop: 18 }}
+              className="prototype-risk-tabs"
               items={[
                 {
                   key: 'overview',
@@ -218,7 +218,7 @@ export function PrototypePage({ module }: { module: string }) {
           )}
         </>
       }
-      <section className="surface" style={{ marginTop: 18 }}>
+      <section className="surface prototype-input-surface">
         <div className="surface-heading">
           <h2>待确认输入</h2>
           <span className="section-note">不自动推断业务规则</span>
@@ -228,7 +228,7 @@ export function PrototypePage({ module }: { module: string }) {
             <div className="manifest-row" key={input}>
               <span className="inline-code">0{index + 1}</span>
               <span>{input}</span>
-              <Tag style={{ marginLeft: 'auto' }}>待确认</Tag>
+              <Tag className="prototype-input-status">待确认</Tag>
             </div>
           ))}
         </div>

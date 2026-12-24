@@ -32,11 +32,11 @@ export function SourceDrawer({
       ) : (
         query.data && (
           <>
-            <div className="eyebrow">SOURCE LINEAGE</div>
+            <div className="source-lineage-heading">来源链路</div>
             <Descriptions
               size="small"
               column={2}
-              style={{ margin: '18px 0 24px' }}
+              className="source-lineage-descriptions"
               items={[
                 { key: 'file', label: '来源文件', children: <PlainValue value={query.data.filename} /> },
                 {
@@ -74,22 +74,22 @@ export function SourceDrawer({
                 { title: '规范值', dataIndex: 'normalized', render: (value) => <PlainValue value={value} /> },
               ]}
             />
-            <div className="surface-heading" style={{ paddingLeft: 0, marginTop: 20 }}>
+            <div className="surface-heading source-section-heading">
               <h3>原始单元格证据</h3>
             </div>
-            <pre className="small" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+            <pre className="small source-evidence">
               {query.data.cellEvidence === undefined || query.data.cellEvidence === null
                 ? '此记录暂无单元格证据'
                 : JSON.stringify(query.data.cellEvidence, null, 2)}
             </pre>
-            <div className="surface-heading" style={{ paddingLeft: 0, marginTop: 20 }}>
+            <div className="surface-heading source-section-heading">
               <h3>应用规则版本</h3>
               <Tag>保留源值</Tag>
             </div>
-            <div className="small muted" style={{ paddingTop: 14 }}>
+            <div className="small muted source-rules-value">
               <PlainValue value={query.data.rules} />
             </div>
-            <p className="small muted" style={{ marginTop: 24 }}>
+            <p className="small muted source-readonly-note">
               原始事实不能在此修改。请核对源文件并通过修订导入形成新版本。
             </p>
           </>

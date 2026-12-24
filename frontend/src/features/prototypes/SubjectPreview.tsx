@@ -158,7 +158,7 @@ export function SubjectPreview({ module }: { module: string }) {
   if (topic === '主体排名')
     selected.sort((a, b) => Number(b[columns.indexOf(rank)]) - Number(a[columns.indexOf(rank)]));
   return (
-    <section className="surface surface-body" style={{ marginTop: 14 }}>
+    <section className="surface surface-body subject-preview-surface">
       <Space wrap>
         <Button
           onClick={() => {
@@ -200,7 +200,7 @@ export function SubjectPreview({ module }: { module: string }) {
         </TopicChart>
       )}
       {demo && (
-        <Space wrap style={{ marginBottom: 10 }}>
+        <Space wrap className="subject-preview-search">
           <Input
             allowClear
             placeholder="搜索表格"
