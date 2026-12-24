@@ -97,7 +97,7 @@ export function SavedViews({
               if (open) setOpened(true);
             }}
             placeholder="选择已保存视图"
-            style={{ minWidth: 200 }}
+            className="saved-view-select"
             value={selected?.id}
             loading={list.isFetching || restore.isPending}
             disabled={restore.isPending}

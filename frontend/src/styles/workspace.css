@@ -677,6 +677,15 @@ h1 {
   align-items: center;
   gap: 8px;
 }
+.saved-view-select {
+  min-width: 200px;
+}
+.data-browser-version-alert {
+  margin-bottom: 14px;
+}
+.data-field-search {
+  margin-block: 16px;
+}
 .import-history-surface {
   margin-top: 18px;
 }

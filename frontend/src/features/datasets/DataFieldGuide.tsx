@@ -42,7 +42,7 @@ export function DataFieldGuide({ fields, dataset }: { fields: Field[]; dataset: 
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           allowClear
-          style={{ marginBlock: 16 }}
+          className="data-field-search"
         />
         <Table<Field>
           size="small"

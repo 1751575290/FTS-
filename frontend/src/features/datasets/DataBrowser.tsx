@@ -169,7 +169,7 @@ export function DataBrowser({
               '查询与导出继续使用同一组不可变版本。'
             )
           }
-          style={{ marginBottom: 14 }}
+          className="data-browser-version-alert"
         />
       )}
       {module && module !== 'revenue' && (

@@ -405,3 +405,5 @@ GitHub 开发分支与主干同点，GitLab 开发分支落后 master 一个合�
 主数据管理流继续按 Ant Design 统一交互。筛选增加一键重置，列表分页显示总量，科目层级树改用 `Pagination`，编辑弹窗和规则弹窗移除内联布局样式并补充窄屏规则。`pnpm exec vitest run src/features/master/MasterPage.test.tsx src/features/master/MasterEditor.test.tsx src/features/master/RuleEditor.test.tsx --maxWorkers=1` 通过 3 个文件 11 项。`pnpm format:check`、`pnpm typecheck`、`pnpm build` 通过，构建仍提示 antd-charts 分包较大。
 
 模块页标题和筛选布局统一。收入、费用、投资的分析页与数据明细页使用同一模块级标题，费用和投资筛选改为 Ant Design 风格的面板，桌面宽度保持查询控件同一行，窄屏保留横向滚动或换行。导入记录分页补充总量显示并移除局部内联布局样式。`pnpm exec vitest run src/features/imports/ImportList.test.tsx src/features/datasets/DataBrowser.test.tsx --maxWorkers=1` 通过 2 个文件 14 项。`pnpm format:check`、`pnpm typecheck`、`pnpm build` 通过，构建仍提示 antd-charts 分包较大。未发送飞书通知。
+
+个人视图下拉框、数据版本告警和字段检索框移除内联布局样式，统一复用工作区类名。`pnpm exec vitest run src/features/datasets/DataBrowser.test.tsx src/features/views/SavedViews.test.tsx --maxWorkers=1` 通过 2 个文件 17 项，格式、类型和差异检查通过。未发送飞书通知。
