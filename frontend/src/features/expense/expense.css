@@ -54,12 +54,11 @@
   font-size: var(--font-caption);
 }
 .expense-filter-help {
-  background: none;
-  border: 0;
-  padding: 0;
   color: inherit;
-  font: inherit;
   cursor: help;
+  padding-inline: 3px;
+  min-width: 22px;
+  height: 22px;
 }
 .expense-metrics {
   display: grid;

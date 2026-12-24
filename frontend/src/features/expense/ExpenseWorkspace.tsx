@@ -2,6 +2,7 @@ import { PayrollTable } from './PayrollTable';
 import { ExpenseTopicPicker } from './ExpenseTopicPicker';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Button, DatePicker, Input, Select, Spin, Tooltip } from 'antd';
+import { InfoCircleOutlined } from '@ant-design/icons';
 import { ExpenseMetrics } from './ExpenseMetrics';
 import dayjs from 'dayjs';
 import { useQuery } from '@tanstack/react-query';
@@ -282,9 +283,13 @@ export function ExpenseWorkspace({
                 </span>
               }
             >
-              <button className="expense-filter-help" type="button" aria-label="分析范围说明">
-                ⓘ
-              </button>
+              <Button
+                className="expense-filter-help"
+                type="text"
+                size="small"
+                icon={<InfoCircleOutlined />}
+                aria-label="分析范围说明"
+              />
             </Tooltip>
           </span>
           <ExpenseTopicPicker
