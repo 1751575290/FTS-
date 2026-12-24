@@ -397,4 +397,4 @@ GitHub 开发分支与主干同点，GitLab 开发分支落后 master 一个合�
 
 会计科目对照搜索改用 Ant Design `Flex` 工具行，补充当前筛选结果数量并移除输入框内联布局样式。`pnpm exec vitest run src/features/investment/InvestmentChart.test.tsx --maxWorkers=1` 通过 3 项，`pnpm format:check` 和 `pnpm typecheck` 通过。
 
-新增内部更新群 `PMO产品组` 的通知目标已在 GitHub Actions Secret、GitLab 受保护 CI 变量和测试服通知服务配置中核对一致。测试服 `81/health` 返回 `UP`，未发送联调消息。附加群仍只在真实应用更新、健康版本首次出现且未命中历史记录时发送。
+`PMO产品组` 仅用于测试服更新通知。GitHub Actions 工作流不读取附加群密钥，GitLab 通知任务会清除附加群变量后再发送代码仓库更新。测试服通知服务保留附加群配置，未发送联调消息。

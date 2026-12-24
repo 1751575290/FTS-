@@ -18,6 +18,8 @@ notify_internal:
   allow_failure: true
   script:
     - if [ -f .fts-notice-sent ] && [ "$(cat .fts-notice-sent)" = "$CI_COMMIT_SHA" ]; then exit 0; fi
+    # The extra target is reserved for test-server releases. Never send repository updates there.
+    - unset FTS_FEISHU_UPDATES_TARGET
     - python3 scripts/feishu.py
     - echo "$CI_COMMIT_SHA" > .fts-notice-sent
 backend:
