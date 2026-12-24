@@ -31,6 +31,7 @@
   --nav-muted: #bfbfbf;
   --nav-hover: #262626;
   --nav-line: #383838;
+  --topbar-height: 50px;
   --error: #bc5a63;
   --success: #428a75;
 }
@@ -174,6 +175,7 @@ input:focus-visible {
   min-width: 0;
 }
 .topbar {
+  height: var(--topbar-height);
   border-bottom: 1px solid var(--line);
   background: var(--surface);
   display: flex;
@@ -228,6 +230,12 @@ input:focus-visible {
 }
 .release-inbox-drawer .ant-drawer-body {
   padding: 0;
+}
+.release-inbox-icon {
+  font-size: 16px;
+}
+.release-inbox-pagination {
+  margin: 16px 20px;
 }
 .release-inbox-list .ant-list-item {
   align-items: stretch;

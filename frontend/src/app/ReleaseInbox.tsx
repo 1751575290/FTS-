@@ -62,7 +62,7 @@ export function ReleaseInbox({ userId }: { userId: string }) {
           aria-label={count ? `站内信，${count} 条未读` : '站内信'}
           icon={
             <Badge count={count} size="small" color="#e85523" offset={[4, -2]}>
-              <BellOutlined aria-hidden style={{ fontSize: 16 }} />
+              <BellOutlined aria-hidden className="release-inbox-icon" />
             </Badge>
           }
           onClick={() => {
@@ -141,7 +141,7 @@ export function ReleaseInbox({ userId }: { userId: string }) {
         />
         <Pagination
           size="small"
-          style={{ marginTop: 16 }}
+          className="release-inbox-pagination"
           current={page}
           pageSize={10}
           total={inbox.data?.total}

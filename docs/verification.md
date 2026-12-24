@@ -382,3 +382,5 @@ GitHub 开发分支与主干同点，GitLab 开发分支落后 master 一个合�
 将版本站内信列表改用 Ant Design List、Space、Flex 和 Typography，保留完整更新正文，补充未读态、悬停态和可访问的未读标识。扩展工作区 ConfigProvider 主题令牌，统一按钮、卡片、抽屉、输入框、下拉框、分页和标签的圆角、间距、焦点态与选中态。`pnpm typecheck`、`pnpm exec vitest run src/app/AppShell.test.tsx --maxWorkers=1`（9 项）、`pnpm build` 和 `pnpm format:check` 通过。全仓测试另有既有 `DatasetModule.test.tsx` 关键词搜索用例失败，未归因于本次 UI 改动。
 
 指标卡操作和费用图例统一使用 Ant Design Button，保留指标来源、构成筛选、Ctrl／⌘ 多选和键盘状态。`pnpm exec vitest run src/features/expense/ExpenseCharts.test.tsx src/features/expense/ExpenseWorkspace.test.tsx --maxWorkers=1` 通过 2 文件 19 项，类型检查、格式检查和构建继续通过。
+
+工作区账号菜单改用 `DownOutlined`，退出登录处理中禁用菜单项。顶部栏高度、站内信图标和分页间距改用工作区 CSS 令牌和类名。AppShell 测试 9 项通过。
