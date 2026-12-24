@@ -228,6 +228,12 @@ input:focus-visible {
   max-width: 1880px;
   margin: auto;
 }
+.account-guide-toolbar {
+  margin-bottom: 12px;
+}
+.account-guide-toolbar .ant-input-affix-wrapper {
+  width: min(340px, 100%);
+}
 .release-inbox-drawer .ant-drawer-body {
   padding: 0;
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Drawer, Input, Table } from 'antd';
+import { Button, Drawer, Flex, Input, Table, Typography } from 'antd';
 
 // Display references only. Never substitute these candidates for source account codes.
 const assets = new Map([
@@ -71,14 +71,18 @@ export function AccountGuide({ scope }: { scope?: Scope }) {
       {scope === 'investment' && (
         <p>同一被投企业可能涉及多个资产科目。减值准备为余额，年度利润影响仅看本期损失。</p>
       )}
-      <Input
-        allowClear
-        aria-label="搜索参考科目"
-        placeholder="搜索编码、科目或报表项目"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        style={{ maxWidth: 340, marginBottom: 12 }}
-      />
+      <Flex className="account-guide-toolbar" align="center" justify="space-between" gap={12} wrap>
+        <Input
+          allowClear
+          aria-label="搜索参考科目"
+          placeholder="搜索编码、科目或报表项目"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <Typography.Text type="secondary" className="small">
+          共 {rows.length} 项参考
+        </Typography.Text>
+      </Flex>
       <Table
         size="small"
         rowKey="reference"
