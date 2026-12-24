@@ -81,7 +81,7 @@ GitLab 在通知环境设置两个受保护变量。FTS_FEISHU_TARGET 是包含 
 
 ### 仅接收更新的附加内群
 
-GitHub 使用仓库 Actions Secret，GitLab 使用受保护、仅通知环境可见的 CI 变量，测试机使用通知服务的 site 文件。三处可分别设置 FTS_FEISHU_UPDATES_TARGET，值为包含 chat_id 和 name 的 JSON 对象，沿用应用机器人。发送前会核对群名、内部属性和正常状态。移除此项即可停用附加群。
+测试机通知服务使用 site 文件中的 FTS_FEISHU_UPDATES_TARGET，值为包含 chat_id 和 name 的 JSON 对象，沿用应用机器人。GitHub 和 GitLab 的仓库通知任务会主动移除这个变量，因此不会触达附加群。发送前会核对群名、内部属性和正常状态。移除此项即可停用附加群。
 
 附加群只接收测试服确认健康后的新版本。GitHub 和 GitLab 版本通知永远只发送主群。文档、配置、通知脚本、手动运行、空提交和无法核对的变更不会触发附加群。主干提交标题带 [skip notice] 时两个群都静默，正常验证任务仍会运行。
 
