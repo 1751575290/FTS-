@@ -118,6 +118,14 @@ export function DataBrowser({
         : '—';
   const readiness = result.data?.readiness as { status?: string; message?: string } | undefined;
   const hasPinnedVersions = state.versionIds !== undefined;
+  const moduleTitle =
+    module === 'revenue'
+      ? '收入、成本、毛利管理'
+      : module === 'expense'
+        ? '费用管理'
+        : module === 'investment'
+          ? '投资管理'
+          : title;
   const refreshButton = (
     <Button
       icon={<ReloadOutlined />}
@@ -132,8 +140,7 @@ export function DataBrowser({
   return (
     <div className="data-browser">
       <PageHeader
-        eyebrow={module === 'revenue' ? 'FINANCIAL ANALYSIS' : undefined}
-        title={module === 'revenue' ? '收入、成本、毛利管理' : title}
+        title={moduleTitle}
         description={
           module === 'revenue'
             ? '指标、图表与明细使用同一筛选范围和数据版本。'

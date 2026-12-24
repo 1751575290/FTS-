@@ -109,7 +109,7 @@ export function InvestmentWorkspace(props: Props) {
         />
       )}
       <form
-        className="investment-filters"
+        className="investment-filters surface"
         onSubmit={(e) => {
           e.preventDefault();
           setScope({ ...draft, search: draft.search.trim() });

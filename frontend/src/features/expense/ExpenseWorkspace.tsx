@@ -181,7 +181,7 @@ export function ExpenseWorkspace({
   };
   return (
     <div className="expense-workspace">
-      <PageHeader eyebrow="FINANCIAL ANALYSIS" title="费用管理" />
+      <PageHeader title="费用管理" />
       {navigation}
       {scope.releaseId && (
         <Alert
@@ -191,7 +191,7 @@ export function ExpenseWorkspace({
         />
       )}
       <form
-        className="expense-filter-bar"
+        className="expense-filter-bar surface"
         onSubmit={(e) => {
           e.preventDefault();
           setPanels(

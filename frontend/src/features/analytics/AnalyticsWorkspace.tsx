@@ -473,7 +473,6 @@ export function AnalyticsWorkspace({
   return (
     <div className={module === 'revenue' ? 'revenue-analysis-workspace' : undefined}>
       <PageHeader
-        eyebrow={module === 'revenue' ? undefined : 'FINANCIAL ANALYSIS'}
         title={titles[module]}
         description={
           module === 'investment'

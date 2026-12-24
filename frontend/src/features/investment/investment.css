@@ -7,8 +7,13 @@
 }
 .investment-filters {
   align-items: end;
-  padding: 12px 0;
+  padding: 12px 16px;
   border-bottom: 1px solid #e2e5e9;
+  overflow-x: auto;
+  margin-bottom: 16px;
+}
+.investment-filters.surface {
+  border-color: var(--line);
 }
 .investment-filters label {
   display: grid;
@@ -19,6 +24,14 @@
 }
 .investment-filters .ant-select {
   width: 225px;
+}
+@media (min-width: 1280px) {
+  .investment-filters {
+    flex-wrap: nowrap;
+  }
+  .investment-filters label {
+    flex-shrink: 0;
+  }
 }
 .investment-toolbar {
   margin: 12px 0;

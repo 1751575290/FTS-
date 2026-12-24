@@ -5,6 +5,12 @@
   flex-wrap: wrap;
   padding: 12px 0;
   border-bottom: 1px solid #e7e8eb;
+  overflow-x: auto;
+}
+.expense-filter-bar.surface {
+  padding-inline: 16px;
+  margin-bottom: 16px;
+  border: 1px solid var(--line);
 }
 .expense-filter-bar label {
   display: flex;
@@ -33,6 +39,15 @@
 .expense-filter-actions {
   display: flex;
   gap: 8px;
+  flex-shrink: 0;
+}
+@media (min-width: 1280px) {
+  .expense-filter-bar {
+    flex-wrap: nowrap;
+  }
+  .expense-filter-bar label {
+    flex-shrink: 0;
+  }
 }
 .expense-analysis-note {
   margin: 8px 0;

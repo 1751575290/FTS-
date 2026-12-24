@@ -177,7 +177,7 @@ export function ImportList({
       {batches.error ? (
         <ErrorState error={batches.error} retry={() => batches.refetch()} />
       ) : (
-        <section className="surface" style={{ marginTop: 18 }}>
+        <section className="surface import-history-surface">
           <div className="table-toolbar">
             <div className="table-title">
               导入批次<span className="count-badge">{batches.data?.total ?? '—'}</span>
@@ -204,6 +204,7 @@ export function ImportList({
               pageSize: 50,
               total: batches.data?.total || 0,
               showSizeChanger: false,
+              showTotal: (total) => `共 ${total.toLocaleString('zh-CN')} 条`,
               onChange: setPage,
             }}
             columns={[
@@ -219,9 +220,7 @@ export function ImportList({
                     ) : (
                       <Link to={`/imports/${batch.id}`}>{batch.filename}</Link>
                     )}
-                    <div className="small muted" style={{ marginTop: 4 }}>
-                      {batch.id}
-                    </div>
+                    <div className="small muted import-batch-id">{batch.id}</div>
                   </div>
                 ),
               },
@@ -265,7 +264,7 @@ export function ImportList({
                     )}
                     {showAudit && (
                       <Link
-                        style={{ marginLeft: 8 }}
+                        className="import-audit-link"
                         to={`/audit?importId=${encodeURIComponent(batch.id)}`}
                         onClick={onViewAudit}
                       >

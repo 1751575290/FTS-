@@ -55,3 +55,19 @@ it('offers reviewers an audit link scoped to the selected batch', async () => {
     '/audit?importId=batch-test',
   );
 });
+
+it('clears draft filters and returns to the first page when reset', async () => {
+  renderApp(<ImportList />);
+  await screen.findByText('synthetic-all.xlsx');
+  expect(screen.getByText('共 1 条')).toBeInTheDocument();
+
+  const template = screen.getByRole('textbox', { name: '模板编码' });
+  await userEvent.type(template, 'expense-v1');
+  expect(template).toHaveValue('expense-v1');
+
+  await userEvent.click(screen.getByRole('button', { name: /重\s*置/ }));
+
+  expect(template).toHaveValue('');
+  expect(screen.getAllByText('全部授权公司').length).toBeGreaterThan(0);
+  expect(screen.getByText('全部期间')).toBeInTheDocument();
+});

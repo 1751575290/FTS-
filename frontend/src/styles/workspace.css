@@ -677,6 +677,19 @@ h1 {
   align-items: center;
   gap: 8px;
 }
+.import-history-surface {
+  margin-top: 18px;
+}
+.import-batch-id {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.import-audit-link {
+  margin-left: 8px;
+}
+.import-history-surface .ant-pagination {
+  margin-inline: 20px;
+}
 .financial-table .ant-table {
   font-size: var(--font-body);
 }
@@ -1391,6 +1404,14 @@ h1 {
   flex-wrap: wrap;
   gap: 12px;
   padding: 12px 16px;
+}
+@media (min-width: 1280px) {
+  .analysis-filter-strip > form > .filter-strip,
+  .data-browser > .surface > .filter-strip {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
 }
 .filter-strip .filter-field {
   flex: 0 0 auto;

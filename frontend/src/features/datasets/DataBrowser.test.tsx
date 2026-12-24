@@ -22,6 +22,25 @@ afterEach(() => {
   clearCsrf();
 });
 afterAll(() => server.close());
+it('uses the module title consistently on the expense detail tab', async () => {
+  server.use(
+    http.post('*/api/datasets/expense/query', () =>
+      HttpResponse.json({
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 50,
+        columns: [],
+        totals: {},
+        version: 'fingerprint',
+        versionIds: [],
+      }),
+    ),
+  );
+  renderApp(<DataBrowser datasetId="expense" module="expense" title="费用明细" fields={[]} />);
+  expect(await screen.findByRole('heading', { name: '费用管理' })).toBeInTheDocument();
+});
+
 it.each([{ versionIds: ['displayed-version'] }, { versionIds: [] }])(
   'pins the displayed version selection (%j) when exporting live rows',
   async ({ versionIds }) => {
