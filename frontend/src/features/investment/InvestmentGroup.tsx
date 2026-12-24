@@ -120,7 +120,7 @@ export function InvestmentGroup({
       </div>
       <div className="investment-cards">
         {cards.map(([name, value, target, rate]) => (
-          <button key={name} aria-pressed={target === topic} onClick={() => select(target)}>
+          <button type="button" key={name} aria-pressed={target === topic} onClick={() => select(target)}>
             <span>{name}</span>
             <strong>{amount(value, rate)}</strong>
             <small>

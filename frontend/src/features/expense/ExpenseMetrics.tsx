@@ -36,6 +36,7 @@ export function ExpenseMetrics({
             {onCategory && !ratio && (
               <button
                 className="expense-card-pick"
+                type="button"
                 aria-label={metric.key === 'expense' ? '查看费用总览' : '查看' + metric.label + '构成'}
                 aria-pressed={metric.key === (category ?? 'expense')}
                 onClick={() =>

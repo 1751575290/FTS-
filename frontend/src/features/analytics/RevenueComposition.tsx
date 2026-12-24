@@ -89,7 +89,11 @@ export function RevenueComposition({
           </div>
           <div className="composition-legend">
             {values.map((row, index) => (
-              <button key={row.dimensionKey || `${row.dimension}:${index}`} onClick={() => onSelect(row)}>
+              <button
+                type="button"
+                key={row.dimensionKey || `${row.dimension}:${index}`}
+                onClick={() => onSelect(row)}
+              >
                 <span
                   style={{
                     background: [token.colorPrimary, '#ffc28a', '#5c626b', '#858b94', '#b5bac2', '#dedfe2'][

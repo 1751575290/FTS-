@@ -429,3 +429,5 @@ GitHub 开发分支与主干同点，GitLab 开发分支落后 master 一个合�
 
 ### 2026-12-24 UI 回归拆分验证
 全量 `pnpm test --run --maxWorkers=2` 在约 3 分钟内只有 Node ExperimentalWarning，没有测试汇总，已停止，未将其计为通过。改按模块拆分验证，导航、设置和基础组件 9 个文件 37 项通过；数据集与费用 8 个文件 50 项通过；导入、投资和主数据 10 个文件 55 项通过；认证、专题、发布、版本和个人视图 8 个文件 73 项通过。分析模块核心测试此前单独通过 48 项，分析全文件合并批次在 5 分钟内无汇总后停止。格式、类型和生产构建均通过，构建仍提示 antd-charts 分包较大。
+
+图表卡片、收入构成图例和投资项目卡片中的自定义按钮补齐 `type="button"`，避免这些点击交互在表单上下文中触发意外提交。`pnpm exec vitest run src/features/expense/ExpenseCharts.test.tsx src/features/expense/ExpenseWorkspace.test.tsx src/features/analytics/RevenueComposition.test.tsx src/features/investment/InvestmentChart.test.tsx --maxWorkers=1 --testTimeout=5000` 通过 4 个文件 24 项，`pnpm format:check`、`pnpm typecheck`、`pnpm build` 通过，构建仍提示 antd-charts 分包较大。
