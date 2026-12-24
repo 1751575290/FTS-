@@ -418,3 +418,5 @@ GitHub 开发分支与主干同点，GitLab 开发分支落后 master 一个合�
 月度发布页、发布详情抽屉和数据版本抽屉继续移除内联间距，统一清单、规则、历史明细、恢复理由和快照跳转区域的布局类名。`pnpm exec vitest run src/features/releases/ReleaseWorkspace.test.tsx src/features/versions/DataManagement.test.tsx --maxWorkers=1 --testTimeout=5000` 通过 2 个文件 9 项，`pnpm format:check`、`pnpm typecheck`、`pnpm build` 通过，构建仍提示 antd-charts 分包较大。未发送飞书通知，未推送远程分支。
 
 来源抽屉和专题原型页继续统一中文标题、内容块间距、搜索工具行和待确认标签位置，移除不必要的英文来源眉标题和内联布局。`pnpm exec vitest run src/features/prototypes/PrototypePage.test.tsx src/features/datasets/DataBrowser.test.tsx --maxWorkers=1 --testTimeout=5000` 通过 2 个文件 18 项，`pnpm format:check`、`pnpm typecheck`、`pnpm build` 通过，构建仍提示 antd-charts 分包较大。未发送飞书通知，未推送远程分支。
+
+统一 `PageHeader` 的共用布局，标题区域支持长标题换行、右侧操作按钮换行和窄屏堆叠，减少模块标题与查询操作的挤压错位。`pnpm format:check`、`pnpm typecheck`、`pnpm build` 通过，构建仍提示 antd-charts 分包较大。未发送飞书通知，未推送远程分支。

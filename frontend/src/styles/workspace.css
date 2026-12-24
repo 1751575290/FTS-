@@ -395,8 +395,12 @@ input:focus-visible {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
   gap: 24px;
   margin-bottom: 16px;
+}
+.page-heading > :first-child {
+  min-width: 0;
 }
 .eyebrow {
   color: var(--muted);
@@ -412,6 +416,7 @@ h1 {
   line-height: 1.35;
   margin: 0;
   font-weight: 650;
+  overflow-wrap: anywhere;
 }
 .page-heading p {
   margin: 8px 0 0;
@@ -422,8 +427,20 @@ h1 {
 .heading-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
   flex-shrink: 0;
+}
+@media (max-width: 760px) {
+  .page-heading {
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .heading-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
 }
 .surface {
   background: var(--surface);
