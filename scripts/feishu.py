@@ -220,12 +220,18 @@ def test_update(version, pending, confirm, update_id=None):
                 body = brief(body.splitlines()) or "请在工作台查看版本说明。"
             message = f"【{BRAND}】测试服已更新{suffix}\n{body}"
             if group == "INTERNAL" and update_id and os.getenv("FTS_FEISHU_UPDATES_TARGET"):
-                send_app("FTS_FEISHU_INTERNAL_", message, update_id)
-            send(group, message)
+                try:
+                    send_app("FTS_FEISHU_INTERNAL_", message, update_id)
+                except RuntimeError:
+                    failed.append("UPDATES")
+            try:
+                send(group, message)
+            except RuntimeError:
+                failed.append(group)
+                continue
+            confirm(group)
         except RuntimeError:
             failed.append(group)
-        else:
-            confirm(group)
     if failed:
         raise RuntimeError("测试服已就绪，飞书未确认送达 " + ", ".join(failed))
 

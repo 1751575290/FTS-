@@ -235,6 +235,16 @@ class FeishuRouting(unittest.TestCase):
         self.assertEqual(send_app.call_args.args[2], "test/v2")
         self.assertEqual(confirmed, ["INTERNAL"])
 
+    @patch.dict(os.environ, {"FTS_FEISHU_UPDATES_TARGET": '{"chat_id":"oc_update","name":"更新群"}'})
+    @patch("feishu.send_app", side_effect=RuntimeError("PMO暂不可用"))
+    @patch("feishu.send")
+    def test_test_release_still_sends_primary_when_extra_group_fails(self, send, send_app):
+        confirmed = []
+        with self.assertRaisesRegex(RuntimeError, "UPDATES"):
+            feishu.test_update("v2", {"INTERNAL":"上线说明"}, confirmed.append, update_id="test/v2")
+        send.assert_called_once()
+        self.assertEqual(confirmed, ["INTERNAL"])
+
     @patch("feishu.send", side_effect=[RuntimeError(), None])
     def test_partial_failure(self, send):
         confirmed = []
