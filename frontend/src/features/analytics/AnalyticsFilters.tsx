@@ -1,4 +1,4 @@
-import { Button, Checkbox, Select, Tag } from 'antd';
+import { Button, Checkbox, Flex, Select, Tag } from 'antd';
 import { CloseCircleOutlined } from '@ant-design/icons';
 import type { Field } from '../../api/types';
 import { CompanySelect, CompanyScopeTag } from '../../components/CompanySelect';
@@ -202,15 +202,11 @@ export function AnalyticsSort({
   const cancelSorting = () => patch({ dimensionSort: 'none', dimensionOrder: undefined });
 
   return (
-    <div
-      role="group"
-      aria-label="图表排序"
-      style={{ display: 'flex', gap: 6, flexWrap: 'wrap', maxWidth: '100%' }}
-    >
-      {pendingDimension && <span style={{ alignSelf: 'center' }}>确认维度后应用排序</span>}
-      <label className="filter-field" style={{ margin: 0 }}>
+    <Flex role="group" aria-label="图表排序" gap={6} wrap className="analytics-sort-group">
+      {pendingDimension && <span className="analytics-sort-hint">确认维度后应用排序</span>}
+      <label className="filter-field analytics-sort-field">
         <Select
-          style={{ width: 142 }}
+          className="analytics-sort-select"
           aria-label="排序依据"
           value={chronological || sortingCancelled ? undefined : basis}
           placeholder={chronological ? '会计期间' : '不排序'}
@@ -261,9 +257,9 @@ export function AnalyticsSort({
         />
       </label>
 
-      <label className="filter-field" style={{ margin: 0 }}>
+      <label className="filter-field analytics-sort-field">
         <Select
-          style={{ width: 142 }}
+          className="analytics-sort-select"
           aria-label="金额排序"
           value={chronological || sortingCancelled ? undefined : draft.dimensionOrder || 'desc'}
           placeholder={chronological ? '月份升序' : '不排序'}
@@ -299,6 +295,6 @@ export function AnalyticsSort({
           }}
         />
       </label>
-    </div>
+    </Flex>
   );
 }

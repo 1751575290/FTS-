@@ -388,3 +388,5 @@ GitHub 开发分支与主干同点，GitLab 开发分支落后 master 一个合�
 登录错误提示、会话加载／错误状态和数据集切换提示移除内联布局样式，改用工作区类名。`pnpm exec vitest run src/features/auth/Auth.test.tsx src/features/datasets/DatasetModule.test.tsx --maxWorkers=1` 通过 2 文件 9 项。
 
 启动 Vite 本地预览后在浏览器中检查登录页布局、橙色主按钮、输入框图标和错误控制台，页面无控制台错误。工作区业务页需要认证会话，本轮未在浏览器中登录验证。
+
+分析页排序工具栏改用 Ant Design Flex，排序依据与方向控件统一使用类名和主题宽度。发布快照、数据未就绪和收入覆盖提示移除内联间距。`pnpm exec vitest run src/features/analytics/AnalyticsWorkspace.test.tsx src/features/analytics/RevenueMetricCards.test.tsx --maxWorkers=1` 通过 2 文件 22 项。

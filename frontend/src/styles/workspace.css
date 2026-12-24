@@ -508,6 +508,18 @@ h1 {
   font-size: var(--font-caption);
   color: var(--accent-text);
 }
+.analytics-sort-group {
+  max-width: 100%;
+}
+.analytics-sort-field {
+  margin: 0;
+}
+.analytics-sort-select {
+  width: 142px;
+}
+.analytics-sort-hint {
+  align-self: center;
+}
 .metric-band {
   display: flex;
   background: var(--surface);
@@ -1159,6 +1171,16 @@ h1 {
 }
 .revenue-metric-section {
   margin: 8px 0 12px;
+}
+.revenue-coverage-alert {
+  margin-bottom: 8px;
+}
+.analytics-snapshot-alert {
+  margin-bottom: 16px;
+}
+.analytics-missing-dimension-alert,
+.analytics-readiness-alert {
+  margin-top: 18px;
 }
 .revenue-metric-grid {
   display: grid;

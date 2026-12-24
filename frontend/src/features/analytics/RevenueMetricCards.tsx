@@ -97,7 +97,7 @@ export function RevenueMetricCards({
   return (
     <section aria-label="分析指标" aria-busy={busy} className="revenue-metric-section">
       {data?.companyCoverageNotice && (
-        <Alert type="info" showIcon title={data.companyCoverageNotice} style={{ marginBottom: 8 }} />
+        <Alert className="revenue-coverage-alert" type="info" showIcon title={data.companyCoverageNotice} />
       )}
       <div className="revenue-metric-grid">
         {data?.metrics.map((metric) => (

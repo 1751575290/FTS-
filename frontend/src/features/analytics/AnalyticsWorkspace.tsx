@@ -513,7 +513,7 @@ export function AnalyticsWorkspace({
             </Button>
           }
           description="使用发布时固定的数据与规则版本。同比、环比在未选择可比发布快照前保持待确认。"
-          style={{ marginBottom: 16 }}
+          className="analytics-snapshot-alert"
         />
       )}
       {module !== 'revenue' && (
@@ -568,7 +568,7 @@ export function AnalyticsWorkspace({
           type="warning"
           showIcon
           title="当前指标所需数据集尚未授权或尚未配置维度"
-          style={{ marginTop: 18 }}
+          className="analytics-missing-dimension-alert"
         />
       )}
       {result.error ? (
@@ -587,7 +587,7 @@ export function AnalyticsWorkspace({
                   ))}
                 </ul>
               }
-              style={{ marginTop: 18 }}
+              className="analytics-readiness-alert"
             />
           )}
           {module === 'revenue' ? (
