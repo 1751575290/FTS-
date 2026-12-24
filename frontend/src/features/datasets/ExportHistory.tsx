@@ -68,7 +68,7 @@ export function ExportHistory({
             aria-label="导出状态"
             placeholder="全部状态"
             allowClear
-            style={{ minWidth: 140 }}
+            className="export-status-select"
             value={status}
             onChange={(value) => {
               setStatus(value);

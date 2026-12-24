@@ -30,7 +30,7 @@ export function PendingImportNotice({ module, dataset }: { module: string; datas
         <Alert
           type="warning"
           showIcon
-          style={{ marginBottom: 16 }}
+          className="pending-import-alert"
           title={`有待生效的导入数据 · ${latest.totalRows.toLocaleString('zh-CN')} 行`}
           description={`${latest.filename}。可查看整批明细和校验问题；这批数据尚未计入仪表盘，弹窗预览不套用当前筛选条件。`}
           action={<Button onClick={() => setOpenedBatchId(latest.id)}>查看待生效明细</Button>}

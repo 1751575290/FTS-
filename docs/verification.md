@@ -410,3 +410,5 @@ GitHub 开发分支与主干同点，GitLab 开发分支落后 master 一个合�
 
 ### 2026-12-24 全模块标题与后台布局统一
 移除各模块页面顶部不一致的英文眉标题，统一由中文模块标题承载页面层级，覆盖导入、导出、模板、数据管理、主数据、月度发布、税务、专题工作区和权限审计等页面。用户管理成功提示、用户编辑提示和双栏表单、审计记录区改用工作区 CSS 类名，避免内联间距造成页面高度和对齐差异。`pnpm exec vitest run src/features/admin/AdminWorkspace.test.tsx --maxWorkers=1` 通过 1 个文件 4 项，`pnpm format:check`、`pnpm typecheck`、`pnpm build` 通过，构建仍提示 antd-charts 分包较大。未发送飞书通知，未推送远程分支。
+
+数据管理、导出历史和明细筛选继续移除非数据驱动的内联布局样式，统一使用工作区类名。数据管理筛选器宽度、成功提示、导出状态下拉、字段选择弹层和待生效提示在不同页面共享同一间距规则。`pnpm exec vitest run src/features/datasets/DataBrowser.test.tsx src/features/admin/AdminWorkspace.test.tsx --maxWorkers=1 --testTimeout=5000` 通过 2 个文件 15 项，`pnpm format:check`、`pnpm typecheck`、`pnpm build` 通过，构建仍提示 antd-charts 分包较大。未发送飞书通知，未推送远程分支。

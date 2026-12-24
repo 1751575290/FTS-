@@ -78,7 +78,7 @@ export function DataManagement() {
           title={notice}
           closable
           onClose={() => setNotice('')}
-          style={{ marginBottom: 12 }}
+          className="version-save-alert"
         />
       )}
       <Tabs
@@ -98,7 +98,7 @@ export function DataManagement() {
             placeholder="全部数据表"
             allowClear
             onChange={(dataset) => updateFilters({ ...filters, dataset })}
-            style={{ width: 260 }}
+            className="version-dataset-select"
             options={(catalog.data || [])
               .filter((dataset) => dataset.module === module)
               .map((dataset) => ({ value: dataset.id, label: dataset.name }))}
@@ -114,7 +114,7 @@ export function DataManagement() {
             showSearch
             optionFilterProp="label"
             onChange={(companyId) => updateFilters({ ...filters, companyId })}
-            style={{ width: 180 }}
+            className="version-company-select"
             options={user.companyIds.map((id) => ({
               value: id,
               label: user.companies?.find((company) => company.id === id)?.name || id,

@@ -228,7 +228,7 @@ export function DataBrowser({
         busy={false}
       />
       {state.searchNotice && (
-        <Alert type="warning" showIcon title={state.searchNotice} style={{ marginBottom: 16 }} />
+        <Alert className="data-browser-search-alert" type="warning" showIcon title={state.searchNotice} />
       )}
       {!result.error && projectDetails && (
         <InvestmentProjectTabs
@@ -273,7 +273,7 @@ export function DataBrowser({
                 placement="bottomRight"
                 content={
                   <Checkbox.Group
-                    style={{ display: 'grid', gap: 9, maxHeight: 350, overflow: 'auto' }}
+                    className="column-visibility-options"
                     value={visibleFields.map((field) => field.key)}
                     options={fields.map((field) => ({
                       value: field.key,

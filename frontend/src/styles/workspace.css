@@ -683,6 +683,26 @@ h1 {
 .data-browser-version-alert {
   margin-bottom: 14px;
 }
+.data-browser-search-alert,
+.pending-import-alert,
+.version-save-alert {
+  margin-bottom: 16px;
+}
+.column-visibility-options {
+  display: grid;
+  gap: 9px;
+  max-height: 350px;
+  overflow: auto;
+}
+.export-status-select {
+  min-width: 140px;
+}
+.version-dataset-select {
+  width: 260px;
+}
+.version-company-select {
+  width: 180px;
+}
 .data-field-search {
   margin-block: 16px;
 }
