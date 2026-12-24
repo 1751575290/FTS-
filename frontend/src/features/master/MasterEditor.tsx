@@ -1,4 +1,5 @@
 import { Button, Form, Input, Modal, Select } from 'antd';
+import { DeleteOutlined } from '@ant-design/icons';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import type { MasterRecord } from '../../api/types';
@@ -128,7 +129,7 @@ export function MasterEditor({
           })),
         }}
       >
-        <div className="detail-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
+        <div className="detail-grid master-editor-fields">
           <Form.Item name="id" label="唯一编码" rules={[{ required: true, message: '请输入稳定编码' }]}>
             <Input disabled={!!record} placeholder="保留前导零，不按名称推断" />
           </Form.Item>
@@ -141,25 +142,17 @@ export function MasterEditor({
             <Select disabled={!!record} options={user.companyIds.map((value) => ({ value, label: value }))} />
           </Form.Item>
         )}
-        <div className="surface-heading" style={{ paddingLeft: 0, paddingRight: 0 }}>
+        <div className="surface-heading master-editor-section-heading">
           <h3>业务属性</h3>
           <span className="small muted">既有属性全部保留</span>
         </div>
         <Form.List name="attributes">
           {(fields, { add, remove }) => (
-            <div style={{ margin: '15px 0' }}>
+            <div className="master-attributes">
               {fields.map((field) => {
                 const attribute = form.getFieldValue(['attributes', field.name]) as Attribute;
                 return (
-                  <div
-                    key={field.key}
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: '140px 1fr 40px',
-                      gap: 8,
-                      alignItems: 'start',
-                    }}
-                  >
+                  <div key={field.key} className="master-attribute-row">
                     <Form.Item
                       name={[field.name, 'key']}
                       rules={[{ required: true, message: '输入属性编码' }]}
@@ -209,7 +202,7 @@ export function MasterEditor({
                       onClick={() => remove(field.name)}
                       disabled={!!record && Object.hasOwn(record.data, attribute?.key || '')}
                     >
-                      ×
+                      <DeleteOutlined aria-hidden />
                     </Button>
                   </div>
                 );

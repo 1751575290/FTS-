@@ -1,6 +1,6 @@
 import { AccountGuide } from '../AccountGuide';
 import { useState } from 'react';
-import { Collapse, Button, Drawer, Input, Menu, Select, Table, Tabs, Tag } from 'antd';
+import { Button, Collapse, Drawer, Flex, Input, Menu, Pagination, Select, Table, Tabs, Tag } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { NavLink, useNavigate } from 'react-router-dom';
@@ -55,40 +55,54 @@ export function MasterPage({ type = 'companies' }: { type?: string }) {
   const table = (
     <>
       <form
-        className="filter-grid"
+        className="filter-grid master-filter-grid"
         onSubmit={(event) => {
           event.preventDefault();
           setSearch(draft);
           setPage(1);
         }}
       >
-        {type !== 'companies' && (
-          <label className="filter-field">
-            公司
-            <Select
-              aria-label="公司"
-              placeholder="选择授权公司"
-              value={companyId || undefined}
-              options={user.companyIds.map((value) => ({ value, label: value }))}
-              onChange={(value) => {
-                setCompanyId(value);
-                setPage(1);
-              }}
+        <Flex wrap gap={12} align="end" className="master-filter-fields">
+          {type !== 'companies' && (
+            <label className="filter-field">
+              公司
+              <Select
+                aria-label="公司"
+                placeholder="选择授权公司"
+                value={companyId || undefined}
+                options={user.companyIds.map((value) => ({ value, label: value }))}
+                onChange={(value) => {
+                  setCompanyId(value);
+                  setPage(1);
+                }}
+              />
+            </label>
+          )}
+          <label className="filter-field wide">
+            编码 / 名称
+            <Input
+              aria-label="编码 / 名称"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              placeholder="按编码或名称查询"
             />
           </label>
-        )}
-        <label className="filter-field wide">
-          编码 / 名称
-          <Input
-            aria-label="编码 / 名称"
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            placeholder="按编码或名称查询"
-          />
-        </label>
-        <Button type="primary" htmlType="submit">
-          查询
-        </Button>
+          <div className="filter-actions">
+            <Button type="primary" htmlType="submit">
+              查询
+            </Button>
+            <Button
+              htmlType="button"
+              onClick={() => {
+                setDraft('');
+                setSearch('');
+                setPage(1);
+              }}
+            >
+              重置
+            </Button>
+          </div>
+        </Flex>
       </form>
       {list.error ? (
         <ErrorState error={list.error} retry={() => list.refetch()} />
@@ -116,6 +130,7 @@ export function MasterPage({ type = 'companies' }: { type?: string }) {
             pageSize: 50,
             total: list.data?.total || 0,
             showSizeChanger: false,
+            showTotal: (total) => `共 ${total} 条`,
             onChange: setPage,
           }}
           columns={[
@@ -272,7 +287,7 @@ export function MasterPage({ type = 'companies' }: { type?: string }) {
           {type === 'accounts' ? (
             <div>
               <Tabs
-                style={{ padding: '0 20px' }}
+                className="master-tabs-content"
                 activeKey={tab}
                 onChange={setTab}
                 items={[
@@ -286,13 +301,13 @@ export function MasterPage({ type = 'companies' }: { type?: string }) {
               ) : tab === 'list' ? (
                 table
               ) : (
-                <div className="surface-body">
+                <div className="surface-body account-tree-panel">
                   <Select
                     aria-label="树公司"
                     value={companyId || undefined}
                     options={user.companyIds.map((value) => ({ value, label: value }))}
                     onChange={setCompanyId}
-                    style={{ width: 220, marginBottom: 20 }}
+                    className="account-tree-company"
                   />
                   {companyId ? (
                     <AccountTree key={companyId} companyId={companyId} />

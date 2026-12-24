@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Tag } from 'antd';
+import { Button, Flex, Pagination, Tag } from 'antd';
 import { DownOutlined, RightOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { api, apiUrl } from '../../api/client';
@@ -41,7 +41,7 @@ export function AccountTree({
       ) : (
         result.data.items.map((record) => (
           <div key={record.id}>
-            <div className="manifest-row" style={{ alignItems: 'center', gap: 10 }}>
+            <Flex align="center" gap={10} className="manifest-row account-tree-row">
               <Button
                 size="small"
                 type="text"
@@ -63,9 +63,9 @@ export function AccountTree({
               <span>{record.name}</span>
               <Tag>v{record.version}</Tag>
               {path.includes(record.id) && <span className="negative">层级循环，请核对上级编码</span>}
-            </div>
+            </Flex>
             {expanded.includes(record.id) && !path.includes(record.id) && (
-              <div style={{ paddingLeft: 28, borderLeft: '1px solid var(--line)' }}>
+              <div className="account-tree-children">
                 <AccountTree companyId={companyId} parentId={record.id} path={[...path, record.id]} />
               </div>
             )}
@@ -73,17 +73,15 @@ export function AccountTree({
         ))
       )}
       {result.data && result.data.total > 50 && (
-        <div style={{ display: 'flex', gap: 10, marginTop: 15 }}>
-          <Button disabled={page === 1} onClick={() => setPage(page - 1)}>
-            上一页
-          </Button>
-          <span className="small muted">
-            第 {page} 页 / 共 {result.data.total} 项
-          </span>
-          <Button disabled={page * 50 >= result.data.total} onClick={() => setPage(page + 1)}>
-            下一页
-          </Button>
-        </div>
+        <Pagination
+          className="account-tree-pagination"
+          current={page}
+          pageSize={50}
+          total={result.data.total}
+          showSizeChanger={false}
+          showTotal={(total, range) => `${range[0]}-${range[1]} / 共 ${total} 项`}
+          onChange={setPage}
+        />
       )}
     </div>
   );

@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
@@ -96,4 +96,23 @@ it('shows the selected company history when two companies share a master code', 
   await userEvent.click(screen.getByRole('button', { name: '版本记录' }));
   expect(await screen.findByText('C002 历史依据')).toBeInTheDocument();
   expect(screen.queryByText('C001 历史依据')).not.toBeInTheDocument();
+});
+
+it('resets the master search and returns to the first page', async () => {
+  const queries: string[] = [];
+  server.use(
+    http.get('http://localhost:3000/api/master/projects', ({ request }) => {
+      queries.push(new URL(request.url).searchParams.get('query') || '');
+      return HttpResponse.json({ items: [], total: 0, page: 1, pageSize: 50 });
+    }),
+  );
+  renderApp(<MasterPage type="projects" />);
+  const search = await screen.findByRole('textbox', { name: '编码 / 名称' });
+  await userEvent.type(search, '项目');
+  await userEvent.click(screen.getByRole('button', { name: /查\s*询/ }));
+  await waitFor(() => expect(queries).toContain('项目'));
+
+  await userEvent.click(screen.getByRole('button', { name: /重\s*置/ }));
+  expect(search).toHaveValue('');
+  expect(queries).toContain('项目');
 });

@@ -490,6 +490,22 @@ h1 {
   align-items: center;
   padding-bottom: 0;
 }
+.master-filter-grid {
+  align-items: flex-end;
+}
+.master-filter-fields {
+  flex: 1;
+  min-width: min(100%, 320px);
+}
+.master-filter-fields .filter-field {
+  min-width: 0;
+}
+.master-filter-fields .filter-field.wide {
+  min-width: min(100%, 220px);
+}
+.master-filter-fields .filter-actions {
+  flex-shrink: 0;
+}
 .applied-bar {
   padding: 10px 20px;
   background: var(--surface-subtle);
@@ -874,6 +890,67 @@ h1 {
 }
 .master-tabs .ant-menu {
   border-inline-end: 0;
+}
+.master-tabs-content {
+  padding-inline: 20px;
+}
+.account-tree-panel .account-tree-company {
+  width: min(220px, 100%);
+  margin-bottom: 20px;
+}
+.account-tree-row {
+  min-height: 44px;
+}
+.account-tree-children {
+  padding-left: 28px;
+  border-left: 1px solid var(--line);
+}
+.account-tree-pagination {
+  margin-top: 16px;
+}
+.master-editor-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.master-editor-section-heading {
+  padding-inline: 0;
+}
+.master-attributes {
+  margin: 16px 0;
+}
+.master-attribute-row {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr) 40px;
+  gap: 8px;
+  align-items: start;
+}
+.master-attribute-row > .ant-btn {
+  margin-top: 4px;
+}
+.rule-template-field {
+  margin-bottom: 16px;
+}
+.rule-editor-alert {
+  margin-bottom: 16px;
+}
+.rule-editor-sign-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (max-width: 720px) {
+  .master-layout {
+    grid-template-columns: 1fr;
+  }
+  .master-tabs-content {
+    padding-inline: 12px;
+  }
+  .master-attribute-row {
+    grid-template-columns: 1fr 40px;
+  }
+  .master-attribute-row > .ant-form-item:first-child {
+    grid-column: 1 / -1;
+  }
+  .rule-editor-sign-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .prototype-content {
   padding: 54px 30px;

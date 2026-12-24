@@ -401,3 +401,5 @@ GitHub 开发分支与主干同点，GitLab 开发分支落后 master 一个合�
 会计科目对照搜索改用 Ant Design `Flex` 工具行，补充当前筛选结果数量并移除输入框内联布局样式。`pnpm exec vitest run src/features/investment/InvestmentChart.test.tsx --maxWorkers=1` 通过 3 项，`pnpm format:check` 和 `pnpm typecheck` 通过。
 
 `PMO产品组` 仅用于测试服更新通知。GitHub Actions 工作流不读取附加群密钥，GitLab 通知任务会清除附加群变量后再发送代码仓库更新。测试服通知服务保留附加群配置，未发送联调消息。
+
+主数据管理流继续按 Ant Design 统一交互。筛选增加一键重置，列表分页显示总量，科目层级树改用 `Pagination`，编辑弹窗和规则弹窗移除内联布局样式并补充窄屏规则。`pnpm exec vitest run src/features/master/MasterPage.test.tsx src/features/master/MasterEditor.test.tsx src/features/master/RuleEditor.test.tsx --maxWorkers=1` 通过 3 个文件 11 项。`pnpm format:check`、`pnpm typecheck`、`pnpm build` 通过，构建仍提示 antd-charts 分包较大。

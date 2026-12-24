@@ -179,7 +179,7 @@ export function RuleEditor({
     >
       <p className="small muted">规则变更形成新版本；已发布月份继续使用发布时的固定规则。</p>
       {!record && (
-        <label className="filter-field" style={{ marginBottom: 16 }}>
+        <label className="filter-field rule-template-field">
           规则模板
           <Select
             aria-label="规则模板"
@@ -236,7 +236,7 @@ export function RuleEditor({
             ]}
           />
         </Form.Item>
-        {preset && <Alert type="info" showIcon title={preset.description} style={{ marginBottom: 16 }} />}
+        {preset && <Alert className="rule-editor-alert" type="info" showIcon title={preset.description} />}
         {code === 'revenue-classification' && (
           <>
             {overlap.length > 0 && (
@@ -249,10 +249,10 @@ export function RuleEditor({
                     ? '请从一侧移除重复分类后再启用。'
                     : '待确认版本会暂停关联指标计算，请在启用前修正。'
                 }
-                style={{ marginBottom: 16 }}
+                className="rule-editor-alert"
               />
             )}
-            <div className="detail-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
+            <div className="detail-grid rule-editor-sign-fields">
               {arrayField('revenueCategories', '收入分类')}
               {arrayField('costCategories', '成本分类')}
               {signField('revenueSign', '收入方向')}
