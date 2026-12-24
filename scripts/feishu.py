@@ -12,6 +12,7 @@ import sys
 import time
 import uuid
 
+BRAND = "游族财税FTS"
 
 def send(group, text):
     prefix = f"FTS_FEISHU_{group}_"
@@ -120,10 +121,8 @@ def brief(lines):
 def main_update(source, link, notes=(), update_id=None):
     summary = brief(notes)
     intro = f"{summary}\n" if summary else ""
-    message = f"【游族财税】{source} 主干已更新\n{intro}查看本次提交\n{link}"
+    message = f"【{BRAND}】{source} 主干已更新\n{intro}查看本次提交\n{link}"
     send("INTERNAL", message)
-    if update_id and os.getenv("FTS_FEISHU_UPDATES_TARGET"):
-        send_app("FTS_FEISHU_INTERNAL_", message, update_id)
 
 
 def gitlab_notes(env):
@@ -219,7 +218,7 @@ def test_update(version, pending, confirm):
             body = pending[group]
             if group == "INTERNAL":
                 body = brief(body.splitlines()) or "请在工作台查看版本说明。"
-            send(group, f"【游族财税】测试服已更新{suffix}\n{body}")
+            send(group, f"【{BRAND}】测试服已更新{suffix}\n{body}")
         except RuntimeError:
             failed.append(group)
         else:

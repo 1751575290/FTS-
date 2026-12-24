@@ -72,7 +72,7 @@ def main():
     checks = [
         ("gitlab", master, lambda sha: feishu.main_update("GitLab", REPO + "/-/commit/" + sha), 1),
         ("test", test_site, lambda rev: feishu.send("INTERNAL",
-         f"【游族财税】测试服已更新 · 页面版本 {rev}\n健康检查通过，请保存工作后刷新页面。\nhttp://{SITE}/revenue"), 2),
+         f"【{feishu.BRAND}】测试服已更新 · 页面版本 {rev}\n健康检查通过，请保存工作后刷新页面。\nhttp://{SITE}/revenue"), 2),
     ]
     ok = True
     for key, probe, send, stable in checks:

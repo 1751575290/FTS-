@@ -107,7 +107,7 @@ def notify(tag, initial=False):
         raise RuntimeError("读取说明期间测试服版本发生变化")
     if not initial:
         intro = description(tag, rows, previous)
-        message = (f"【游族财税】测试服已更新 · {tag}\n{intro}\n请保存工作后刷新页面。"
+        message = (f"【{feishu.BRAND}】测试服已更新 · {tag}\n{intro}\n请保存工作后刷新页面。"
                    f"\nhttp://{os.environ['FTS_TEST_ADDRESS']}:81/revenue")
         # Keep independent receipts while the other recipient is being retried.
         check(STATE.with_name("primary"), lambda: tag, lambda _: send_internal(message))

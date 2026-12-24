@@ -69,7 +69,7 @@ Infrastructure files passed independent review, including startup failure probes
 
 ## 测试服站内信与飞书
 
-三个来源只通知内群。GitHub 默认分支的 push 由 Actions 处理。GitLab 受保护默认分支的 push 由 notify_internal 处理，分支流水线和标签不发送。任务使用 hk-docker 执行器和 fts-notifications-main 环境，action 为 access，不会部署业务。请查看该作业本身的结果，其他测试作业可能仍在排队。不要同时运行旧版 watch_updates.py 或 Windows 计划任务 FTS-ReleaseWatch。
+GitHub、GitLab 和测试服都保留发送到主群。PMO产品组只接收测试服确认健康后的新版本，仓库更新不会触达该群。GitHub 默认分支的 push 由 Actions 处理。GitLab 受保护默认分支的 push 由 notify_internal 处理，分支流水线和标签不发送。任务使用 hk-docker 执行器和 fts-notifications-main 环境，action 为 access，不会部署业务。请查看该作业本身的结果，其他测试作业可能仍在排队。不要同时运行旧版 watch_updates.py 或 Windows 计划任务 FTS-ReleaseWatch。
 
 GitLab 在通知环境设置两个受保护变量。FTS_FEISHU_TARGET 是包含 app_id、chat_id、name 的 JSON 对象，FTS_FEISHU_APP_SECRET 采用掩码和隐藏，关闭变量展开。不要将密钥写入仓库、构建参数或镜像。发信前机器人会核验群名。
 
@@ -83,7 +83,7 @@ GitLab 在通知环境设置两个受保护变量。FTS_FEISHU_TARGET 是包含 
 
 GitHub 使用仓库 Actions Secret，GitLab 使用受保护、仅通知环境可见的 CI 变量，测试机使用通知服务的 site 文件。三处可分别设置 FTS_FEISHU_UPDATES_TARGET，值为包含 chat_id 和 name 的 JSON 对象，沿用应用机器人。发送前会核对群名、内部属性和正常状态。移除此项即可停用附加群。
 
-附加群只接收默认分支向前推送的应用变更。范围包括前端源码、入口、公开资源、后端 Java 代码和数据库迁移，排除测试文件。文档、配置、通知脚本、手动运行、空提交和无法核对的变更不会触发附加群。GitHub 只认首次运行。GitLab 限受保护主干推送，按提交缓存成功回执，作业启动距流水线创建满 45 分钟即跳过附加群，短时重试沿用同一消息 UUID。主干提交标题带 [skip notice] 时两个群都静默，正常验证任务仍会运行。
+附加群只接收测试服确认健康后的新版本。GitHub 和 GitLab 版本通知永远只发送主群。文档、配置、通知脚本、手动运行、空提交和无法核对的变更不会触发附加群。主干提交标题带 [skip notice] 时两个群都静默，正常验证任务仍会运行。
 
 测试服独立服务按群记录回执。附加群只接收通过健康检查且未在本机版本历史中出现过的新版本，首次基线、同版本重启和切回历史版本均不发。原群仍接收回滚提醒。启用前先确认健康版本、last 和 highlights.json 一致，禁止用真实群调试。
 

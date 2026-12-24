@@ -68,12 +68,12 @@ class UpdateRecipients(unittest.TestCase):
         finally:
             os.chdir(cwd)
 
-    def test_new_push_reaches_both_with_source_specific_idempotency_keys(self):
+    def test_repository_push_reaches_primary_group_only(self):
         for env in (self.github, self.gitlab):
             self.run_ci(env)
-        self.assertEqual([m["receive_id"] for m in self.messages], ["oc_a","oc_b","oc_a","oc_b"])
-        self.assertIn("新功能", self.messages[1]["content"])
-        self.assertNotEqual(self.messages[1]["uuid"], self.messages[3]["uuid"])
+        self.assertEqual([m["receive_id"] for m in self.messages], ["oc_a","oc_a"])
+        self.assertIn("游族财税FTS", self.messages[0]["content"])
+        self.assertNotIn("游族财税】", self.messages[0]["content"])
 
     def test_manual_retry_unprotected_branch_and_stale_events_never_reach_updates_group(self):
         for env in [dict(self.github, GITHUB_EVENT_NAME="workflow_dispatch"),
@@ -87,14 +87,12 @@ class UpdateRecipients(unittest.TestCase):
         feishu.send("INTERNAL", "联调")
         self.assertTrue(all(m["receive_id"] == "oc_a" for m in self.messages))
 
-    def test_late_gitlab_retry_is_silent_and_immediate_retry_reuses_key(self):
+    def test_gitlab_retry_never_reaches_test_release_group(self):
         self.run_ci(self.gitlab)
         self.run_ci(dict(self.gitlab, CI_JOB_STARTED_AT="2026-01-01T10:22:00Z"))
         self.run_ci(dict(self.gitlab, CI_JOB_STARTED_AT="2026-01-01T11:32:00Z"))
         self.run_ci(dict(self.gitlab, CI_JOB_STARTED_AT=""))
-        keys = [m["uuid"] for m in self.messages if m["receive_id"] == "oc_b"]
-        self.assertEqual(len(keys), 2)
-        self.assertEqual(keys[0], keys[1])
+        self.assertEqual([m["receive_id"] for m in self.messages], ["oc_a"] * 4)
 
     def test_empty_or_config_push_skips_extra_group_only(self):
         for sha in (self.commit("frontend/src/example.ts","two"), self.commit("scripts/feishu.py","change"),
@@ -115,7 +113,7 @@ class UpdateRecipients(unittest.TestCase):
         mixed = self.commit("backend/src/main/java/Example.java", "class Example {}")
         for sha in (config, mixed):
             self.run_ci(dict(self.gitlab, CI_COMMIT_BEFORE_SHA=self.after, CI_COMMIT_SHA=sha))
-        self.assertEqual([m["receive_id"] for m in self.messages], ["oc_a","oc_a","oc_b"])
+        self.assertEqual([m["receive_id"] for m in self.messages], ["oc_a","oc_a"])
 
     def test_missing_history_does_not_block_primary(self):
         with patch("feishu.subprocess.run", side_effect=subprocess.TimeoutExpired("git", 15)):
@@ -125,8 +123,8 @@ class UpdateRecipients(unittest.TestCase):
     def test_refuse_wrong_renamed_or_external_target(self):
         for invalid in [{"external":True}, {"name":"另一群"}, {"chat_status":"dissolved"}]:
             with patch.dict(self.group, invalid), self.assertRaises(RuntimeError):
-                self.run_ci(self.github)
-        self.assertEqual([m["receive_id"] for m in self.messages], ["oc_a"]*3)
+                feishu.send_app("FTS_FEISHU_INTERNAL_", "测试服更新", "test/v1")
+        self.assertEqual(self.messages, [])
 
 
 class FeishuRouting(unittest.TestCase):
@@ -207,6 +205,7 @@ class FeishuRouting(unittest.TestCase):
             group, text = send.call_args.args
             self.assertEqual(group, "INTERNAL")
             self.assertIn(source, text)
+            self.assertIn("游族财税FTS", text)
         self.assertEqual(send.call_count, 2)
 
     @patch("feishu.send")
@@ -221,6 +220,8 @@ class FeishuRouting(unittest.TestCase):
         self.assertIn("公开说明", external[1])
         self.assertNotIn("内部", external[1])
         self.assertNotIn("sha-private", external[1])
+        self.assertIn("游族财税FTS", internal[1])
+        self.assertIn("游族财税FTS", external[1])
 
     @patch("feishu.send", side_effect=[RuntimeError(), None])
     def test_partial_failure(self, send):

@@ -60,6 +60,8 @@ class ReleaseEvents(unittest.TestCase):
             events.check(events.STATE, ready, events.notify)
             self.assertEqual([m["receive_id"] for m in attempts], ["oc_a","oc_b","oc_b","oc_a"])
             self.assertEqual(attempts[1]["uuid"], attempts[2]["uuid"])
+            self.assertIn("游族财税FTS", attempts[0]["content"])
+            self.assertIn("游族财税FTS", attempts[1]["content"])
 
     @patch.dict("os.environ", FTS_TEST_ADDRESS="test.example.org")
     def test_baseline_is_recorded_and_failed_notice_is_retriable(self):

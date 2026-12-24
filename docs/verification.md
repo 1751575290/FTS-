@@ -378,6 +378,9 @@ GitHub 开发分支与主干同点，GitLab 开发分支落后 master 一个合�
 ### 附加内群仅接收实际更新
 使用临时 Git 仓库和模拟飞书接口复现缺少附加群、空提交误发和回滚漏报。独立复核后补测配置混合提交、Git 历史不可用和 GitLab 过期重试。python -m unittest discover -s scripts/tests -p 分别指定 test_feishu.py、test_release_events.py、test_deploy_test.py、test_watch_updates.py，18、9、6、3 项通过。已只读核对机器人在群、内部群状态和测试服版本基线。未发送真实联调消息。实际送达留待下一次符合条件的更新确认。
 
+### PMO产品组仅接收测试服更新
+将主干通知改为统一使用「游族财税FTS」名称，仓库通知保留主群单一路由，测试服新版本才调用 PMO产品组。补测仓库推送、GitLab 重试、配置变更和测试服消息的收件人及品牌文案，test_feishu.py 18 项、test_release_events.py 9 项通过。未向 PMO产品组发送本次配置消息。
+
 ### 2026-12-22 Ant Design 组件统一
 将版本站内信列表改用 Ant Design List、Space、Flex 和 Typography，保留完整更新正文，补充未读态、悬停态和可访问的未读标识。扩展工作区 ConfigProvider 主题令牌，统一按钮、卡片、抽屉、输入框、下拉框、分页和标签的圆角、间距、焦点态与选中态。`pnpm typecheck`、`pnpm exec vitest run src/app/AppShell.test.tsx --maxWorkers=1`（9 项）、`pnpm build` 和 `pnpm format:check` 通过。全仓测试另有既有 `DatasetModule.test.tsx` 关键词搜索用例失败，未归因于本次 UI 改动。
 
