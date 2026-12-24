@@ -787,6 +787,15 @@ h1 {
   display: block;
   margin-top: 15px;
 }
+.upload-zone-title {
+  margin-top: 12px;
+}
+.upload-zone-note {
+  margin-top: 8px;
+}
+.upload-file-name {
+  margin-top: 12px;
+}
 .upload-zone > .anticon {
   font-size: 30px;
   color: var(--accent);
@@ -797,6 +806,29 @@ h1 {
   color: var(--muted);
   font-size: var(--font-body);
   line-height: 2;
+}
+.import-destination-link {
+  margin-left: 20px;
+}
+.import-wizard-alert {
+  margin-bottom: 20px;
+}
+.import-manifest-summary {
+  margin: 14px 0 20px;
+}
+.import-template-note {
+  margin-top: 10px;
+}
+.import-template-alert {
+  margin-bottom: 12px;
+}
+.import-instructions-heading {
+  margin-top: 16px;
+  padding-left: 0;
+}
+.import-instructions-body {
+  margin-top: 12px;
+  line-height: 1.9;
 }
 .detail-grid {
   display: grid;

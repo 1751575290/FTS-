@@ -390,3 +390,5 @@ GitHub 开发分支与主干同点，GitLab 开发分支落后 master 一个合�
 启动 Vite 本地预览后在浏览器中检查登录页布局、橙色主按钮、输入框图标和错误控制台，页面无控制台错误。工作区业务页需要认证会话，本轮未在浏览器中登录验证。
 
 分析页排序工具栏改用 Ant Design Flex，排序依据与方向控件统一使用类名和主题宽度。发布快照、数据未就绪和收入覆盖提示移除内联间距。`pnpm exec vitest run src/features/analytics/AnalyticsWorkspace.test.tsx src/features/analytics/RevenueMetricCards.test.tsx --maxWorkers=1` 通过 2 文件 22 项。
+
+导入向导的返回链接、告警、模板摘要、上传提示和模板说明改用 Ant Design Flex 与工作区类名，保留原有上传校验、模板下载和说明内容。`pnpm exec vitest run src/features/imports/ImportWizard.test.tsx src/features/imports/ImportList.test.tsx src/features/imports/ImportDetail.test.tsx --maxWorkers=1` 通过 3 文件 31 项。`pnpm format:check`、`pnpm typecheck` 和 `pnpm build` 通过，构建仍提示 antd-charts 分包较大。导入向导业务页本轮未在浏览器中登录操作，仅完成组件测试和生产构建验证。

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Alert, Button, Select, Steps, Table, Tag, Upload } from 'antd';
+import { Alert, Button, Flex, Select, Steps, Table, Tag, Upload } from 'antd';
 import { ArrowLeftOutlined, FileExcelOutlined, UploadOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
@@ -96,7 +96,7 @@ export function ImportWizard({
         </Link>
       )}
       {!embedded && destination && (
-        <Link className="small" style={{ marginLeft: 20 }} to={destination.path}>
+        <Link className="small import-destination-link" to={destination.path}>
           返回{destination.title}明细
         </Link>
       )}
@@ -113,7 +113,7 @@ export function ImportWizard({
       />
       {revisionOf && (
         <Alert
-          style={{ marginBottom: 20 }}
+          className="import-wizard-alert"
           type="info"
           showIcon
           title={`修订批次：${revisionOf}`}
@@ -122,7 +122,7 @@ export function ImportWizard({
       )}
       {!writable && (
         <Alert
-          style={{ marginBottom: 20 }}
+          className="import-wizard-alert"
           type="warning"
           showIcon
           title="上传需要维护员角色及导入模块权限"
@@ -134,7 +134,7 @@ export function ImportWizard({
           showIcon
           title="当前模块未获授权"
           description="请从已授权的财务模块重新进入导入。"
-          style={{ marginBottom: 20 }}
+          className="import-wizard-alert"
         />
       ) : !catalog.isPending && !catalog.error && templateId && !selectedTemplate ? (
         <Alert
@@ -142,7 +142,7 @@ export function ImportWizard({
           showIcon
           title="此入口的模板不可用"
           description="模板不属于当前模块、未获授权或已停用，请重新选择。"
-          style={{ marginBottom: 20 }}
+          className="import-wizard-alert"
         />
       ) : null}
       <div className="split-panel">
@@ -175,14 +175,7 @@ export function ImportWizard({
             {catalog.error && <ErrorState error={catalog.error} retry={() => catalog.refetch()} />}
             {manifest.error && <ErrorState error={manifest.error} />}
             {selectedManifest && (
-              <div
-                style={{
-                  margin: '14px 0 20px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                }}
-              >
+              <Flex align="center" justify="space-between" className="import-manifest-summary">
                 <span className="small muted">
                   {selectedManifest.fieldCount ?? selectedManifest.fields?.length} 个字段 · 版本{' '}
                   {selectedManifest.version}
@@ -190,24 +183,24 @@ export function ImportWizard({
                 <Button size="small" href={apiUrl(`/templates/${encodeURIComponent(templateId)}/download`)}>
                   下载模板与示例
                 </Button>
-              </div>
+              </Flex>
             )}
-            <p className="small muted" style={{ marginTop: 10 }}>
+            <p className="small muted import-template-note">
               仅在模板允许时补充缺省分区信息；文件中的已有内容仍由服务端校验。
             </p>
             {selectedTemplate?.id === 'revenue_cost-v1' && (
               <Alert
                 type="info"
                 showIcon
-                style={{ marginBottom: 12 }}
+                className="import-template-alert"
                 title="支持收入成本标准模板或原始收入成本工作簿"
                 description="原始工作簿按已确认的主表字段识别，使用人民币元、基准账簿及表内汇率快照；不重复导入透视或披露页。缺公司编码等问题会逐行反馈，有阻断错误时整批不生效。"
               />
             )}
             <div className="upload-zone">
               <FileExcelOutlined aria-hidden />
-              <div style={{ marginTop: 12 }}>选择 Excel 源文件</div>
-              <div className="small muted" style={{ marginTop: 8 }}>
+              <div className="upload-zone-title">选择 Excel 源文件</div>
+              <div className="small muted upload-zone-note">
                 {selectedTemplate?.id === 'revenue_cost-v1'
                   ? '标准模板保留机器标识页；原始工作簿保留主表完整字段与顺序'
                   : '请保留模板中的所有字段与机器标识页'}
@@ -227,7 +220,7 @@ export function ImportWizard({
                 <Button disabled={!writable || invalidModule || upload.isPending}>选择 Excel 文件</Button>
               </Upload>
               {file && (
-                <div className="small" style={{ marginTop: 12 }}>
+                <div className="small upload-file-name">
                   {file.name} · {(file.size / 1024).toFixed(1)} KB
                 </div>
               )}
@@ -285,10 +278,10 @@ export function ImportWizard({
             </ol>
             {instructions && (
               <>
-                <div className="surface-heading" style={{ paddingLeft: 0, marginTop: 16 }}>
+                <div className="surface-heading import-instructions-heading">
                   <h3>模板说明</h3>
                 </div>
-                <div className="small muted" style={{ marginTop: 12, lineHeight: 1.9 }}>
+                <div className="small muted import-instructions-body">
                   {Array.isArray(instructions)
                     ? instructions.map((line, index) => <p key={index}>{line}</p>)
                     : instructions}
