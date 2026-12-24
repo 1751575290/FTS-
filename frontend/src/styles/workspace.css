@@ -821,6 +821,17 @@ h1 {
 .import-detail-tabs {
   margin-top: 22px;
 }
+.import-result-select {
+  width: 170px;
+}
+.import-change-select {
+  width: 180px;
+}
+.import-replacement-tag {
+  max-width: 240px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .import-batch-id {
   margin-top: 4px;
   overflow-wrap: anywhere;

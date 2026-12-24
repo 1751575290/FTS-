@@ -69,7 +69,7 @@ export function ImportResultTable({
             <Select
               aria-label="条目结果"
               value={result}
-              style={{ width: 170 }}
+              className="import-result-select"
               onChange={(value) => {
                 setResult(value);
                 setPage(1);
@@ -83,7 +83,7 @@ export function ImportResultTable({
             <Select
               aria-label="重复检测"
               value={change}
-              style={{ width: 180 }}
+              className="import-change-select"
               onChange={(value) => {
                 setChange(value);
                 setPage(1);
@@ -145,10 +145,7 @@ export function ImportResultTable({
                     render: (_: unknown, row: PreviewRow) => (
                       <Space size={4} wrap>
                         {row.masterReplacement && (
-                          <Tag
-                            color="warning"
-                            style={{ maxWidth: 240, whiteSpace: 'normal', overflowWrap: 'anywhere' }}
-                          >
+                          <Tag color="warning" className="import-replacement-tag">
                             {batch.status === 'APPLIED'
                               ? row.masterReplacement.replace(/^将覆盖/, '已覆盖')
                               : row.masterReplacement}
