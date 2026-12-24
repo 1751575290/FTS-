@@ -49,7 +49,6 @@ export function ImportList({
     <>
       {!embedded && (
         <PageHeader
-          eyebrow="IMPORT HISTORY"
           title="导入记录"
           description="查看各功能的导入进度、校验结果和历史版本。日常导入可直接在对应功能页完成。"
           extra={

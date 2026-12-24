@@ -47,11 +47,7 @@ export function PrototypePage({ module }: { module: string }) {
   if (['consolidation', 'entities', 'impairment'].includes(module))
     return (
       <>
-        <PageHeader
-          eyebrow="SUBJECT WORKSPACE"
-          title={definition.title}
-          extra={<Tag color="warning">演示数据 · 不参与正式报表</Tag>}
-        />
+        <PageHeader title={definition.title} extra={<Tag color="warning">演示数据 · 不参与正式报表</Tag>} />
         <SubjectPreview key={module} module={module} />
         <details className="surface surface-body" style={{ marginTop: 14 }}>
           <summary style={{ cursor: 'pointer' }}>业务流程与接入要求</summary>
@@ -96,7 +92,6 @@ export function PrototypePage({ module }: { module: string }) {
   return (
     <>
       <PageHeader
-        eyebrow="SUBJECT WORKSPACE"
         title={definition.title}
         description={definition.description}
         extra={

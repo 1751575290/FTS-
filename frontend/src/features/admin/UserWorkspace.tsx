@@ -23,7 +23,6 @@ export function UserWorkspace() {
   return (
     <>
       <PageHeader
-        eyebrow="ACCESS MANAGEMENT"
         title="用户与权限"
         description="按角色、公司和模块共同授权。列表仅包含当前账号可完整管理范围内的用户。"
         extra={
@@ -38,7 +37,7 @@ export function UserWorkspace() {
           </Button>
         }
       />
-      {saved && <Alert type="success" showIcon title="用户与授权已保存" style={{ marginBottom: 16 }} />}
+      {saved && <Alert className="admin-save-alert" type="success" showIcon title="用户与授权已保存" />}
       {query.error ? (
         <ErrorState error={query.error} retry={() => query.refetch()} />
       ) : (

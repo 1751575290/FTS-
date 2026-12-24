@@ -41,7 +41,6 @@ export function ExportHistory({
     <>
       {!embedded && (
         <PageHeader
-          eyebrow="EXPORT HISTORY"
           title="导出记录"
           description="查看本人在各功能中创建的导出任务，跟踪进度并下载文件。新导出请在对应功能页发起。"
           extra={

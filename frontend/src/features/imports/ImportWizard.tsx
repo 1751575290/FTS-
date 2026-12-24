@@ -101,7 +101,6 @@ export function ImportWizard({
         </Link>
       )}
       <PageHeader
-        eyebrow="FIXED TEMPLATE IMPORT"
         title="导入财务数据"
         description="上传完成后可关闭窗口。新增数据校验通过后在后台自动导入，重复数据或覆盖更新需核对确认。"
       />

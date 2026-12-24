@@ -189,7 +189,6 @@ export function MasterPage({ type = 'companies' }: { type?: string }) {
   return (
     <>
       <PageHeader
-        eyebrow="DATA GOVERNANCE"
         title="主数据管理"
         description="统一主体与业务维度，所有变更形成可追溯的新版本。"
         extra={

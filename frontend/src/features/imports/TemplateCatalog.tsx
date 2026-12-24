@@ -23,7 +23,6 @@ export function TemplateCatalog({
     <>
       {!embedded && (
         <PageHeader
-          eyebrow="TEMPLATE CATALOG"
           title="标准模板库"
           description="固定字段、明确分区与版本，下载说明和独立的合成示例后填报。"
         />

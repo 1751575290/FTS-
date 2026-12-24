@@ -63,7 +63,6 @@ function AuditEvents({ importId, clearBatch }: { importId: string; clearBatch: (
   return (
     <>
       <PageHeader
-        eyebrow="AUDIT TRAIL"
         title="操作审计"
         description="导入记录需核验批次的全部公司及所属业务模块权限。全局用户操作仅向有管理权限的账号展示。"
       />
@@ -133,7 +132,7 @@ function AuditEvents({ importId, clearBatch }: { importId: string; clearBatch: (
       {query.error ? (
         <ErrorState error={query.error} retry={() => query.refetch()} />
       ) : (
-        <section className="surface" style={{ marginTop: 18 }}>
+        <section className="surface audit-records-surface">
           <Table<AuditEvent>
             className="financial-table"
             size="small"

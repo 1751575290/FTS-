@@ -686,6 +686,16 @@ h1 {
 .data-field-search {
   margin-block: 16px;
 }
+.admin-save-alert,
+.admin-editor-alert {
+  margin-bottom: 16px;
+}
+.admin-editor-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.audit-records-surface {
+  margin-top: 18px;
+}
 .import-history-surface {
   margin-top: 18px;
 }

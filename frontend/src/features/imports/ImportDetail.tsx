@@ -129,7 +129,6 @@ export function ImportDetail({
         </Link>
       )}
       <PageHeader
-        eyebrow="IMPORT DETAIL"
         title={data.filename}
         description={`批次 ${data.id}`}
         extra={

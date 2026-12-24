@@ -57,7 +57,6 @@ export function DataManagement() {
   return (
     <section className="version-management" aria-label="数据版本管理">
       <PageHeader
-        eyebrow="SYSTEM SETTINGS"
         title="数据管理"
         description="按业务数据表保留每次导入和恢复的版本，支持查看历史明细、恢复和删除。"
         extra={

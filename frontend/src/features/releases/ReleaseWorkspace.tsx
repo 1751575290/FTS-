@@ -44,11 +44,7 @@ export function ReleaseWorkspace({ embedded = false }: { embedded?: boolean }) {
           description="请明确选择发布公司和期间。清单涵盖该公司本月配置的全部月结数据，发布后锁定该公司整月；历史快照保留，修订需按流程重开。"
         />
       ) : (
-        <PageHeader
-          eyebrow="MONTHLY CLOSE"
-          title="月度发布"
-          description="核对完整性、固定数据与规则版本，发布后锁定月份。"
-        />
+        <PageHeader title="月度发布" description="核对完整性、固定数据与规则版本，发布后锁定月份。" />
       )}
       <section className="surface">
         <form

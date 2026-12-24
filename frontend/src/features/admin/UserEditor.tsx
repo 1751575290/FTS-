@@ -58,7 +58,7 @@ export function UserEditor({
         type="info"
         showIcon
         title="只可授予本人可管理的公司和模块。修改权限或密码后，该用户现有会话将失效。"
-        style={{ marginBottom: 18 }}
+        className="admin-editor-alert"
       />
       <Form
         form={form}
@@ -66,7 +66,7 @@ export function UserEditor({
         onFinish={(values) => save.mutate(values)}
         initialValues={account || { enabled: true, roles: ['VIEWER'], companyIds: [], modules: [] }}
       >
-        <div className="detail-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
+        <div className="detail-grid admin-editor-grid">
           <Form.Item
             name="username"
             label="登录账号"

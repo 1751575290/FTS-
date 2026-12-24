@@ -407,3 +407,6 @@ GitHub 开发分支与主干同点，GitLab 开发分支落后 master 一个合�
 模块页标题和筛选布局统一。收入、费用、投资的分析页与数据明细页使用同一模块级标题，费用和投资筛选改为 Ant Design 风格的面板，桌面宽度保持查询控件同一行，窄屏保留横向滚动或换行。导入记录分页补充总量显示并移除局部内联布局样式。`pnpm exec vitest run src/features/imports/ImportList.test.tsx src/features/datasets/DataBrowser.test.tsx --maxWorkers=1` 通过 2 个文件 14 项。`pnpm format:check`、`pnpm typecheck`、`pnpm build` 通过，构建仍提示 antd-charts 分包较大。未发送飞书通知。
 
 个人视图下拉框、数据版本告警和字段检索框移除内联布局样式，统一复用工作区类名。`pnpm exec vitest run src/features/datasets/DataBrowser.test.tsx src/features/views/SavedViews.test.tsx --maxWorkers=1` 通过 2 个文件 17 项，格式、类型和差异检查通过。未发送飞书通知。
+
+### 2026-12-24 全模块标题与后台布局统一
+移除各模块页面顶部不一致的英文眉标题，统一由中文模块标题承载页面层级，覆盖导入、导出、模板、数据管理、主数据、月度发布、税务、专题工作区和权限审计等页面。用户管理成功提示、用户编辑提示和双栏表单、审计记录区改用工作区 CSS 类名，避免内联间距造成页面高度和对齐差异。`pnpm exec vitest run src/features/admin/AdminWorkspace.test.tsx --maxWorkers=1` 通过 1 个文件 4 项，`pnpm format:check`、`pnpm typecheck`、`pnpm build` 通过，构建仍提示 antd-charts 分包较大。未发送飞书通知，未推送远程分支。

@@ -195,7 +195,6 @@ function TaxReports() {
   return (
     <>
       <PageHeader
-        eyebrow="TAX MANAGEMENT"
         title="税务管理"
         description="发票额度、缴税分析、税负监控与税务事项。按公司和月份查询，保留每条数据的来源。"
         extra={

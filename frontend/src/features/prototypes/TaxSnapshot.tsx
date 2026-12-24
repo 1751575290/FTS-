@@ -88,7 +88,6 @@ function CheckedRecords({ dataset, query }: CheckedScope) {
   return (
     <>
       <PageHeader
-        eyebrow="TAX MANAGEMENT"
         title="税务管理"
         description={`${query.companyIds[0]} · ${query.periodFrom} · ${title}`}
         extra={<Button onClick={() => navigate(`/tax?${current}`)}>查看当前生效数据</Button>}
