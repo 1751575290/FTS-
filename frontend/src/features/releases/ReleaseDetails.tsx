@@ -40,10 +40,10 @@ export function ReleaseDetails({ id, onClose }: { id: string; onClose: () => voi
                 { key: 'id', label: '发布编号', span: 2, children: <code>{data.id}</code> },
               ]}
             />
-            <div className="surface-heading" style={{ paddingLeft: 0, marginTop: 16 }}>
+            <div className="surface-heading release-links-heading">
               <h3>按此快照查看</h3>
             </div>
-            <div className="heading-actions" style={{ margin: '16px 0' }}>
+            <div className="heading-actions release-links-actions">
               {[
                 ['revenue', '收入与成本'],
                 ['expense', '费用分析'],

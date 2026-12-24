@@ -88,7 +88,7 @@ export function VersionActionDialog({
         rows={3}
         maxLength={2000}
         showCount
-        style={{ marginTop: 8, marginBottom: 24 }}
+        className="version-reason-input"
       />
       {action.error && <ErrorState error={action.error} />}
     </Modal>

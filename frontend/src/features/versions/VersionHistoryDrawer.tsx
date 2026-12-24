@@ -98,7 +98,7 @@ export function VersionHistoryDrawer({
               ]}
             />
             <Alert
-              style={{ margin: '16px 0' }}
+              className="version-history-alert"
               showIcon
               type="info"
               title="以下明细固定为该历史版本"
@@ -132,7 +132,7 @@ export function VersionHistoryDrawer({
                 },
               ]}
             />
-            <Space style={{ margin: '18px 0 10px' }}>
+            <Space className="version-rows-heading">
               <strong>历史数据明细</strong>
               <span className="muted">共 {rows.data?.total.toLocaleString() ?? '—'} 条</span>
             </Space>

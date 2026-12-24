@@ -703,6 +703,29 @@ h1 {
 .version-company-select {
   width: 180px;
 }
+.release-checklist-surface {
+  margin-top: 18px;
+}
+.release-rules-heading {
+  padding: 0 0 12px;
+}
+.release-links-heading {
+  padding-left: 0;
+  margin-top: 16px;
+}
+.release-links-actions {
+  margin: 16px 0;
+}
+.version-history-alert {
+  margin: 16px 0;
+}
+.version-rows-heading {
+  margin: 18px 0 10px;
+}
+.version-reason-input {
+  margin-top: 8px;
+  margin-bottom: 24px;
+}
 .data-field-search {
   margin-block: 16px;
 }

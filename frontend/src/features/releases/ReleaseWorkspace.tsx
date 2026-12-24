@@ -102,7 +102,7 @@ export function ReleaseWorkspace({ embedded = false }: { embedded?: boolean }) {
       ) : (
         data && (
           <>
-            <section className="surface" style={{ marginTop: 18 }}>
+            <section className="surface release-checklist-surface">
               <div className="surface-heading">
                 <h2>月度完整性清单</h2>
                 <div className="heading-actions">
@@ -194,7 +194,7 @@ export function ReleaseWorkspace({ embedded = false }: { embedded?: boolean }) {
                 ]}
               />
               <div className="surface-body">
-                <div className="surface-heading" style={{ padding: '0 0 12px' }}>
+                <div className="surface-heading release-rules-heading">
                   <h3>规则与口径</h3>
                   {user.modules.includes('master') && <Link to="/master/rules">配置版本规则</Link>}
                 </div>

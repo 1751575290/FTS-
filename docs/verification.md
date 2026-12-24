@@ -414,3 +414,5 @@ GitHub 开发分支与主干同点，GitLab 开发分支落后 master 一个合�
 数据管理、导出历史和明细筛选继续移除非数据驱动的内联布局样式，统一使用工作区类名。数据管理筛选器宽度、成功提示、导出状态下拉、字段选择弹层和待生效提示在不同页面共享同一间距规则。`pnpm exec vitest run src/features/datasets/DataBrowser.test.tsx src/features/admin/AdminWorkspace.test.tsx --maxWorkers=1 --testTimeout=5000` 通过 2 个文件 15 项，`pnpm format:check`、`pnpm typecheck`、`pnpm build` 通过，构建仍提示 antd-charts 分包较大。未发送飞书通知，未推送远程分支。
 
 导入详情页的成功、校验、失败和下载限制提示统一使用同一间距类名，处理状态内的阻断提示、说明文字和下方标签页也移除内联布局样式。`pnpm exec vitest run src/features/imports/ImportDetail.test.tsx src/features/imports/ImportList.test.tsx --maxWorkers=1 --testTimeout=5000` 通过 2 个文件 23 项，`pnpm format:check`、`pnpm typecheck`、`pnpm build` 通过，构建仍提示 antd-charts 分包较大。未发送飞书通知，未推送远程分支。
+
+月度发布页、发布详情抽屉和数据版本抽屉继续移除内联间距，统一清单、规则、历史明细、恢复理由和快照跳转区域的布局类名。`pnpm exec vitest run src/features/releases/ReleaseWorkspace.test.tsx src/features/versions/DataManagement.test.tsx --maxWorkers=1 --testTimeout=5000` 通过 2 个文件 9 项，`pnpm format:check`、`pnpm typecheck`、`pnpm build` 通过，构建仍提示 antd-charts 分包较大。未发送飞书通知，未推送远程分支。
