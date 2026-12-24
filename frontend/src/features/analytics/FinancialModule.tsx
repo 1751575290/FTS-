@@ -13,6 +13,7 @@ import type { AnalyticsState } from './analyticsTypes';
 import { useUser } from '../auth/session';
 import { ModuleImportActions } from '../imports/ModuleImportActions';
 import { useWorkspacePageState } from '../../app/WorkspacePageState';
+import { financialModuleTitle } from './moduleTitles';
 export function FinancialModule({ module }: { module: string }) {
   const Dashboard = module === 'investment' ? InvestmentWorkspace : AnalyticsWorkspace;
   const [params, setParams] = useSearchParams();
@@ -153,7 +154,7 @@ export function FinancialModule({ module }: { module: string }) {
     <>
       {invalid ? (
         <>
-          <PageHeader title="财务分析" />
+          <PageHeader title={financialModuleTitle(module)} />
           {navigation}
           <Alert
             type="error"

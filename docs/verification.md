@@ -424,3 +424,5 @@ GitHub 开发分支与主干同点，GitLab 开发分支落后 master 一个合�
 导入预览表的筛选下拉、覆盖标记和内容换行改用共享类名，进一步消除明细工具栏的局部内联布局差异。`pnpm exec vitest run src/features/imports/ImportDetail.test.tsx src/features/imports/ImportList.test.tsx --maxWorkers=1 --testTimeout=5000` 通过 2 个文件 23 项，`pnpm format:check`、`pnpm typecheck`、`pnpm build` 通过，构建仍提示 antd-charts 分包较大。未发送飞书通知，未推送远程分支。
 
 费用筛选范围说明改用 Ant Design `Button` 与图标，保留原有提示内容和可访问标签，避免原生按钮在主题、焦点态和尺寸上与查询区不一致。`pnpm exec vitest run src/features/expense/ExpenseWorkspace.test.tsx --maxWorkers=1 --testTimeout=5000` 通过 1 个文件 12 项，`pnpm format:check`、`pnpm typecheck`、`pnpm build` 通过，构建仍提示 antd-charts 分包较大。未发送飞书通知，未推送远程分支。
+
+抽出共享财务模块标题映射，收入、费用、投资在分析页、数据明细页和无效下钻错误页复用同一标题，消除错误状态显示泛化“财务分析”的不一致。`pnpm exec vitest run src/features/analytics/FinancialModule.test.tsx src/features/analytics/AnalyticsWorkspace.test.tsx src/features/datasets/DataBrowser.test.tsx --maxWorkers=1 --testTimeout=5000` 通过 3 个文件 48 项，`pnpm format:check`、`pnpm typecheck`、`pnpm build` 通过，构建仍提示 antd-charts 分包较大。未发送飞书通知，未推送远程分支。

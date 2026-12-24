@@ -19,6 +19,7 @@ import { RevenueMetricCards } from './RevenueMetricCards';
 import { PendingImportNotice } from '../imports/PendingImportNotice';
 import { AnalysisEvidence } from './AnalysisEvidence';
 import { AnalysisResults } from './AnalysisResults';
+import { financialModuleTitles } from './moduleTitles';
 import {
   metricOptions,
   primaryDataset,
@@ -28,11 +29,6 @@ import {
   type AnalyticsResult,
   type AnalyticsState,
 } from './analyticsTypes';
-const titles: Record<string, string> = {
-  revenue: '收入、成本、毛利管理',
-  expense: '费用管理',
-  investment: '投资管理',
-};
 const dimensionTypes = new Set(['string', 'text', 'date', 'period']);
 export function AnalyticsWorkspace({
   module,
@@ -473,7 +469,7 @@ export function AnalyticsWorkspace({
   return (
     <div className={module === 'revenue' ? 'revenue-analysis-workspace' : undefined}>
       <PageHeader
-        title={titles[module]}
+        title={financialModuleTitles[module] || '财务分析'}
         description={
           module === 'investment'
             ? '投资与基金快照分别展示；按截止日读取各主体最近快照，损益单独按期间统计。'

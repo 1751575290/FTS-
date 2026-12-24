@@ -17,6 +17,7 @@ import { SavedViews } from '../views/SavedViews';
 import { ExportDialog } from './ExportDialog';
 import { InvestmentProjectTabs } from '../analytics/InvestmentProjectTabs';
 import { DataFieldGuide } from './DataFieldGuide';
+import { financialModuleTitle } from '../analytics/moduleTitles';
 import { PendingImportNotice } from '../imports/PendingImportNotice';
 import { metricNames } from '../analytics/analyticsTypes';
 import { RevenueReconciliation, sourceFields } from './RevenueReconciliation';
@@ -118,14 +119,7 @@ export function DataBrowser({
         : '—';
   const readiness = result.data?.readiness as { status?: string; message?: string } | undefined;
   const hasPinnedVersions = state.versionIds !== undefined;
-  const moduleTitle =
-    module === 'revenue'
-      ? '收入、成本、毛利管理'
-      : module === 'expense'
-        ? '费用管理'
-        : module === 'investment'
-          ? '投资管理'
-          : title;
+  const moduleTitle = module ? financialModuleTitle(module, title) : title;
   const refreshButton = (
     <Button
       icon={<ReloadOutlined />}
