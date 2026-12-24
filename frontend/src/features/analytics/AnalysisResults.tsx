@@ -331,11 +331,24 @@ export function AnalysisResults({
           />
         ) : (
           <Table<AnalysisRecord>
-            components={
-              secondary
+            components={{
+              ...(secondary
                 ? { table: (props) => <table {...props} aria-label="期间趋势分析表格" /> }
-                : tableComponents
-            }
+                : tableComponents),
+              ...(hierarchical
+                ? {
+                    ExpandIcon: ({ record }: { record?: AnalysisRecord }) =>
+                      record ? (
+                        <ProjectToggle
+                          row={record}
+                          expanded={expanded}
+                          busy={busy}
+                          onToggle={toggleProject}
+                        />
+                      ) : null,
+                  }
+                : {}),
+            }}
             className="financial-table"
             rowClassName={(row) => (lossMarker?.(row) ? 'project-loss-row' : '')}
             size="small"
@@ -355,9 +368,6 @@ export function AnalysisResults({
                     expandedRowKeys: tableRows
                       .filter((row) => canExpandProject(row) && expanded.includes(row.projectGroup))
                       .map(rowKey),
-                    expandIcon: ({ record }) => (
-                      <ProjectToggle row={record} expanded={expanded} busy={busy} onToggle={toggleProject} />
-                    ),
                   }
                 : undefined
             }

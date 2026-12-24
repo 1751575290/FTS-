@@ -433,3 +433,5 @@ GitHub 开发分支与主干同点，GitLab 开发分支落后 master 一个合�
 图表卡片、收入构成图例和投资项目卡片中的自定义按钮补齐 `type="button"`，避免这些点击交互在表单上下文中触发意外提交。`pnpm exec vitest run src/features/expense/ExpenseCharts.test.tsx src/features/expense/ExpenseWorkspace.test.tsx src/features/analytics/RevenueComposition.test.tsx src/features/investment/InvestmentChart.test.tsx --maxWorkers=1 --testTimeout=5000` 通过 4 个文件 24 项，`pnpm format:check`、`pnpm typecheck`、`pnpm build` 通过，构建仍提示 antd-charts 分包较大。
 
 最终标题与筛选回归：`pnpm exec vitest run src/features/analytics/FinancialModule.test.tsx src/features/datasets/DataBrowser.test.tsx --maxWorkers=2 --reporter=dot` 通过 2 个文件 27 项。`pnpm format:check`、`pnpm typecheck`、`pnpm build` 通过，测试输出仍包含 Ant Design 已弃用 API 的既有警告，构建仍提示 antd-charts 分包较大。全量分析测试批次在无汇总输出时停止，未将其计为通过。未发送飞书通知，未推送远程分支。
+
+补齐 Ant Design 当前 API：站内信抽屉改用 `size`，分析结果表的项目展开图标迁移到 `components.ExpandIcon`，纵向 `Space` 改用 `orientation`。`pnpm exec vitest run src/features/analytics/AnalysisMetrics.test.tsx src/features/analytics/AnalyticsDrilldown.test.tsx src/app/AppShell.test.tsx --maxWorkers=2 --reporter=dot` 通过 3 个文件 19 项，格式和类型检查通过，测试仅剩 Ant Design `List` 的下一大版本弃用提示。

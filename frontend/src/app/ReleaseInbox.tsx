@@ -74,7 +74,7 @@ export function ReleaseInbox({ userId }: { userId: string }) {
       <Drawer
         className="release-inbox-drawer"
         title="站内信"
-        width={440}
+        size={440}
         open={open}
         onClose={() => {
           setOpen(false);
@@ -106,7 +106,7 @@ export function ReleaseInbox({ userId }: { userId: string }) {
           dataSource={inbox.data?.items ?? []}
           renderItem={(item) => (
             <List.Item className={item.read ? undefined : 'release-inbox-item-unread'}>
-              <Space direction="vertical" size={8} className="release-inbox-item">
+              <Space orientation="vertical" size={8} className="release-inbox-item">
                 <Space size={8} className="release-inbox-item-title">
                   {!item.read && (
                     <span aria-label="未读" className="release-inbox-unread-indicator">
