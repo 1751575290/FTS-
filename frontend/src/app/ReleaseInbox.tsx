@@ -1,6 +1,20 @@
 import { BellOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Badge, Button, Drawer, Empty, Pagination, Spin, Tag, Tooltip } from 'antd';
+import {
+  Alert,
+  Badge,
+  Button,
+  Drawer,
+  Empty,
+  Flex,
+  List,
+  Pagination,
+  Space,
+  Spin,
+  Tag,
+  Tooltip,
+  Typography,
+} from 'antd';
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { formatTime } from '../components/format';
@@ -58,6 +72,7 @@ export function ReleaseInbox({ userId }: { userId: string }) {
         />
       </Tooltip>
       <Drawer
+        className="release-inbox-drawer"
         title="站内信"
         width={440}
         open={open}
@@ -85,35 +100,45 @@ export function ReleaseInbox({ userId }: { userId: string }) {
         {inbox.isPending && <Spin />}
         {inbox.data?.total === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无版本更新" />}
         {mark.isError && <Alert type="error" message="标记失败，请重试" />}
-        {inbox.data?.items.map((item) => (
-          <article
-            key={item.id}
-            style={{ padding: '16px 0', borderBottom: '1px solid #eee', overflowWrap: 'anywhere' }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              {!item.read && <Badge status="warning" />}
-              <strong>测试服更新 · {item.version}</strong>
-            </div>
-            <p style={{ whiteSpace: 'pre-wrap', lineHeight: 1.8, margin: '10px 0' }}>{item.body}</p>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <time className="small muted" dateTime={item.publishedAt}>
-                {formatTime(item.publishedAt)}
-              </time>
-              {item.read ? (
-                <span className="small muted">已读</span>
-              ) : (
-                <Button
-                  type="link"
-                  size="small"
-                  disabled={mark.isPending}
-                  onClick={() => mark.mutate(item.id)}
-                >
-                  标为已读
-                </Button>
-              )}
-            </div>
-          </article>
-        ))}
+        <List
+          className="release-inbox-list"
+          split
+          dataSource={inbox.data?.items ?? []}
+          renderItem={(item) => (
+            <List.Item className={item.read ? undefined : 'release-inbox-item-unread'}>
+              <Space direction="vertical" size={8} className="release-inbox-item">
+                <Space size={8} className="release-inbox-item-title">
+                  {!item.read && (
+                    <span aria-label="未读" className="release-inbox-unread-indicator">
+                      <Badge status="warning" />
+                    </span>
+                  )}
+                  <Typography.Text strong>测试服更新 · {item.version}</Typography.Text>
+                </Space>
+                <Typography.Paragraph className="release-inbox-body">{item.body}</Typography.Paragraph>
+                <Flex align="center" justify="space-between" className="release-inbox-meta">
+                  <Typography.Text type="secondary" className="small">
+                    <time dateTime={item.publishedAt}>{formatTime(item.publishedAt)}</time>
+                  </Typography.Text>
+                  {item.read ? (
+                    <Typography.Text type="secondary" className="small">
+                      已读
+                    </Typography.Text>
+                  ) : (
+                    <Button
+                      type="link"
+                      size="small"
+                      disabled={mark.isPending}
+                      onClick={() => mark.mutate(item.id)}
+                    >
+                      标为已读
+                    </Button>
+                  )}
+                </Flex>
+              </Space>
+            </List.Item>
+          )}
+        />
         <Pagination
           size="small"
           style={{ marginTop: 16 }}

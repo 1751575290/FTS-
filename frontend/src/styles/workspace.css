@@ -226,6 +226,42 @@ input:focus-visible {
   max-width: 1880px;
   margin: auto;
 }
+.release-inbox-drawer .ant-drawer-body {
+  padding: 0;
+}
+.release-inbox-list .ant-list-item {
+  align-items: stretch;
+  padding: 16px 20px;
+  transition: background-color 160ms ease;
+}
+.release-inbox-list .ant-list-item:hover {
+  background: var(--surface-subtle);
+}
+.release-inbox-list .release-inbox-item-unread {
+  background: #fffaf5;
+}
+.release-inbox-item {
+  width: 100%;
+}
+.release-inbox-item-title {
+  min-width: 0;
+}
+.release-inbox-item-title .ant-typography {
+  overflow-wrap: anywhere;
+}
+.release-inbox-unread-indicator {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+.release-inbox-body.ant-typography {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+.release-inbox-meta {
+  width: 100%;
+}
 .analysis-topics {
   display: grid;
   gap: 8px;
