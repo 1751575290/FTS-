@@ -97,4 +97,4 @@ GitLab 在通知环境设置两个受保护变量。FTS_FEISHU_TARGET 是包含 
 
 ### 仓库默认 Compose 发布脚本
 
-另一种部署布局使用 fts-web 和 fts-backend 镜像，不能与上述独立栈混用。该布局可在已配置 81 端口的项目目录中执行 python3 scripts/deploy_test.py --version 唯一版本号 --notes 更新说明文件。需要 Python 3.10+、支持 --wait 的 Docker Compose v2、包含 V007 和 V008 的应用，以及在发布进程单独注入的飞书配置。健康检查和运行镜像标签校验通过后写入全站站内信，随后通知内群。无需 FTS_NOTIFY_MODE。不要在同一套环境同时启用两条发送路径。
+另一种部署布局使用 fts-web 和 fts-backend 镜像，不能与上述独立栈混用。该布局可在已配置 81 端口的项目目录中执行 python3 scripts/deploy_test.py --version 唯一版本号 --notes 更新说明文件。需要 Python 3.10+、支持 --wait 的 Docker Compose v2、包含 V007 和 V008 的应用，以及在发布进程单独注入的飞书配置。健康检查和运行镜像标签校验通过后写入全站站内信，随后通知主群和已配置的测试服附加群。无需 FTS_NOTIFY_MODE。不要在同一套环境同时启用两条发送路径。

@@ -223,6 +223,18 @@ class FeishuRouting(unittest.TestCase):
         self.assertIn("游族财税FTS", internal[1])
         self.assertIn("游族财税FTS", external[1])
 
+    @patch.dict(os.environ, {"FTS_FEISHU_UPDATES_TARGET": '{"chat_id":"oc_update","name":"更新群"}'})
+    @patch("feishu.send_app")
+    @patch("feishu.send")
+    def test_test_release_can_reach_extra_group_with_release_id(self, send, send_app):
+        confirmed = []
+        feishu.test_update("v2", {"INTERNAL":"上线说明"}, confirmed.append, update_id="test/v2")
+        send.assert_called_once()
+        send_app.assert_called_once()
+        self.assertEqual(send_app.call_args.args[0], "FTS_FEISHU_INTERNAL_")
+        self.assertEqual(send_app.call_args.args[2], "test/v2")
+        self.assertEqual(confirmed, ["INTERNAL"])
+
     @patch("feishu.send", side_effect=[RuntimeError(), None])
     def test_partial_failure(self, send):
         confirmed = []

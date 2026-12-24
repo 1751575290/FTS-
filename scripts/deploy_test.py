@@ -61,7 +61,8 @@ def deploy(version, body):
     if not isinstance(pending, dict):
         raise RuntimeError("未能确认站内信发布结果")
     if "INTERNAL" in pending:
-        feishu.test_update(version, {"INTERNAL": pending["INTERNAL"]}, confirm)
+        feishu.test_update(version, {"INTERNAL": pending["INTERNAL"]}, confirm,
+                           update_id=f"test/{version}")
 
 
 if __name__ == "__main__":

@@ -208,7 +208,7 @@ def ci_update(env):
         sys.exit("主干消息仅由 CI 触发")
 
 
-def test_update(version, pending, confirm):
+def test_update(version, pending, confirm, update_id=None):
     failed = []
     for group in ("INTERNAL", "EXTERNAL"):
         if group not in pending:
@@ -218,7 +218,10 @@ def test_update(version, pending, confirm):
             body = pending[group]
             if group == "INTERNAL":
                 body = brief(body.splitlines()) or "请在工作台查看版本说明。"
-            send(group, f"【{BRAND}】测试服已更新{suffix}\n{body}")
+            message = f"【{BRAND}】测试服已更新{suffix}\n{body}"
+            if group == "INTERNAL" and update_id and os.getenv("FTS_FEISHU_UPDATES_TARGET"):
+                send_app("FTS_FEISHU_INTERNAL_", message, update_id)
+            send(group, message)
         except RuntimeError:
             failed.append(group)
         else:
