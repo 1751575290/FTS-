@@ -131,25 +131,16 @@ export function DataBrowser({
   );
   return (
     <div className="data-browser">
-      {module === 'revenue' ? (
-        <PageHeader
-          eyebrow="FINANCIAL ANALYSIS"
-          title="收入、成本、毛利管理"
-          description="指标、图表与明细使用同一筛选范围和数据版本。"
-          extra={refreshButton}
-        />
-      ) : (
-        <header className="data-browser-heading">
-          <div>
-            <h1>{title}</h1>
-            <p>
-              {state.releaseId || hasPinnedVersions ? '固定版本' : '当前生效版本'} ·
-              逐条查询与核对，保留每条记录的来源
-            </p>
-          </div>
-          {refreshButton}
-        </header>
-      )}
+      <PageHeader
+        eyebrow={module === 'revenue' ? 'FINANCIAL ANALYSIS' : undefined}
+        title={module === 'revenue' ? '收入、成本、毛利管理' : title}
+        description={
+          module === 'revenue'
+            ? '指标、图表与明细使用同一筛选范围和数据版本。'
+            : `${state.releaseId || hasPinnedVersions ? '固定版本' : '当前生效版本'} · 逐条查询与核对，保留每条记录的来源`
+        }
+        extra={refreshButton}
+      />
       {navigation}
       {(state.releaseId || hasPinnedVersions) && (
         <Alert

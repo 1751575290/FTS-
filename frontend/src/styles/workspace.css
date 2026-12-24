@@ -606,21 +606,6 @@ h1 {
 .dataset-switch-alert {
   margin-bottom: 14px;
 }
-.data-browser-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  margin-bottom: 10px;
-}
-.data-browser-heading h1 {
-  font-size: 19px;
-}
-.data-browser-heading p {
-  color: var(--muted);
-  font-size: var(--font-caption);
-  margin: 5px 0 0;
-}
 .data-browser .saved-views {
   margin-bottom: 12px;
 }

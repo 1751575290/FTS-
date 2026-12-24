@@ -392,3 +392,5 @@ GitHub 开发分支与主干同点，GitLab 开发分支落后 master 一个合�
 分析页排序工具栏改用 Ant Design Flex，排序依据与方向控件统一使用类名和主题宽度。发布快照、数据未就绪和收入覆盖提示移除内联间距。`pnpm exec vitest run src/features/analytics/AnalyticsWorkspace.test.tsx src/features/analytics/RevenueMetricCards.test.tsx --maxWorkers=1` 通过 2 文件 22 项。
 
 导入向导的返回链接、告警、模板摘要、上传提示和模板说明改用 Ant Design Flex 与工作区类名，保留原有上传校验、模板下载和说明内容。`pnpm exec vitest run src/features/imports/ImportWizard.test.tsx src/features/imports/ImportList.test.tsx src/features/imports/ImportDetail.test.tsx --maxWorkers=1` 通过 3 文件 31 项。`pnpm format:check`、`pnpm typecheck` 和 `pnpm build` 通过，构建仍提示 antd-charts 分包较大。导入向导业务页本轮未在浏览器中登录操作，仅完成组件测试和生产构建验证。
+
+数据明细页统一复用 `PageHeader`，让收入页与其他数据集保持相同的标题、版本说明和刷新操作布局，并删除重复的专用标题样式。`pnpm exec vitest run src/features/datasets/DataBrowser.test.tsx src/features/datasets/DatasetModule.test.tsx --maxWorkers=1` 通过 2 文件 17 项。`pnpm format:check`、`pnpm typecheck` 和 `git diff --check` 通过。
