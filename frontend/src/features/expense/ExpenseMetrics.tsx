@@ -1,5 +1,5 @@
 import { metricHint } from '../AccountGuide';
-import { Tooltip } from 'antd';
+import { Button, Tooltip } from 'antd';
 import { ArrowDownOutlined, ArrowUpOutlined, QuestionCircleOutlined, RightOutlined } from '@ant-design/icons';
 import { formatPercentage } from '../../components/format';
 import { formatExpenseAmount } from './expenseData';
@@ -102,7 +102,7 @@ export function ExpenseMetrics({
                     <span className={moving ? (down ? 'cost-change-down' : 'cost-change-up') : ''}>
                       {c?.status === 'READY' ? (
                         <>
-                          {c.reason && <span style={{ color: '#ad5800' }}>⚠ </span>}
+                          {c.reason && <span className="expense-change-warning">⚠ </span>}
                           {moving && (down ? <ArrowDownOutlined /> : <ArrowUpOutlined />)}
                           {ratio ? (
                             `${formatPercentage(change)} 个百分点`
@@ -123,18 +123,20 @@ export function ExpenseMetrics({
             })}
             <div className="expense-card-footer">
               <Tooltip title={[explanation, metricHint(metric.key)].filter(Boolean).join(' ')}>
-                <button type="button">
+                <Button type="link" size="small" className="expense-card-action expense-card-definition">
                   <QuestionCircleOutlined /> 指标口径
-                </button>
+                </Button>
               </Tooltip>
               {source && (
-                <button
-                  type="button"
+                <Button
+                  type="link"
+                  size="small"
+                  className="expense-card-action expense-card-source"
                   aria-label={ratio ? '收入成本明细来源' : metric.label + '查看来源'}
                   onClick={() => onSource(source, ratio ? 'revenue_cost' : 'expense')}
                 >
                   {ratio ? '查看收入来源' : '查看来源'} <RightOutlined />
-                </button>
+                </Button>
               )}
             </div>
           </div>

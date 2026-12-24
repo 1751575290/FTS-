@@ -136,7 +136,7 @@ export function ExpensePanel({
           {isAnalysis && onOrder && (
             <Select
               aria-label="费用金额排序"
-              style={{ width: 146 }}
+              className="expense-sort-select"
               value={request.order === 'none' ? undefined : request.order}
               allowClear
               placeholder="金额排序"

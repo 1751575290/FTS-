@@ -1,6 +1,6 @@
 import { plotTheme } from '../../styles/chartTheme';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Alert, Pagination } from 'antd';
+import { Alert, Button, Pagination } from 'antd';
 import { Bar, Column, DualAxes } from '@ant-design/plots';
 import dayjs from 'dayjs';
 import { ExpenseMatrix } from './ExpenseMatrix';
@@ -253,8 +253,9 @@ export function ExpenseCharts({
             {kind === 'overview' && legendItems.length > 0 && (
               <div className="expense-legend" role="group" aria-label="费用图例">
                 {legendItems.map(({ name, color }) => (
-                  <button
-                    type="button"
+                  <Button
+                    type="text"
+                    size="small"
                     key={name}
                     aria-pressed={!muted.includes(name)}
                     onClick={() =>
@@ -268,7 +269,7 @@ export function ExpenseCharts({
                   >
                     <span style={{ backgroundColor: color }} />
                     {name}
-                  </button>
+                  </Button>
                 ))}
               </div>
             )}

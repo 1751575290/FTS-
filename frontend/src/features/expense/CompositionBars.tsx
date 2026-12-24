@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Button } from 'antd';
 import { palette } from './expensePalette';
 import { FinancialChart } from '../../components/FinancialChart';
 import { formatPercentage as decimal } from '../../components/format';
@@ -146,12 +147,18 @@ export function CompositionBars({
             : '柱段按本列构成占比展示，无法计算时留空。')}
       </div>
       <div className="expense-legend" role="group" aria-label="构成图例">
-        <button type="button" onClick={() => setFocus(null)} aria-pressed={active.length === names.length}>
+        <Button
+          type="text"
+          size="small"
+          onClick={() => setFocus(null)}
+          aria-pressed={active.length === names.length}
+        >
           全部
-        </button>
+        </Button>
         {names.map((name, i) => (
-          <button
-            type="button"
+          <Button
+            type="text"
+            size="small"
             key={name}
             title={name}
             aria-label={'只看' + name}
@@ -160,7 +167,7 @@ export function CompositionBars({
           >
             <span style={{ backgroundColor: items[i]?.color ?? '#222' }} />
             <span className="expense-legend-name">{name}</span>
-          </button>
+          </Button>
         ))}
       </div>
       <FinancialChart

@@ -359,7 +359,7 @@ export function ExpenseWorkspace({
       ) : (
         <>
           {analysis && (
-            <div style={{ margin: '8px 0', fontSize: 13 }}>
+            <div className="expense-analysis-note">
               <strong>{topic} · 期间费用</strong>
               <span className="ant-typography ant-typography-secondary">
                 　指标卡仅统计销售、研发、管理和财务费用，费用率按同期营业收入计算。下方分析还包含营业成本等科目。

@@ -34,6 +34,10 @@
   display: flex;
   gap: 8px;
 }
+.expense-analysis-note {
+  margin: 8px 0;
+  font-size: var(--font-caption);
+}
 .expense-filter-help {
   background: none;
   border: 0;
@@ -82,7 +86,7 @@
   outline: 2px solid #ad4700;
   outline-offset: -3px;
 }
-.expense-metric .expense-card-footer button,
+.expense-metric .expense-card-footer .expense-card-action,
 .expense-metric .expense-change > span:last-child,
 .expense-metric .expense-share {
   position: relative;
@@ -147,19 +151,23 @@
   border-top: 1px solid #17203317;
   padding-top: 4px;
 }
-.expense-card-footer button {
-  font: inherit;
-  background: none;
-  border: 0;
+.expense-card-footer .expense-card-action.ant-btn {
+  height: auto;
+  min-height: 20px;
   padding: 0;
-  cursor: pointer;
+  font: inherit;
+  line-height: 20px;
+  border-radius: 3px;
   color: inherit;
 }
-.expense-card-footer button + button {
+.expense-card-footer .expense-card-source.ant-btn {
   color: #ad4700;
 }
-.expense-card-footer button:hover {
+.expense-card-footer .expense-card-action.ant-btn:hover {
   text-decoration: underline;
+}
+.expense-change-warning {
+  color: #ad5800;
 }
 .expense-change {
   display: flex;
@@ -208,6 +216,9 @@
 }
 .expense-panel-controls .ant-select {
   min-width: 115px;
+}
+.expense-panel-controls .expense-sort-select {
+  width: 146px;
 }
 .expense-chart-group {
   margin: 12px 0;
