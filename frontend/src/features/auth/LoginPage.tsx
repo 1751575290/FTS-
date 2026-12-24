@@ -49,9 +49,7 @@ export function LoginPage() {
           <div className="eyebrow">WORKSPACE ACCESS</div>
           <h2>登录工作台</h2>
           <p>使用管理员分配的内部账号继续</p>
-          {login.error && (
-            <Alert type="error" showIcon title={login.error.message} style={{ marginBottom: 20 }} />
-          )}
+          {login.error && <Alert className="login-error" type="error" showIcon title={login.error.message} />}
           <Form layout="vertical" onFinish={(values) => login.mutate(values)} requiredMark={false}>
             <Form.Item name="username" label="账号" rules={[{ required: true, message: '请输入账号' }]}>
               <Input autoComplete="username" prefix={<UserOutlined />} placeholder="输入内部账号" />

@@ -32,13 +32,13 @@ export function AuthBoundary() {
   }, [client]);
   if (session.isPending)
     return (
-      <div style={{ padding: 40 }}>
+      <div className="auth-state">
         <LoadingState />
       </div>
     );
   if (session.error)
     return (
-      <div style={{ padding: 40 }}>
+      <div className="auth-state">
         <ErrorState error={session.error} retry={() => session.refetch()} />
       </div>
     );

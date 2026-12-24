@@ -384,3 +384,5 @@ GitHub 开发分支与主干同点，GitLab 开发分支落后 master 一个合�
 指标卡操作和费用图例统一使用 Ant Design Button，保留指标来源、构成筛选、Ctrl／⌘ 多选和键盘状态。`pnpm exec vitest run src/features/expense/ExpenseCharts.test.tsx src/features/expense/ExpenseWorkspace.test.tsx --maxWorkers=1` 通过 2 文件 19 项，类型检查、格式检查和构建继续通过。
 
 工作区账号菜单改用 `DownOutlined`，退出登录处理中禁用菜单项。顶部栏高度、站内信图标和分页间距改用工作区 CSS 令牌和类名。AppShell 测试 9 项通过。
+
+登录错误提示、会话加载／错误状态和数据集切换提示移除内联布局样式，改用工作区类名。`pnpm exec vitest run src/features/auth/Auth.test.tsx src/features/datasets/DatasetModule.test.tsx --maxWorkers=1` 通过 2 文件 9 项。

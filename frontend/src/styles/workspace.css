@@ -588,6 +588,12 @@ h1 {
   gap: 10px 14px;
   margin-bottom: 16px;
 }
+.dataset-select {
+  min-width: 260px;
+}
+.dataset-switch-alert {
+  margin-bottom: 14px;
+}
 .data-browser-heading {
   display: flex;
   align-items: center;
@@ -712,6 +718,9 @@ h1 {
 }
 .state-alert {
   margin: 16px 0;
+}
+.auth-state {
+  padding: 40px;
 }
 .ant-btn {
   box-shadow: none;
@@ -919,6 +928,9 @@ h1 {
   color: var(--muted);
   font-size: var(--font-body);
   margin-bottom: 30px;
+}
+.login-error {
+  margin-bottom: 20px;
 }
 .login-form .ant-input,
 .login-form .ant-input-affix-wrapper {

@@ -39,7 +39,7 @@ export function DatasetModule({
           <Select
             aria-label="数据集"
             value={selected.id}
-            style={{ minWidth: 260 }}
+            className="dataset-select"
             options={datasets.map((dataset) => ({ value: dataset.id, label: dataset.name }))}
             onChange={(dataset) => {
               const next = new URLSearchParams(params);
@@ -54,9 +54,9 @@ export function DatasetModule({
         </div>
         {params.has('switched') && (
           <Alert
+            className="dataset-switch-alert"
             type="info"
             title="已切换数据集，下钻条件已清除；发布快照范围仍保留，草稿使用当前生效版本。"
-            style={{ marginBottom: 14 }}
           />
         )}
       </>
