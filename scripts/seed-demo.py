@@ -13,6 +13,7 @@ from openpyxl import load_workbook
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPANY = 'FTS_DEMO'
+DEMO_PROJECTS = (('GMA01', '合成项目甲'), ('GMB01', '合成项目乙'))
 
 class Api:
     def __init__(self, base, secret):
@@ -73,6 +74,48 @@ class Api:
             raise RuntimeError(json.dumps({'batch': batch, 'issues': issues}, ensure_ascii=False))
         return {'dataset': dataset, 'batchId': batch['id'], 'status': batch['status']}
 
+def demo_expense_rows(common):
+    return [
+        dict(
+            common,
+            period=period,
+            accountCode='6601',
+            accountName='6601\\管理费用\\职工薪酬\\合成管理费用',
+            accountLevel1='管理费用',
+            departmentId=department,
+            departmentName='合成研发部' if department == 'D1' else '合成运营部',
+            costBehavior='固定',
+            amount=str(amount),
+            originalAmount=str(amount),
+            specialName='合成专题',
+        )
+        for period, department, amount in [('2026-11', 'D1', 10), ('2026-11', 'D2', 5), ('2026-12', 'D1', 20), ('2026-12', 'D2', 10)]
+    ]
+
+
+def demo_revenue_rows(common):
+    project_names = dict(DEMO_PROJECTS)
+    rows = []
+    for period, multiplier in [('2026-11', 1), ('2026-12', 2)]:
+        for category, account, project, amount in [('收入', '6001', 'GMA01', 100), ('收入', '6001', 'GMB01', 50), ('成本', '6401', 'GMA01', 90)]:
+            rows.append(
+                dict(
+                    common,
+                    period=period,
+                    category=category,
+                    accountCode=account,
+                    projectId=project,
+                    projectName=project_names[project],
+                    counterpartyId='C1',
+                    counterpartyName='合成客户',
+                    amount=str(amount * multiplier),
+                    originalAmount=str(amount * multiplier),
+                    customerRegion='合成区域',
+                )
+            )
+    return rows
+
+
 def main():
     parser = argparse.ArgumentParser();parser.add_argument('--base', default='http://127.0.0.1:8080');parser.add_argument('--secret', type=Path, default=ROOT / '.runtime/demo-admin-secret.txt');args = parser.parse_args()
     folder = ROOT / '.runtime/demo-data';folder.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -80,7 +123,15 @@ def main():
     api.master('companies', COMPANY, '合成演示公司 · 非真实财务', {'active': True})
     for code, name in [('6001', '合成营业收入'), ('6401', '合成营业成本'), ('6601', '合成管理费用'), ('6111', '合成投资收益')]:
         api.master('accounts', code, name, {'active': True, 'parentId': None, 'leafFlag': True})
-    for kind, code, name in [('projects', 'GAME_A', '合成项目甲'), ('projects', 'GAME_B', '合成项目乙'), ('departments', 'D1', '合成研发部'), ('departments', 'D2', '合成运营部'), ('counterparties', 'C1', '合成客户'), ('counterparties', 'I1', '合成投资标的甲'), ('counterparties', 'I2', '合成投资标的乙'), ('funds', 'F1', '合成基金')]:
+    masters = [('projects', code, name) for code, name in DEMO_PROJECTS] + [
+        ('departments', 'D1', '合成研发部'),
+        ('departments', 'D2', '合成运营部'),
+        ('counterparties', 'C1', '合成客户'),
+        ('counterparties', 'I1', '合成投资标的甲'),
+        ('counterparties', 'I2', '合成投资标的乙'),
+        ('funds', 'F1', '合成基金'),
+    ]
+    for kind, code, name in masters:
         api.master(kind, code, name, {'active': True})
     for key, config in {
         'revenue-classification': {'revenueCategories': ['收入'], 'costCategories': ['成本'], 'revenueSign': 1, 'costSign': 1},
@@ -89,11 +140,8 @@ def main():
         'monthly-requirements': {'requiredDatasets': ['revenue_cost', 'expense', 'investment_position', 'fund_position', 'investment_pnl'], 'requiredRules': ['revenue-classification', 'cost-source', 'investment-pnl']},
     }.items(): api.master('rules', key, '合成演示 · ' + key, dict(status='ACTIVE', **config))
     common = {'companyId': COMPANY, 'reportingCompanyId': COMPANY, 'ledger': 'SYNTHETIC', 'currency': 'CNY', 'amountCurrency': 'CNY', 'unit': '元', 'fxRate': '1'}
-    revenue = []
-    for period, multiplier in [('2026-11', 1), ('2026-12', 2)]:
-        for category, account, project, amount in [('收入', '6001', 'GAME_A', 100), ('收入', '6001', 'GAME_B', 50), ('成本', '6401', 'GAME_A', 90)]:
-            revenue.append(dict(common, period=period, category=category, accountCode=account, projectId=project, projectName='合成项目甲' if project == 'GAME_A' else '合成项目乙', counterpartyId='C1', counterpartyName='合成客户', amount=str(amount * multiplier), originalAmount=str(amount * multiplier), customerRegion='合成区域'))
-    expense = [dict(common, period=period, accountCode='6601', departmentId=department, departmentName='合成研发部' if department == 'D1' else '合成运营部', amount=str(amount), originalAmount=str(amount), specialName='合成专题') for period, department, amount in [('2026-11', 'D1', 10), ('2026-11', 'D2', 5), ('2026-12', 'D1', 20), ('2026-12', 'D2', 10)]]
+    revenue = demo_revenue_rows(common)
+    expense = demo_expense_rows(common)
     holdings = [dict(common, asOfDate='2026-12-15', investeeId=code, investeeName=name, category='合成股权', carryingValue=amount) for code, name, amount in [('I1', '合成投资标的甲', '75'), ('I2', '合成投资标的乙', '25')]]
     funds = [dict(common, asOfDate='2026-12-15', fundId='F1', fundName='合成基金', carryingValue='40', investmentCost='35')]
     pnl = [dict(common, period='2026-12', accountCode='6111', accountName='合成投资收益', amount='5', originalAmount='5')]
